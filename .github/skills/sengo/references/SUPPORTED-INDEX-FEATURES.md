@@ -45,6 +45,22 @@ Accepted key order values: `1`, `-1`, `text`.
 - Final field should be sort/range target.
 - Mandatory fields in `$and` clauses can contribute to the selected index lookup; compound indexes can use multiple clause fields, and `$in` within an indexed prefix expands to multiple index-key lookups. Candidate documents are checked against the complete `$and` after loading.
 - Prefer query patterns that pair with `sort` + `limit` for S3 request reduction.
+- Prefer a present, comparable scalar final-field value of one consistent type
+  in every document when using final-field filtering or sorting. Arrays, mixed
+  types, or missing values can make the default optimization incorrect.
+
+## Fast-Path Safety
+
+- For indexed `_id` sorting with a limit, prefer Sengo-generated IDs or
+  consistently string-ordered IDs. Stringifying numeric IDs does not preserve
+  numeric ordering; use a separate numeric sort field when required.
+- Preserve the user's schema and semantics. If existing data cannot satisfy
+  these assumptions, explain the risk and the extra document reads required by
+  the administrator's `idOrderingUnsafe` or per-index `finalFieldUnsafe`
+  option. See [FAQ](./FAQ.md) for configuration and cache refresh.
+- Non-unique index keys can conflate types such as `1` and `'1'`. Use consistent
+  indexed value and query operand types for index-only counts; neither safety
+  option fixes these collisions.
 
 ## Safe Recommendation Patterns
 

@@ -101,6 +101,7 @@ write cannot be verified, and that S3 claim does not expire automatically.
 8. Keep queries field-accurate to the provided schema.
 9. If a requested MongoDB feature is unsupported, provide the closest supported alternative and state the gap.
 10. Recommend only indexes that are supported and useful in Sengo's S3 index model.
+11. Prefer data and index designs that keep the default fast index paths correct; follow the index safety guardrails below.
 
 ## Procedure
 1. Identify intent
@@ -252,3 +253,21 @@ If user asks for unsupported features (for example aggregation pipelines, `$rege
   2. Final compound field for sort/range operators.
   3. Use `limit` when user wants top-N behavior.
 - Avoid recommending text-search indexes as a search feature; keep recommendations within tested equality/range/sort use cases.
+- When designing a new collection, prefer Sengo-generated IDs or consistently
+  string-ordered `_id` values if indexed queries sort by `_id` with a limit.
+  Do not convert numeric IDs to strings when numeric ordering is required:
+  use a separate numeric field for that ordering instead.
+- For a compound index used to filter or sort its final field, prefer a
+  present, comparable scalar value of one consistent type in every document.
+  Avoid array, mixed-type, or missing final-field values in generated inserts
+  and updates; do not `$push` to or `$unset` a field assumed to be safe.
+- Check the existing schema, data, and index definitions before assuming
+  these conditions hold. Do not silently change IDs, field types, existing
+  data, or user requirements to obtain the fast path.
+- If existing data or required behavior violates these assumptions, explain
+  the correctness risk and performance tradeoff. Refer the administrator to
+  [index safety options](./references/FAQ.md); do not silently enable or
+  disable `idOrderingUnsafe` or `finalFieldUnsafe`.
+- Keep indexed field values and query operands type-consistent, especially for
+  index-only counts on non-unique indexes. The safety options do not fix
+  non-unique index-key type collisions.
