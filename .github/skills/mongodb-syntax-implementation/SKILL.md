@@ -122,6 +122,41 @@ describe('New Feature', () => {
 - Validate MongoDB compatibility (use rewritten examples)
 - Test edge cases (empty, single, boundary conditions)
 
+### Index Performance Regression Guardrail
+
+Before changing query planning, index storage, or candidate loading:
+
+1. Identify existing optimized paths the change can affect. Add focused
+   regression tests using the existing S3 simulator and run them against the
+   unchanged implementation. Record correct results, document GETs, relevant
+   index GETs/HEADs, and whether document reads run concurrently. Distinguish
+   cold and cached cases when relevant; clear logs after fixture setup.
+2. Cover affected combinations, not just the new syntax: single and compound
+   indexes, equality and `$in` lookups, indexed `countDocuments`, final-field
+   and `_id` sorts with limits, residual filters, multiple entries, and
+   existing entry formats. Include default settings and separately test
+   configured safety fallbacks when affected.
+3. After implementation, verify correct results and no increase in baseline
+   S3 requests or loss of useful read concurrency for equivalent workloads.
+   Assert exact document-read counts or justified upper bounds in tests; use
+   the simulator logs as the request-level source of truth and verify explain
+   metrics when applicable. For new queries, test the minimum achievable reads
+   for the fixture, including candidates needed for residual filters or merges.
+
+Preserve existing fast defaults and index-only counts under their documented
+assumptions. Do not mask a regression by weakening tests, changing an existing
+test to enable `idOrderingUnsafe` or `finalFieldUnsafe`, or requiring an index
+rebuild to recover baseline performance. Avoid extra per-document safety checks
+for uncommon data on the default optimized path. Safety flags remain explicit
+administrator choices for exceptional data, not a substitute for preserving the
+default fast path.
+
+If correctness and a baseline optimization conflict, investigate alternatives
+and report the measured tradeoff. Ask the user before accepting a performance
+or behavior regression; never silently sacrifice correctness or ship an
+unapproved slowdown. Preserve already-supported entry formats and their
+optimization behavior where their stored information permits it.
+
 ### Phase 4: Implement with OO Design
 
 **File Organization:**
@@ -269,7 +304,7 @@ db.myCollection.find({ value: { $myOp: 42 } }, { explain: 'executionStats' })
 
 1. **MongoDB Compatibility First**: Tests provided by clients take highest priority over alternative approaches
 2. **Clean Room**: Never copy MongoDB source; implement based on behavior docs and original examples
-3. **Performance**: Smart index usage is mandatory; document any unavoidable scans
+3. **Performance**: Preserve existing index optimizations and minimize S3 I/O; follow the index performance regression guardrail
 4. **Test-Driven**: Write tests before implementation
 5. **No Infrastructure Changes**: Don't touch build, test runners, linters, or CI/CD
 6. **Explain Mode**: Must work with your feature; add tests early
@@ -281,10 +316,12 @@ db.myCollection.find({ value: { $myOp: 42 } }, { explain: 'executionStats' })
 - ✅ Run `npm test` and **document baseline test counts** (Test Files passed/failed, Tests passed/failed)
 - ✅ Verify what test files already exist (provided by user vs pre-existing)
 - ✅ Identify which tests are Phase 1/2/3 and only implement the requested phase
+- ✅ Record affected existing index paths and their S3 request/concurrency baselines
 
 **AFTER implementing:**
 - ✅ Run `npm test` and **compare against baseline**
 - ✅ Verify previously passing tests still pass (must be 100% - no regressions)
+- ✅ Compare affected index request counts and concurrency against the baseline; resolve or get user approval for regressions
 - ✅ Only new Phase N failures are acceptable (Phase N+1/N+2 features not yet implemented)
 - ✅ For conditional writes specifically: verify no failures in explain-mode, updateOne-byId, collectionIndex tests
 
@@ -306,6 +343,7 @@ Before considering the feature complete:
 - [ ] All end-to-end tests pass with S3BucketSimulator
 - [ ] OO design: no switch/if chains, options objects used
 - [ ] Index optimization reduces document fetches (verify via `s3sim.getLogs()`)
+- [ ] Existing affected index optimizations preserve baseline S3 I/O and concurrency under default settings
 - [ ] Explain mode reports feature correctly
 - [ ] /sengo-shell tests pass
 - [ ] SUPPORTED-COMMANDS-OPERATORS.md updated
