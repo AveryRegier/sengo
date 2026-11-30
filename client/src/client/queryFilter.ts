@@ -15,9 +15,18 @@ export function filterMatchingDocuments<T>(docs: WithId<T>[], query: Record<stri
   });
 }
 
-export function getQueryForIndex(query: Record<string, any>): Record<string, any> {
+export type QueryAnalysis = {
+  original: Record<string, any>;
+  indexQuery: Record<string, any>;
+  hasResidual: boolean;
+};
+
+export function analyzeQuery(query: Record<string, any>): QueryAnalysis {
   validateAndExpressions(query);
   const queryForIndex: Record<string, any> = {};
+  // Tracks whether there are any residual filters that cannot be used for 
+  // index optimization by the index query itself and must be applied post-load
+  let hasResidual = false;
 
   const addField = (field: string, value: any) => {
     if (!Object.prototype.hasOwnProperty.call(queryForIndex, field)) {
@@ -32,6 +41,8 @@ export function getQueryForIndex(query: Record<string, any>): Record<string, any
       Object.keys(value).every(operator => !Object.prototype.hasOwnProperty.call(existing, operator))
     ) {
       queryForIndex[field] = { ...existing, ...value };
+    } else {
+      hasResidual = true;
     }
   };
 
@@ -43,7 +54,9 @@ export function getQueryForIndex(query: Record<string, any>): Record<string, any
             addMandatoryFields(nestedClause);
           }
         }
-      } else if (field !== '$or') {
+      } else if (field === '$or') {
+        hasResidual = true;
+      } else {
         addField(field, value);
       }
     }
@@ -53,7 +66,11 @@ export function getQueryForIndex(query: Record<string, any>): Record<string, any
   if (Object.prototype.hasOwnProperty.call(query, '$or')) {
     queryForIndex.$or = query.$or;
   }
-  return queryForIndex;
+  return { original: query, indexQuery: queryForIndex, hasResidual };
+}
+
+export function getQueryForIndex(query: Record<string, any>): Record<string, any> {
+  return analyzeQuery(query).indexQuery;
 }
 
 function validateAndExpressions(query: Record<string, any>): void {

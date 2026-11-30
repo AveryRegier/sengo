@@ -97,4 +97,34 @@ describe('SengoCollection listIndexes', () => {
       expect(typeof index.name).toBe('string');
     }
   });
+
+  it('exposes and updates collection-wide ID ordering configuration', async () => {
+    expect(await collection.createIndex({ _id: 1 }, { idOrderingUnsafe: true })).toBe('_id_');
+    expect(await collection.listIndexes()).toEqual([
+      { v: 2, key: { _id: 1 }, name: '_id_', idOrderingUnsafe: true },
+    ]);
+    await collection.createIndex({ _id: 1 }, { idOrderingUnsafe: false });
+    expect(await collection.listIndexes()).toEqual([
+      { v: 2, key: { _id: 1 }, name: '_id_', idOrderingUnsafe: false },
+    ]);
+    await expect(collection.createIndex({ name: 1 }, { idOrderingUnsafe: true }))
+      .rejects.toThrow('idOrderingUnsafe is only valid for the _id index');
+    await expect(collection.dropIndex('_id_')).rejects.toThrow();
+  });
+
+  it('configures an existing compound index without losing uniqueness', async () => {
+    await collection.createIndex({ name: 1, age: 1 }, { unique: true });
+    await collection.createIndex({ name: 1, age: 1 }, { finalFieldUnsafe: true });
+    expect((await collection.listIndexes()).find(index => index.name === 'name_1_age_1'))
+      .toMatchObject({ unique: true, finalFieldUnsafe: true });
+    await expect(collection.createIndex({ name: 1 }, { finalFieldUnsafe: true }))
+      .rejects.toThrow('finalFieldUnsafe is only valid for compound indexes');
+    await expect(collection.createIndex({ name: 1, age: 1 }, { unique: false, finalFieldUnsafe: false }))
+      .rejects.toThrow('different uniqueness');
+    await expect(collection.store.createIndex('name_1_age_1', [
+      { field: 'name', order: 1 }, { field: 'age', order: -1 },
+    ], { finalFieldUnsafe: false })).rejects.toThrow('different keys');
+    expect((await collection.listIndexes()).find(index => index.name === 'name_1_age_1'))
+      .toMatchObject({ unique: true, finalFieldUnsafe: true });
+  });
 });

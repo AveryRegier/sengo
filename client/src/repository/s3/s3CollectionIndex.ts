@@ -24,9 +24,10 @@ export class S3CollectionIndex extends BaseCollectionIndex {
   constructor(
     name: string,
     keys: { field: string; order: 1 | -1 | 'text' }[],
-    opts: { s3: S3Client; collectionName: string; bucket: string; unique?: boolean }
+    opts: { s3: S3Client; collectionName: string; bucket: string; unique?: boolean; finalFieldUnsafe?: boolean }
   ) {
     super(name, keys, opts.unique === true);
+    this.finalFieldUnsafe = opts.finalFieldUnsafe;
     this.s3 = opts.s3;
     this.collectionName = opts.collectionName;
     this.bucket = opts.bucket;
@@ -81,6 +82,11 @@ export class S3CollectionIndex extends BaseCollectionIndex {
       return entry;
     } catch (err) {
       sink?.onTimingPart('cache', Date.now() - fetchStartedAtMs, 1);
+      if (err instanceof Error && (err.name === 'TimeoutError' || err.name === 'NetworkingError' ||
+          /network|timeout|etimedout|econnrefused/i.test(err.message))) {
+        throw new MongoNetworkError(err.message || 'Network error');
+      }
+      if (typeof err === 'string') throw new MongoNetworkError(err);
       throw err;
     }
   }

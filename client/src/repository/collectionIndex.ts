@@ -1,8 +1,10 @@
-import { IndexDefinition, IndexKeyRecord, Order } from "../types";
+import { CreateIndexOptions, IndexDefinition, IndexKeyRecord, Order } from "../types";
 import { DuplicateKeyError, MongoInvalidArgumentError, MongoServerError } from '../errors.js';
 import type { NormalizedIndexKeyRecord } from "./index.js";
 import { SortDirection } from "../util/sort";
 import { ComparisonOperators, getComparisonFn } from '../client/expression.js';
+import { matchesDocument } from '../client/queryFilter';
+import type { FindOptions } from '../client/collection';
 import type { ExplainSink } from '../client/explain';
 import logger from "../client/logger";
 import { addContext, addContexts, MetaDataValue } from "clox";
@@ -47,10 +49,17 @@ type UniqueIndexMembership = {
   tupleKey: string;
 };
 
+type IndexCandidate = {
+  id: string;
+  sortValue: unknown;
+  hasSortValue: boolean;
+};
+
 export interface CollectionIndex {
   name: string;
   keys: NormalizedIndexKeyRecord[];
   unique: boolean;
+  finalFieldUnsafe?: boolean;
   canSatisfyQuery(query: Record<string, any>): boolean;
   scoreForQuery(query: Record<string, any>, options?: any, sink?: ExplainSink): number;
   findKeysForQuery(query: Record<string, any>, sink?: ExplainSink): string[];
@@ -67,6 +76,17 @@ export interface CollectionIndex {
   isBusy?(): boolean;
   getStatus?(): { pendingInserts: number; runningTasks: number; avgPersistMs: number; estTimeToClearMs: number };
   flush(): Promise<void>;
+}
+
+export function validateExistingIndex(index: CollectionIndex, keys: NormalizedIndexKeyRecord[], options?: CreateIndexOptions): void {
+  if (index.keys.length !== keys.length || index.keys.some((key, i) =>
+    key.field !== keys[i].field || key.order !== keys[i].order
+  )) {
+    throw new MongoInvalidArgumentError(`Index ${index.name} already exists with different keys`);
+  }
+  if (options?.unique !== undefined && options.unique !== index.unique) {
+    throw new MongoInvalidArgumentError(`Index ${index.name} already exists with different uniqueness`);
+  }
 }
 
 export type IndexOptions = {
@@ -254,6 +274,14 @@ export class IndexEntry {
     this.dirty = pending.length > 0;
   }
 
+  public candidates(): IndexCandidate[] {
+    return this.ids.map(id => ({
+      id,
+      sortValue: this.sortValues.get(id)?.[0],
+      hasSortValue: this.sortValues.has(id),
+    }));
+  }
+
   // used by searches
   public toArray(options: IndexOptions = {}): string[] {
     // Return copy of ids array (already maintained in sorted order)
@@ -380,6 +408,7 @@ export abstract class BaseCollectionIndex implements CollectionIndex {
   name: string;
   keys: NormalizedIndexKeyRecord[];
   unique: boolean;
+  finalFieldUnsafe?: boolean;
 
   constructor(name: string, keys: NormalizedIndexKeyRecord[], unique = false) {
     this.name = name;
@@ -437,7 +466,7 @@ export abstract class BaseCollectionIndex implements CollectionIndex {
     
     // Add bonus if this index's final field matches the sort field
     // This makes compound indexes preferred when sorting by the final field
-    if (options?.sort && this.keys.length > 0) {
+    if (options?.sort && this.keys.length > 0 && !this.finalFieldUnsafe) {
       const finalIndexField = this.keys[this.keys.length - 1].field;
       const sortFields = Object.keys(options.sort);
       if (sortFields.length > 0 && sortFields[0] === finalIndexField) {
@@ -454,6 +483,71 @@ export abstract class BaseCollectionIndex implements CollectionIndex {
    */
   protected createEntry(data: string = '[]'): IndexEntry {
     return new IndexEntry(this.keys, data, this.unique);
+  }
+
+  public async findCandidatesForKeys(keys: string[], sink?: ExplainSink): Promise<IndexCandidate[][]> {
+    const entries = await Promise.all(keys.map(key => this.fetch(key, sink)));
+    return entries.map(entry => entry.candidates());
+  }
+
+  public prepareCandidates(
+    entries: IndexCandidate[][],
+    query: Record<string, any>,
+    options?: FindOptions,
+  ): { ids: string[]; ordered: boolean; finalFieldFiltered: boolean; orderedEntries?: string[][] } {
+    const candidates = entries.flat();
+    const finalField = this.keys[this.keys.length - 1]?.field;
+    const valuesSafe = this.keys.length > 1 && !finalField.includes('.') && !this.finalFieldUnsafe &&
+      candidates.every(candidate => candidate.hasSortValue);
+    const filtered = valuesSafe && query[finalField] !== undefined
+      ? candidates.filter(candidate => matchesDocument({ [finalField]: candidate.sortValue }, { [finalField]: query[finalField] }))
+      : candidates;
+    const sortFields = Object.keys(options?.sort ?? {});
+    const sortById = sortFields.length === 1 && sortFields[0] === '_id';
+    const sortByFinal = valuesSafe && !finalField.includes('.') && sortFields.length === 1 &&
+      sortFields[0] === finalField;
+    const indexOrder = this.keys[this.keys.length - 1]?.order;
+    const canUseStoredOrder = !valuesSafe && !this.finalFieldUnsafe && this.keys.length > 1 &&
+      !finalField.includes('.') && sortFields.length === 1 && sortFields[0] === finalField &&
+      sortFields[0] !== '_id' && (indexOrder === 1 || indexOrder === -1);
+    const sortByStoredOrder = canUseStoredOrder && entries.length === 1;
+    const ordered = sortById || sortByFinal || sortByStoredOrder;
+    if (sortById || sortByFinal) {
+      const direction = options!.sort![sortFields[0]];
+      filtered.sort((a, b) => {
+        const left = (sortById ? a.id : a.sortValue) as string | number;
+        const right = (sortById ? b.id : b.sortValue) as string | number;
+        return left < right ? -direction : left > right ? direction : 0;
+      });
+    } else if (sortByStoredOrder && options!.sort![finalField] !== indexOrder) {
+      filtered.reverse();
+    }
+    const orderedEntries = canUseStoredOrder && entries.length > 1 && options?.limit !== undefined && options.limit > 0
+      ? entries.map(entry => {
+        const ids = entry.map(candidate => candidate.id);
+        return options!.sort![finalField] === indexOrder ? ids : ids.reverse();
+      })
+      : undefined;
+    return { ids: filtered.map(candidate => candidate.id), ordered, finalFieldFiltered: valuesSafe, orderedEntries };
+  }
+
+  public appliedPredicates(query: Record<string, any>, finalFieldFiltered: boolean): Record<string, unknown> {
+    const predicates: Record<string, unknown> = {};
+    const lookupKeys = this.keys.length > 1 ? this.keys.slice(0, -1) : this.keys;
+    for (const { field } of lookupKeys) {
+      const value = query[field];
+      if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
+        if (Array.isArray(value.$in)) predicates[field] = { $in: value.$in };
+        else if (value.$eq !== undefined) predicates[field] = { $eq: value.$eq };
+      } else {
+        predicates[field] = value;
+      }
+    }
+    const finalField = this.keys[this.keys.length - 1]?.field;
+    if (this.keys.length > 1 && finalFieldFiltered && query[finalField] !== undefined) {
+      predicates[finalField] = query[finalField];
+    }
+    return predicates;
   }
 
   /**
@@ -786,7 +880,7 @@ export abstract class BaseCollectionIndex implements CollectionIndex {
   abstract findIdsForKey(key: string, options?: IndexOptions, sink?: ExplainSink): Promise<string[]>;
 
   // --- Protected methods ---
-  protected async fetch(key: string): Promise<IndexEntry> {
+  protected async fetch(key: string, _sink?: ExplainSink): Promise<IndexEntry> {
     // In-memory: always return empty
     // Use factory method to create entry
     return this.createEntry();

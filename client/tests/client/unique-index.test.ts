@@ -418,7 +418,7 @@ describe('unique indexes', () => {
 
   it('reloads compound multikey memberships before enforcing unique tuples', async () => {
     const initial = makeS3Collection('unique-reload-accounts');
-    await initial.collection.createIndex({ tenant: 1, email: 1 }, { unique: true });
+    await initial.collection.createIndex({ tenant: 1, email: 1 }, { unique: true, finalFieldUnsafe: true });
     await initial.collection.insertOne({
       _id: 'first',
       tenant: 'north',

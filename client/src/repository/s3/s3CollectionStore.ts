@@ -1,6 +1,7 @@
 import { MongoClientClosedError, MongoInvalidArgumentError, MongoServerError, MongoNetworkError, MongoWriteOutcomeUnknownError, DuplicateKeyError, PreconditionFailedError } from '../../errors.js'; // Import MongoDB error classes
 // (stray dropIndex removed, now only in class body)
 import type { CollectionIndex } from '../collectionIndex';
+import { validateExistingIndex } from '../collectionIndex';
 import { S3CollectionIndex } from './s3CollectionIndex';
 import type { CandidateLoadDocuments, CollectionStore } from '../';
 import {
@@ -19,9 +20,9 @@ import { get } from 'http';
 import { FindOptions } from '../../index.js';
 import { addContext } from 'clox';
 import type { ExplainSink } from '../../client/explain.js';
-import { sort } from '../../util/sort.js';
 import { getOperator } from '../../client/expr/index.js';
-import { getQueryForIndex, matchesDocument } from '../../client/queryFilter.js';
+import { analyzeQuery, matchesDocument } from '../../client/queryFilter.js';
+import { sort } from '../../util/sort.js';
 
 export interface S3CollectionStoreOptions {
   region?: string;
@@ -48,6 +49,7 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
   private closed = false;
   private loadedIndexes: Map<string, S3CollectionIndex> = new Map();
   private indexesLoaded: boolean = false;
+  private idOrderingUnsafe?: boolean;
 
   constructor(collection: string, bucket: string, opts?: S3CollectionStoreOptions) {
     this.bucket = bucket;
@@ -70,8 +72,29 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
     return Promise.resolve(this.loadedIndexes) as Promise<Map<string, CollectionIndex>>;
   }
 
+  async getIdOrderingUnsafe(): Promise<boolean | undefined> {
+    if (this.closed) throw new MongoClientClosedError('Store is closed');
+    await this.ensureIndexesLoaded();
+    return this.idOrderingUnsafe;
+  }
+
+  async setIdOrderingUnsafe(unsafe: boolean): Promise<void> {
+    if (this.closed) throw new MongoClientClosedError('Store is closed');
+    await this.ensureIndexesLoaded();
+    const args = {
+      Bucket: this.bucket,
+      Key: `${this.collection}/indices/_id_.json`,
+      Body: JSON.stringify({ name: '_id_', keys: [{ field: '_id', order: 1 }], idOrderingUnsafe: unsafe }),
+      ContentType: 'application/json',
+    };
+    getLogger().debug('Updating _id index metadata in S3', { command: 'putObject', args });
+    await this.s3.send(new PutObjectCommand(args));
+    this.idOrderingUnsafe = unsafe;
+  }
+
   async dropIndex(name: string): Promise<void> {
     if (this.closed) throw new MongoClientClosedError('Store is closed');
+    if (name === '_id_') throw new MongoInvalidArgumentError('Cannot drop the _id index');
     await this.ensureIndexesLoaded();
     const prefix = `${this.collection}/indices/${name}/`;
     const entryKeys = await this.listObjectKeys(prefix);
@@ -186,7 +209,8 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
 
   public async findCandidates(query: Record<string, any>, options?: FindOptions, sink?: ExplainSink, loadDocuments?: CandidateLoadDocuments<T>): Promise<WithId<T>[]> {
     if (this.closed) throw new MongoClientClosedError('Store is closed');
-    let queryForIndex = getQueryForIndex(query);
+    const analysis = analyzeQuery(query);
+    let queryForIndex = analysis.indexQuery;
     if (query._id !== undefined && query._id !== null) {
       const ids: string[] = [];
       if (query._id.$in) {
@@ -195,6 +219,7 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
         ids.push(query._id);
       }
       const keys = ids.map(this.id2key.bind(this));
+      sink?.onPlanWinner('ID_LOOKUP');
       return this.materializeCandidates(keys, 'idLookup', loadDocuments, false);
     }
     
@@ -207,37 +232,46 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
       const indexKeyValues = index.findKeysForQuery(queryForIndex, sink);
       // If findKeysForQuery returns empty array, index can't be used (missing required fields)
       if (indexKeyValues.length > 0) {
-        // Build index options including filters for the final indexed field if present in query
-        const indexOptions: any = this.buildIndexOptions(options, index, queryForIndex);
-        let filterBeforeLimit = false;
-        if (indexOptions.limit > 0) {
-          if (this.canLimitAtIndex(index, queryForIndex, options, query.$and !== undefined)) {
-            sink?.onSortLimit(false, false, true, 'limit served by index ordering');
-          } else {
-            filterBeforeLimit = Object.keys(options?.sort ?? {}).length === 0;
-            delete indexOptions.limit;
-          }
-        }
-        
-        const allIds = await Promise.all(indexKeyValues.map(async key => {
-            const ids = await index.findIdsForKey(key, indexOptions, sink);
-            return ids;
-          })).then(arrays => arrays.flat());
+        const candidates = await index.findCandidatesForKeys(indexKeyValues, sink);
+        const prepared = index.prepareCandidates(candidates, queryForIndex, options);
+        const allIds = prepared.ids;
         const set = Array.from(new Set<string>(allIds)); // deduplicate
         sink?.onTimingPart('indexKeyLookup', Date.now() - indexLookupStartedAtMs, indexKeyValues.length);
         sink?.onIndexEntriesRead(index.name, indexKeyValues.length, allIds.length, set.length);
         sink?.onPlanWinner('INDEX_LOOKUP', index.name);
-        if (filterBeforeLimit && options?.limit !== undefined) {
-          sink?.onSortLimit(false, false, true, 'limit served after incremental filtering');
+        sink?.onIndexPredicates(index.appliedPredicates(queryForIndex, prepared.finalFieldFiltered));
+        const sortFields = Object.keys(options?.sort ?? {});
+        const hasSort = sortFields.length > 0;
+        const unsafeIdSort = this.idOrderingUnsafe === true && sortFields.length === 1 && sortFields[0] === '_id';
+        if (options?.limit !== undefined && options.limit > 0 && options.sort && prepared.orderedEntries) {
+          const merged = await this.mergeOrderedCandidates({
+            entries: prepared.orderedEntries,
+            query: analysis.original,
+            sort: options.sort,
+            limit: options.limit,
+            indexName: index.name,
+            loadDocuments,
+          });
+          if (merged.examined < set.length) {
+            sink?.onSortLimit(false, false, true, 'limit served by merging ordered index entries');
+          }
+          return merged.matches;
+        }
+        if (options?.limit !== undefined && options.limit > 0 && (!hasSort || (prepared.ordered && !unsafeIdSort))) {
           const matches: WithId<T>[] = [];
-          for (const id of set) {
+          let examined = 0;
+          while (examined < set.length && matches.length < options.limit) {
+            const batch = set.slice(examined, examined + options.limit - matches.length);
             const docs = await this.materializeCandidates(
-              [this.id2key(id)], 'indexLookup', loadDocuments, false, index.name,
+              batch.map(this.id2key.bind(this)), 'indexLookup', loadDocuments, false, index.name,
             );
             for (const doc of docs) {
-              if (matchesDocument(doc, query)) matches.push(doc);
+              if (matchesDocument(doc, analysis.original)) matches.push(doc);
             }
-            if (matches.length >= options.limit) break;
+            examined += batch.length;
+          }
+          if (!hasSort || examined < candidates.reduce((total, entry) => total + entry.length, 0)) {
+            sink?.onSortLimit(false, false, true, 'limit served after incremental filtering');
           }
           return matches;
         }
@@ -245,15 +279,67 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
           set.map(this.id2key.bind(this)),
           'indexLookup',
           loadDocuments,
-          this.canUseKeysAsResult(index, queryForIndex, query.$and !== undefined),
+          this.canUseKeysAsResult(index, queryForIndex, analysis.hasResidual || query.$and !== undefined ||
+            (index.keys.length > 1 && queryForIndex[index.keys[index.keys.length - 1].field] !== undefined && !prepared.finalFieldFiltered)),
           index.name,
-        ).then(docs => {
-          return sort<WithId<T>>(indexOptions?.sort || {})(docs);
-        });
+        );
       }
     }
     sink?.onPlanWinner('COLLECTION_SCAN', undefined, 'No usable index for query');
     return this.scan(sink, loadDocuments);
+  }
+
+  private async mergeOrderedCandidates(options: {
+    entries: string[][];
+    query: Record<string, any>;
+    sort: NonNullable<FindOptions['sort']>;
+    limit: number;
+    indexName: string;
+    loadDocuments?: CandidateLoadDocuments<T>;
+  }): Promise<{ matches: WithId<T>[]; examined: number }> {
+    const states = options.entries.map(ids => ({
+      ids,
+      position: 0,
+      head: undefined as { id: string; doc: WithId<T> } | undefined,
+    }));
+    const loaded = new Map<string, Promise<WithId<T> | undefined>>();
+    const seen = new Set<string>();
+    const advance = async (state: typeof states[number]): Promise<void> => {
+      state.head = undefined;
+      while (state.position < state.ids.length) {
+        const id = state.ids[state.position++];
+        if (seen.has(id)) continue;
+        let pending = loaded.get(id);
+        if (!pending) {
+          pending = this.materializeCandidates(
+            [this.id2key(id)], 'indexLookup', options.loadDocuments, false, options.indexName,
+          ).then(docs => docs[0]);
+          loaded.set(id, pending);
+        }
+        const doc = await pending;
+        if (doc && !seen.has(id)) {
+          state.head = { id, doc };
+          return;
+        }
+      }
+    };
+
+    await Promise.all(states.map(advance));
+    const matches: WithId<T>[] = [];
+    const sortHeads = sort<WithId<T>>(options.sort);
+    while (matches.length < options.limit) {
+      const heads = states.flatMap(state => state.head ? [state.head.doc] : []);
+      if (heads.length === 0) break;
+      const first = sortHeads(heads)[0];
+      const state = states.find(candidate => candidate.head?.doc === first)!;
+      const head = state.head!;
+      if (!seen.has(head.id)) {
+        seen.add(head.id);
+        if (matchesDocument(head.doc, options.query)) matches.push(head.doc);
+      }
+      if (matches.length < options.limit) await advance(state);
+    }
+    return { matches, examined: loaded.size };
   }
 
   private async materializeCandidates(
@@ -295,7 +381,12 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
 
     const nonFinalKeys = index.keys.length > 1 ? index.keys.slice(0, -1) : index.keys;
     for (const key of nonFinalKeys) {
-      if (!supportsLookupValue(query[key.field])) {
+      const value = query[key.field];
+      if (!supportsLookupValue(value)) {
+        return false;
+      }
+      if (value !== null && typeof value === 'object' && !Array.isArray(value) &&
+          Object.keys(value).length !== 1) {
         return false;
       }
     }
@@ -310,44 +401,6 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
     return true;
   }
 
-  private canLimitAtIndex(
-    index: S3CollectionIndex,
-    query: Record<string, any>,
-    options?: FindOptions,
-    requiresPostLoadFilter = false,
-  ): boolean {
-    if (requiresPostLoadFilter || !this.canUseKeysAsResult(index, query)) return false;
-
-    const lookupKeys = index.keys.length > 1 ? index.keys.slice(0, -1) : index.keys;
-    for (const key of lookupKeys) {
-      const value = query[key.field];
-      if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
-        const operators = Object.keys(value);
-        if (operators.length !== 1 || !['$eq', '$in'].includes(operators[0])) return false;
-      }
-    }
-
-    const sortFields = Object.keys(options?.sort ?? {});
-    if (sortFields.length > 1) return false;
-    const finalField = index.keys[index.keys.length - 1].field;
-    if (sortFields.length === 1 && sortFields[0] !== '_id' && sortFields[0] !== finalField) return false;
-    if (sortFields[0] === '_id' && index.keys.length > 1 && query[finalField] !== undefined) return false;
-    return true;
-  }
-
-  private buildIndexOptions(options: FindOptions | undefined, index: S3CollectionIndex, queryForIndex: Record<string, any>) {
-    const indexOptions: any = { ...options };
-    if (index.keys.length > 1) {
-      const finalField = index.keys[index.keys.length - 1].field;
-      if (queryForIndex[finalField] !== undefined) {
-        // Add the final field filter to options so IndexEntry.toArray can filter
-        indexOptions[finalField] = typeof queryForIndex[finalField] === 'object'
-          ? queryForIndex[finalField]
-          : { $eq: queryForIndex[finalField] };
-      }
-    }
-    return indexOptions;
-  }
 
   private async loadRecordByKey(key: string): Promise<WithId<T> | null> {
     try {
@@ -403,12 +456,28 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
   async createIndex(name: string, keys: { field: string, order: 1 | -1 | 'text' }[], options?: CreateIndexOptions): Promise<CollectionIndex> {
     if (this.closed) throw new Error('Store is closed');
     await this.ensureIndexesLoaded();
-    const index = { name, keys, ...(options?.unique === true ? { unique: true } : {}) };
+    const existing = this.loadedIndexes.get(name);
+    if (existing) {
+      validateExistingIndex(existing, keys, options);
+      if (options?.finalFieldUnsafe !== undefined && options.finalFieldUnsafe !== existing.finalFieldUnsafe) {
+        const metadata = { name, keys: existing.keys, ...(existing.unique ? { unique: true } : {}),
+          finalFieldUnsafe: options.finalFieldUnsafe };
+        await this.s3.send(new PutObjectCommand({
+          Bucket: this.bucket, Key: `${this.collection}/indices/${name}.json`,
+          Body: JSON.stringify(metadata), ContentType: 'application/json',
+        }));
+        existing.finalFieldUnsafe = options.finalFieldUnsafe;
+      }
+      return existing;
+    }
+    const index = { name, keys, ...(options?.unique === true ? { unique: true } : {}),
+      ...(options?.finalFieldUnsafe !== undefined ? { finalFieldUnsafe: options.finalFieldUnsafe } : {}) };
     const s3Index = new S3CollectionIndex(name, keys, {
       s3: this.s3,
       collectionName: this.collection,
       bucket: this.bucket,
       unique: options?.unique,
+      finalFieldUnsafe: options?.finalFieldUnsafe,
     });
     // Expose last created index instance for test synchronization
     (this as any).lastIndexInstance = s3Index;
@@ -467,15 +536,29 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
         }));
         const data = await getBodyAsString(result);
         const meta = JSON.parse(data);
+        if (rel === '_id_.json') {
+          if (!meta || typeof meta !== 'object' || Array.isArray(meta) ||
+              meta.name !== '_id_' || !Array.isArray(meta.keys) || meta.keys.length !== 1 ||
+              meta.keys[0]?.field !== '_id' || meta.keys[0]?.order !== 1 ||
+              (meta.idOrderingUnsafe !== undefined && typeof meta.idOrderingUnsafe !== 'boolean')) {
+            throw new MongoServerError('Invalid _id index metadata');
+          }
+          this.idOrderingUnsafe = meta.idOrderingUnsafe;
+          continue;
+        }
         const indexName = meta.name;
         const indexKeys = meta.keys;
         const unique = meta.unique === true;
+        if (meta.finalFieldUnsafe !== undefined && typeof meta.finalFieldUnsafe !== 'boolean') {
+          throw new MongoServerError(`Invalid finalFieldUnsafe metadata for index ${indexName}`);
+        }
         if (!this.loadedIndexes.has(indexName)) {
           this.loadedIndexes.set(indexName, new S3CollectionIndex(indexName, indexKeys, {
             s3: this.s3,
             collectionName: this.collection,
             bucket: this.bucket,
             unique,
+            finalFieldUnsafe: meta.finalFieldUnsafe,
           }));
         }
       }
@@ -667,30 +750,19 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
 }
 
 function combineOrConditions(query: Record<string, any>) {
-  let queryForIndex = query;
-  if (queryForIndex.$or) {
-    if (Array.isArray(queryForIndex.$or)) {
-      // replace with reduce so we can handle combining property values
-      queryForIndex = queryForIndex.$or.reduce((acc, curr) => {
-        Object.keys(curr).forEach(key => {
-          const currentValue = acc[key];
-          if (currentValue === undefined) {
-            acc[key] = curr[key];
-          } else if (
-            currentValue !== null &&
-            typeof currentValue === 'object' &&
-            Array.isArray(currentValue.$in)
-          ) {
-            currentValue.$in.push(curr[key]);
-          } else {
-            acc[key] = { $in: [currentValue, curr[key]] };
-          }
-        });
-        return acc;
-      }, { ...queryForIndex });
+  const clauses = query.$or;
+  if (!Array.isArray(clauses) || clauses.length === 0 ||
+      clauses.some(clause => !clause || typeof clause !== 'object' || Array.isArray(clause))) return query;
+  const fields = Object.keys(clauses[0]).filter(field => !field.startsWith('$'));
+  const result = { ...query };
+  for (const field of fields) {
+    if (Object.prototype.hasOwnProperty.call(result, field)) continue;
+    const values = clauses.map(clause => clause[field]);
+    if (values.every(value => value !== undefined && value !== null && typeof value !== 'object')) {
+      result[field] = { $in: values };
     }
   }
-  return queryForIndex;
+  return result;
 }
 
 async function getBodyAsString(result: GetObjectCommandOutput): Promise<string> {

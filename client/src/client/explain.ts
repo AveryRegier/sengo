@@ -330,6 +330,8 @@ export interface ExplainSink {
   onOpStart(opType: ExplainOperationType, namespace: string, verbosity: ExplainVerbosity, hasSort: boolean, hasLimit: boolean): void;
   onPlanCandidate(indexName: string, score: number, accepted: boolean, reason?: ExplainReasonCode, note?: string): void;
   onPlanWinner(stage: ExplainStage, indexName?: string, scanReason?: string): void;
+  onIndexPredicates(predicates: Record<string, unknown>): void;
+  getIndexPredicates(): Record<string, unknown>;
   onIndexKeys(indexName: string, keyCount: number): void;
   onIndexEntriesRead(indexName: string, entryFilesRead: number, candidateIds: number, uniqueCandidateIds: number): void;
   onDocsLoaded(collection: string, count: number, source: 'idLookup' | 'indexLookup' | 'scan'): void;
@@ -348,6 +350,8 @@ export class NullExplainSink implements ExplainSink {
   onOpStart(): void {}
   onPlanCandidate(): void {}
   onPlanWinner(): void {}
+  onIndexPredicates(): void {}
+  getIndexPredicates(): Record<string, unknown> { return {}; }
   onIndexKeys(): void {}
   onIndexEntriesRead(): void {}
   onDocsLoaded(): void {}
@@ -370,6 +374,7 @@ export class NullExplainSink implements ExplainSink {
 
 export class CollectingExplainSink implements ExplainSink {
   private readonly state: ExplainAggregationState;
+  private indexPredicates: Record<string, unknown> = {};
   public readonly opId: string;
 
   constructor(context: ExplainContext, opId?: string) {
@@ -407,6 +412,14 @@ export class CollectingExplainSink implements ExplainSink {
     this.state.winningIndexName = indexName;
     this.state.scanReason = scanReason;
     this.state.planner.winningPlan = { stage, indexName };
+  }
+
+  onIndexPredicates(predicates: Record<string, unknown>): void {
+    this.indexPredicates = predicates;
+  }
+
+  getIndexPredicates(): Record<string, unknown> {
+    return this.indexPredicates;
   }
 
   onIndexKeys(_indexName: string, keyCount: number): void {

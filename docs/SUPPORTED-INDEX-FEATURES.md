@@ -85,6 +85,8 @@ Accepted order values in index definitions include `1`, `-1`, and `text` by type
 
 ## Index-Aware Sort and Limit Optimization
 
+- Indexed `_id` sorting with a limit uses string ID order by default. Numeric or mixed-type IDs may require the collection-wide `idOrderingUnsafe` option to sort after loading candidates; see [FAQ](FAQ.md#how-do-i-sort-numeric-or-mixed-type-_id-values-correctly).
+- Compound indexes trust final-field values by default; configure `finalFieldUnsafe` on each affected index if that assumption does not hold. See [FAQ](FAQ.md#how-do-i-disable-unsafe-compound-index-final-field-optimization).
 - find path uses index candidates and index-specific options before document loads
   - findCandidates: [client/src/repository/s3/s3CollectionStore.ts](../client/src/repository/s3/s3CollectionStore.ts#L173)
   - buildIndexOptions: [client/src/repository/s3/s3CollectionStore.ts](../client/src/repository/s3/s3CollectionStore.ts#L213)
@@ -105,6 +107,7 @@ Use this to make count queries fast and low-cost on S3:
 - Add indexes for fields you use in `countDocuments` filters.
 - Keep count filters focused on indexed fields when possible.
 - Prefer equality and `$in` filters on indexed fields for best count performance.
+- Non-unique index keys do not preserve value types. Index-only counts assume indexed values and query operands use consistent types; for example, mixing `1` and `'1'` can produce incorrect counts.
 - If your count filter includes non-indexed fields, Sengo may need to load candidate documents to finish filtering.
 
 Recommended patterns:
@@ -125,7 +128,9 @@ How to verify optimization:
 
 - `$and` mandatory clauses can supply fields to the selected index; compound indexes can use multiple clause fields.
   - `$in` within an indexed prefix expands to multiple index-key lookups using the existing lookup path.
-  - Candidate documents are still checked against the complete `$and` after loading.
+  - For a compatible single-field sort, S3 orders candidates across all matching index entries and loads documents until the limit is met. Residual clauses are checked against the complete original query.
+  - Final-field filtering and sorting trust stored values by default. ID-only entries can supply sort order, but final-field filters require document reads. For limited sorts, Sengo merges multiple ordered entries using loaded document values. Administrators can disable these optimizations per index with `finalFieldUnsafe`; dotted final fields fall back automatically.
+  - Legacy compound tuples with stored sort values use the fast path without rebuilding.
   - Test: [client/tests/client/find-and.test.ts](../client/tests/client/find-and.test.ts)
 - `$in` support in index key expansion for non-final fields
   - findKeysForQuery handles `$in`: [client/src/repository/collectionIndex.ts](../client/src/repository/collectionIndex.ts#L432)

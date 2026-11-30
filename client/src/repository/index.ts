@@ -28,6 +28,8 @@ export type CandidateLoadDocuments<T> = (request: CandidateLoadRequest<T>) => Pr
 
 export interface CollectionStore<T> {
   getIndexes(): Promise<Map<string, CollectionIndex>>;
+  getIdOrderingUnsafe(): Promise<boolean | undefined>;
+  setIdOrderingUnsafe(unsafe: boolean): Promise<void>;
   close(): Promise<void>;
   createIndex(name: string, keys: NormalizedIndexKeyRecord[], options?: CreateIndexOptions): Promise<CollectionIndex>;
   deleteOne(doc: WithId<T>): Promise<void>;

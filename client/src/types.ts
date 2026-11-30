@@ -5,6 +5,8 @@ export type IndexKeyRecord = Record<string, Order>;
 export type IndexDefinition = string | IndexKeyRecord;
 export type CreateIndexOptions = {
   unique?: boolean;
+  idOrderingUnsafe?: boolean;
+  finalFieldUnsafe?: boolean;
 };
 export type WithId<T> = T & { _id: string | number };
 export type Filter<T> = Partial<Record<keyof T, any>>; // not right yet

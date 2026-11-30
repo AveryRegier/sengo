@@ -68,6 +68,8 @@ This will start the shell and allow you to connect to a memory or S3-backed repo
 
 For more details, see [shell/README.md](shell/README.md).
 
+For operational questions, see the [FAQ](docs/FAQ.md).
+
 ## Usage
 
 - To use the shell interactively:

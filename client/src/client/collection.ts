@@ -10,7 +10,7 @@ import { getOperator } from './expr/index';
 import { createExplainSink, ExplainResult, ExplainSink, ExplainVerbosity } from './explain';
 import { applyUpdate, createUpsertDocument, validateUpdate } from './update';
 import { insertBatch, insertDocument, normalizeInsertDocument } from './insert';
-import { filterMatchingDocuments, getQueryForIndex, matchesDocument } from './queryFilter';
+import { filterMatchingDocuments, matchesDocument } from './queryFilter';
 import { rollbackUniqueIndexes, serializeStoreWrite } from './write';
 
 export type FindOptions = {
@@ -65,14 +65,6 @@ export class SengoCollection<T> {
     this.store = store;
   }
 
-  private async getMatchingIndex(
-    query: Record<string, any>,
-  ): Promise<CollectionIndex | undefined> {
-    const indexes = await this.store.getIndexes();
-    const queryForIndex = getQueryForIndex(query);
-    return Array.from(indexes.values()).find(index => index.canSatisfyQuery(queryForIndex));
-  }
-
   private async recordReadExplain(
     sink: ExplainSink,
     query: Record<string, any>,
@@ -83,18 +75,10 @@ export class SengoCollection<T> {
       hasLimit: boolean;
       limitServedByIndex: boolean;
       limitNote?: string;
-      loadMode: 'indexLookup' | 'scan';
-      matchingIndex?: CollectionIndex;
+      loadMode: 'idLookup' | 'indexLookup' | 'scan';
     },
   ): Promise<void> {
-    const matchingIndex = stats.matchingIndex ?? await this.getMatchingIndex(query);
-    const stage = matchingIndex ? 'INDEX_LOOKUP' : 'COLLECTION_SCAN';
-
-    sink.onPlanWinner(
-      stage,
-      matchingIndex?.name,
-      !matchingIndex ? 'No usable index for query' : undefined,
-    );
+    const indexPredicates = sink.getIndexPredicates();
     sink.onDocsLoaded(this.name, stats.docsLoaded, stats.loadMode);
     sink.onDocsMatched(stats.docsMatched);
     sink.onSortLimit(
@@ -105,7 +89,7 @@ export class SengoCollection<T> {
     );
 
     for (const [field, value] of Object.entries(query)) {
-      for (const expr of describeQueryExpressions(field, value, matchingIndex)) {
+      for (const expr of describeQueryExpressions(field, value, indexPredicates)) {
         sink.onExprStat(
           expr.field,
           expr.operator,
@@ -251,11 +235,13 @@ export class SengoCollection<T> {
     const follower = new Follower(logger);
     const loadStartMs = Date.now();
     let docsLoaded = 0;
+    let loadMode: 'idLookup' | 'indexLookup' | 'scan' = 'scan';
     const docs = await follower.follow(
       () => this._findFilterSort(query, options, sink, options?.explain
         ? async request => {
           const loaded = await request.loadDefault();
           docsLoaded += loaded.length;
+          loadMode = request.mode;
           return loaded;
         }
         : undefined),
@@ -264,15 +250,13 @@ export class SengoCollection<T> {
     const loadedCount = options?.explain ? docsLoaded : docs.length;
     sink.onTimingPart('documentLoad', Date.now() - loadStartMs, loadedCount);
 
-    const matchingIndex = await this.getMatchingIndex(query);
     await this.recordReadExplain(sink, query, {
       docsLoaded: loadedCount,
       docsMatched: docs.length,
       hasSort: !!options?.sort,
       hasLimit: options?.limit !== undefined,
       limitServedByIndex: false,
-      loadMode: matchingIndex ? 'indexLookup' : 'scan',
-      matchingIndex,
+      loadMode,
     });
     return docs;
   }
@@ -351,6 +335,7 @@ export class SengoCollection<T> {
       const loadStartMs = Date.now();
       let usedIndexOnly = false;
       let loadedDocsCount = 0;
+      let loadMode: 'idLookup' | 'indexLookup' | 'scan' = 'scan';
 
       const docs = await follower.follow(
         () => this._findFilterSort(
@@ -358,6 +343,7 @@ export class SengoCollection<T> {
           undefined,
           sink,
           async request => {
+            loadMode = request.mode;
             if (request.mode === 'indexLookup' && request.canUseKeysAsResult) {
               usedIndexOnly = true;
               return request.keys.map(key => ({ _id: key } as WithId<T>));
@@ -376,7 +362,6 @@ export class SengoCollection<T> {
       const skip = normalizeCountOption(options?.skip);
       const limit = normalizeCountOption(options?.limit);
       const sliced = applyCountWindow(docs, skip, limit);
-      const matchingIndex = await this.getMatchingIndex(filter);
       await this.recordReadExplain(sink, filter, {
         docsLoaded: usedIndexOnly ? 0 : loadedDocsCount,
         docsMatched: sliced.length,
@@ -384,8 +369,7 @@ export class SengoCollection<T> {
         hasLimit: options?.skip !== undefined || options?.limit !== undefined,
         limitServedByIndex: usedIndexOnly,
         limitNote: usedIndexOnly ? 'count satisfied by index lookup only' : undefined,
-        loadMode: matchingIndex ? 'indexLookup' : 'scan',
-        matchingIndex,
+        loadMode,
       });
 
       return sliced.length;
@@ -608,6 +592,30 @@ export class SengoCollection<T> {
 
   async createIndex(keys: IndexDefinition | IndexDefinition[], options?: CreateIndexOptions): Promise<string> {
     const normalizedKeys = normalizeIndexKeys(keys);
+    if (options?.finalFieldUnsafe !== undefined) {
+      if (typeof options.finalFieldUnsafe !== 'boolean') {
+        throw new MongoInvalidArgumentError('finalFieldUnsafe must be a boolean');
+      }
+      if (normalizedKeys.length < 2) {
+        throw new MongoInvalidArgumentError('finalFieldUnsafe is only valid for compound indexes');
+      }
+    }
+    if (options?.idOrderingUnsafe !== undefined) {
+      if (typeof options.idOrderingUnsafe !== 'boolean') {
+        throw new MongoInvalidArgumentError('idOrderingUnsafe must be a boolean');
+      }
+      if (normalizedKeys.length !== 1 || normalizedKeys[0].field !== '_id' || normalizedKeys[0].order !== 1) {
+        throw new MongoInvalidArgumentError('idOrderingUnsafe is only valid for the _id index');
+      }
+      if (options.unique !== undefined) {
+        throw new MongoInvalidArgumentError('unique cannot be configured on the _id index');
+      }
+      const idOrderingUnsafe = options.idOrderingUnsafe;
+      return serializeStoreWrite(this.store, async () => {
+        await this.store.setIdOrderingUnsafe(idOrderingUnsafe);
+        return '_id_';
+      });
+    }
     // MongoDB-like index name: e.g. { name: 1, age: -1 } => 'name_1_age_-1'
     const fields = normalizedKeys.map(({ field, order }) => `${field}_${order}`).join('_');
     return serializeStoreWrite(this.store, async () => {
@@ -620,14 +628,16 @@ export class SengoCollection<T> {
    * List all indexes on the collection (MongoDB compatible: listIndexes / getIndexes)
    * Returns an array of index specifications including the default _id index.
    */
-  async listIndexes(): Promise<Array<{ v: number; key: Record<string, number>; name: string; unique?: true }>> {
-    const indexes: Array<{ v: number; key: Record<string, number>; name: string; unique?: true }> = [];
+  async listIndexes(): Promise<Array<{ v: number; key: Record<string, number>; name: string; unique?: true; idOrderingUnsafe?: boolean; finalFieldUnsafe?: boolean }>> {
+    const indexes: Array<{ v: number; key: Record<string, number>; name: string; unique?: true; idOrderingUnsafe?: boolean; finalFieldUnsafe?: boolean }> = [];
+    const idOrderingUnsafe = await this.store.getIdOrderingUnsafe();
     
     // MongoDB always has an _id index
     indexes.push({
       v: 2,
       key: { _id: 1 },
-      name: '_id_'
+      name: '_id_',
+      ...(idOrderingUnsafe !== undefined ? { idOrderingUnsafe } : {}),
     });
 
     // Add all user-created indexes
@@ -642,6 +652,7 @@ export class SengoCollection<T> {
         key,
         name,
         ...(index.unique ? { unique: true as const } : {}),
+        ...(index.finalFieldUnsafe !== undefined ? { finalFieldUnsafe: index.finalFieldUnsafe } : {}),
       });
     }
 
@@ -649,14 +660,16 @@ export class SengoCollection<T> {
   }
 }
 
-function describeQueryExpressions(field: string, value: any, matchingIndex?: { name: string; keys?: Array<{ field: string }> }): Array<{
+function describeQueryExpressions(field: string, value: any, indexPredicates: Record<string, unknown>): Array<{
   field: string;
   operator: string;
   implemented: boolean;
   appliedAt: 'index' | 'postLoad' | 'notApplied';
   note?: string;
 }> {
-  const fieldIsIndexed = matchingIndex?.keys?.some(indexField => indexField.field === field) ?? false;
+  const indexValue = indexPredicates[field];
+  const fieldIsIndexed = Object.prototype.hasOwnProperty.call(indexPredicates, field) &&
+    isDeepStrictEqual(indexValue, value);
 
   if (field === '$or') {
     return [{
@@ -683,7 +696,7 @@ function describeQueryExpressions(field: string, value: any, matchingIndex?: { n
       ...value.flatMap((clause: unknown) => {
         if (clause === null || typeof clause !== 'object' || Array.isArray(clause)) return [];
         return Object.entries(clause).flatMap(([clauseField, clauseValue]) =>
-          describeQueryExpressions(clauseField, clauseValue, matchingIndex),
+          describeQueryExpressions(clauseField, clauseValue, indexPredicates),
         );
       }),
     ];
@@ -714,13 +727,16 @@ function describeQueryExpressions(field: string, value: any, matchingIndex?: { n
 
     return operatorEntries.map(([operator, operatorValue]) => {
       const isSupported = operator === '$eq' || !!getOperator(operator) || operator === '$or';
+      const operatorIsIndexed = indexValue !== null && typeof indexValue === 'object' &&
+        Object.prototype.hasOwnProperty.call(indexValue, operator) &&
+        isDeepStrictEqual((indexValue as Record<string, unknown>)[operator], operatorValue);
       return {
         field,
         operator,
         implemented: isSupported,
-        appliedAt: isSupported ? (fieldIsIndexed ? 'index' : 'postLoad') : 'notApplied',
+        appliedAt: isSupported ? (operatorIsIndexed ? 'index' : 'postLoad') : 'notApplied',
         note: isSupported
-          ? (fieldIsIndexed ? 'field matched index key' : 'field filtered after load')
+          ? (operatorIsIndexed ? 'field matched index key' : 'field filtered after load')
           : `unsupported operator ${operator} in Sengo${operatorValue !== undefined ? `: ${JSON.stringify(operatorValue)}` : ''}`,
       };
     });

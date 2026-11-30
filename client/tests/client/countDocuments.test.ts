@@ -175,4 +175,32 @@ describe('countDocuments S3 optimization', () => {
     const dataFileReads = logs.filter(log => log.key.includes('/data/'));
     expect(dataFileReads.length).toBeGreaterThan(0);
   });
+
+  it('counts $in candidates from a non-unique index without loading documents', async () => {
+    const explain = await collection.countDocuments(
+      { status: { $in: ['active', 'pending', 'active'] } },
+      { explain: 'executionStats' },
+    );
+    expect(explain.result).toBe(3);
+    expect(explain.executionStats?.documentsLoaded).toBe(0);
+    expect(s3sim.getDocumentAccessLog()).toHaveLength(0);
+  });
+
+  it('counts $in with a compound index final-field filter without loading documents', async () => {
+    await collection.dropIndex('status_1');
+    await collection.createIndex({ status: 1, priority: 1 });
+    s3sim.clearLogs();
+    const explain = await collection.countDocuments(
+      { status: { $in: ['active', 'pending'] }, priority: { $gte: 2 } },
+      { explain: 'executionStats' },
+    );
+    expect(explain.result).toBe(2);
+    expect(explain.executionStats?.documentsLoaded).toBe(0);
+    expect(s3sim.getDocumentAccessLog()).toHaveLength(0);
+  });
+
+  it('checks remaining operators before counting index candidates', async () => {
+    expect(await collection.countDocuments({ status: { $in: ['active'], $ne: 'active' } })).toBe(0);
+    expect(s3sim.getDocumentAccessLog()).toHaveLength(2);
+  });
 });

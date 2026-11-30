@@ -1,8 +1,8 @@
 import type { CandidateLoadDocuments, CollectionStore } from '../index';
 import { ObjectId } from 'bson';
 import type { CollectionIndex } from '../collectionIndex';
-import { BaseCollectionIndex } from '../collectionIndex';
-import { MongoClientClosedError, MongoServerError, DuplicateKeyError } from '../../errors.js';
+import { BaseCollectionIndex, validateExistingIndex } from '../collectionIndex';
+import { MongoClientClosedError, MongoInvalidArgumentError, MongoServerError, DuplicateKeyError } from '../../errors.js';
 import { CreateIndexOptions, FindCursor, WithId } from '../../types';
 import { ExplainSink } from '../../client/explain';
 import { getQueryForIndex } from '../../client/queryFilter';
@@ -40,6 +40,7 @@ export class MemoryCollectionStore<T> implements CollectionStore<T> {
   name: string;
   private closed = false;
   private indexes: Map<string, MemoryCollectionIndex> = new Map();
+  private idOrderingUnsafe?: boolean;
 
   constructor(name?: string) {
     this.name = name || '';
@@ -47,6 +48,16 @@ export class MemoryCollectionStore<T> implements CollectionStore<T> {
 
   async getIndexes(): Promise<Map<string, CollectionIndex>> {
       return Promise.resolve(this.indexes as Map<string, CollectionIndex>) ;
+  }
+
+  async getIdOrderingUnsafe(): Promise<boolean | undefined> {
+    this.checkClosure();
+    return this.idOrderingUnsafe;
+  }
+
+  async setIdOrderingUnsafe(unsafe: boolean): Promise<void> {
+    this.checkClosure();
+    this.idOrderingUnsafe = unsafe;
   }
 
   private checkClosure() {
@@ -82,34 +93,20 @@ export class MemoryCollectionStore<T> implements CollectionStore<T> {
       const indexKeys = index.findKeysForQuery(queryForIndex, sink);
       // If findKeysForQuery returns empty array, index can't be used (missing required fields)
       if (indexKeys.length > 0) {
-        // Build index options including filters for the final indexed field if present in query
-        const indexOptions: any = {};
-        if (index.keys.length > 1) {
-          const finalField = index.keys[index.keys.length - 1].field;
-          if (queryForIndex[finalField] !== undefined) {
-            // Add the final field filter to options so IndexEntry.toArray can filter
-            indexOptions[finalField] = typeof queryForIndex[finalField] === 'object'
-              ? queryForIndex[finalField]
-              : { $eq: queryForIndex[finalField] };
-          }
-        }
-        
         const idsSet = new Set<string>();
         
         // Collect all matching IDs from index
-        let entryFilesRead = 0;
-        let candidateIds = 0;
+        const entryFilesRead = indexKeys.length;
         const keyLookupStartMs = Date.now();
-        for (const key of indexKeys) {
-          entryFilesRead += 1;
-          const ids = await index.findIdsForKey(key, indexOptions, sink);
-          candidateIds += ids.length;
-          ids.forEach(id => idsSet.add(id));
-        }
+        const candidates = await index.findCandidatesForKeys(indexKeys, sink);
+        const prepared = index.prepareCandidates(candidates, queryForIndex, options);
+        const candidateIds = prepared.ids.length;
+        prepared.ids.forEach(id => idsSet.add(id));
         sink?.onTimingPart('indexEntryRead', Date.now() - keyLookupStartMs, entryFilesRead);
 
         sink?.onIndexEntriesRead(index.name, entryFilesRead, candidateIds, idsSet.size);
         sink?.onPlanWinner('INDEX_LOOKUP', index.name);
+        sink?.onIndexPredicates(index.appliedPredicates(queryForIndex, prepared.finalFieldFiltered));
         const keys = Array.from(idsSet);
         const loadDefault = async () => this.documents.filter(doc => 
           doc._id !== undefined && idsSet.has(String(doc._id))
@@ -197,7 +194,14 @@ export class MemoryCollectionStore<T> implements CollectionStore<T> {
 
   async createIndex(name: string, keys: { field: string, order: 1 | -1 | 'text' }[], options?: CreateIndexOptions): Promise<CollectionIndex> {
     this.checkClosure();
+    const existing = this.indexes.get(name);
+    if (existing) {
+      validateExistingIndex(existing, keys, options);
+      if (options?.finalFieldUnsafe !== undefined) existing.finalFieldUnsafe = options.finalFieldUnsafe;
+      return existing;
+    }
     const index = new MemoryCollectionIndex(name, keys, options?.unique === true);
+    index.finalFieldUnsafe = options?.finalFieldUnsafe;
     // Add all current documents to the index
     for (const doc of this.documents) {
       await index.addDocument(doc);
@@ -277,6 +281,7 @@ export class MemoryCollectionStore<T> implements CollectionStore<T> {
 
   async dropIndex(name: string): Promise<void> {
     this.checkClosure();
+    if (name === '_id_') throw new MongoInvalidArgumentError('Cannot drop the _id index');
     this.indexes.delete(name);
   }
 }
