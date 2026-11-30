@@ -3,10 +3,16 @@
 Sengo is an open source clean room implementation of a useful subset of the MongoDB client for Node.js, using AWS S3 as a backend for document storage.
 
 ## Motivation
-Sengo is designed for small, cost-sensitive applications that use AWS S3 for document storage. It is ideal for apps with infrequent use (e.g., volunteer orgs, occasional data entry) and aims for near-zero storage costs when idle. Sengo supports efficient search and retrieval via a flexible, document-based indexing system. See [docs/INDEX-DESIGN.md](./docs/INDEX-DESIGN.md) for details on the indexing feature design and future plans.
+Sengo is designed for small, cost-sensitive applications. It uses AWS S3 for document storage and works well in an AWS Node.js Lambda. It is ideal for apps with infrequent use (e.g., volunteer orgs, occasional data entry) and aims for near-zero storage costs when idle. Sengo supports efficient search and retrieval via a flexible, document-based indexing system. See [docs/INDEX-DESIGN.md](../docs/INDEX-DESIGN.md) for details on the indexing feature design and future plans.
+
+The first application sengo was used for has about 30 users, who each use it a few times a month. The application is of moderate complexity with 6 collections. The monthly costs are typically less than a $1 and has never exceeded
+the $10/month cost goal.
 
 ## Features
 - MongoDB-like API for document operations
+   - Supports all the CRUD operations and equality expressions, $limit
+   - Supports compound and unique indexes
+   - Explain mode
 - AWS S3 as the storage backend
 - Written in TypeScript for Node.js
 

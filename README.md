@@ -5,9 +5,22 @@ This repository contains:
 - **client/**: The Sengo MongoDB-like client library (TypeScript, Node.js) ([client/README.md](client/README.md))
 - **shell/**: An interactive shell for using the Sengo client ([shell/README.md](shell/README.md))
 
-## Motivation & Design Considerations
+## Motivation
+Sengo is designed for small, cost-sensitive applications. It uses AWS S3 for document storage and works well in an AWS Node.js Lambda. Included is a local shell that can be used to help support your applications.
 
-Sengo is designed for small, cost-sensitive applications that use AWS S3 for document storage. It is ideal for apps with infrequent use (e.g., volunteer orgs, occasional data entry) and aims for near-zero storage costs when idle. Sengo supports efficient search and retrieval via a flexible, document-based indexing system. See [client/INDEX-DESIGN.md](client/INDEX-DESIGN.md) for details on the indexing feature design and future plans.
+It is ideal for apps with infrequent use (e.g., volunteer orgs, occasional data entry) and aims for near-zero storage costs when idle.
+
+The first application sengo was used for has about 30 users, who each use it a few times a month. The application is of moderate complexity with 6 collections. The monthly costs are typically less than a $1 and has never exceeded
+the $10/month cost goal.
+
+# Features
+Sengo supports 
+* Efficient search and retrieval via a flexible, document-based indexing system. See [docs/INDEX-DESIGN.md](./docs/INDEX-DESIGN.md). 
+* Compound and unique indexes.
+* Explain mode.
+* Is compatible with a subset of MongoDB syntax, so you can easily switch to it as your needs grow.
+* All the basic CRUD operations and logical expressions are supported.
+
 
 ## Getting Started
 
@@ -66,7 +79,7 @@ For more details, see [shell/README.md](shell/README.md).
 
 - To use the client library, see `client/README.md` for details.
 
-## Supported Client Features (Plain Language)
+## Supported Client Features
 
 Sengo gives you a MongoDB-like programming model for common application workflows, with data stored in S3.
 
