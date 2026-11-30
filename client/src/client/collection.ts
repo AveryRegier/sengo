@@ -10,7 +10,7 @@ import { getOperator } from './expr/index';
 import { createExplainSink, ExplainResult, ExplainSink, ExplainVerbosity } from './explain';
 import { applyUpdate, createUpsertDocument, validateUpdate } from './update';
 import { insertBatch, insertDocument, normalizeInsertDocument } from './insert';
-import { filterMatchingDocuments, matchesDocument } from './queryFilter';
+import { filterMatchingDocuments, getQueryForIndex, matchesDocument } from './queryFilter';
 import { rollbackUniqueIndexes, serializeStoreWrite } from './write';
 
 export type FindOptions = {
@@ -69,7 +69,8 @@ export class SengoCollection<T> {
     query: Record<string, any>,
   ): Promise<CollectionIndex | undefined> {
     const indexes = await this.store.getIndexes();
-    return Array.from(indexes.values()).find(index => index.canSatisfyQuery(query));
+    const queryForIndex = getQueryForIndex(query);
+    return Array.from(indexes.values()).find(index => index.canSatisfyQuery(queryForIndex));
   }
 
   private async recordReadExplain(
@@ -665,6 +666,27 @@ function describeQueryExpressions(field: string, value: any, matchingIndex?: { n
       appliedAt: 'postLoad',
       note: 'top-level $or evaluated after load',
     }];
+  }
+
+  if (field === '$and') {
+    const expressions = [{
+      field: '$and',
+      operator: '$and',
+      implemented: true,
+      appliedAt: 'postLoad' as const,
+      note: 'top-level $and evaluated after load',
+    }];
+    if (!Array.isArray(value)) return expressions;
+
+    return [
+      ...expressions,
+      ...value.flatMap((clause: unknown) => {
+        if (clause === null || typeof clause !== 'object' || Array.isArray(clause)) return [];
+        return Object.entries(clause).flatMap(([clauseField, clauseValue]) =>
+          describeQueryExpressions(clauseField, clauseValue, matchingIndex),
+        );
+      }),
+    ];
   }
 
   if (value === undefined || value === null) {

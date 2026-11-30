@@ -44,9 +44,16 @@ Skill versioning and update policy are documented in [VERSION.md](./VERSION.md).
 - `client.close()`
 
 ## Supported Query Operators
-- Logical: `$or`
+- Logical: `$and`, `$or`
 - Comparison/membership: `$eq`, `$ne`, `$gt`, `$gte`, `$lt`, `$lte`, `$in`, `$nin`, `$exists`
 - Direct equality (no operator object) is supported.
+
+Example:
+```typescript
+const recipes = await collection.find({
+  $and: [{ cuisine: 'Italian' }, { rating: { $gte: 4 } }]
+}).toArray();
+```
 
 ## Supported Options by Command
 - `insertMany(documents, options?)`
@@ -232,7 +239,7 @@ await collection.dropIndex(indexName);
 ```
 
 ## Unsupported Request Handling
-If user asks for unsupported features (for example aggregation pipelines, `$and`, `$regex`, `$push` modifiers, `bulkWrite`, transactions):
+If user asks for unsupported features (for example aggregation pipelines, `$regex`, `$push` modifiers, `bulkWrite`, transactions):
 - Say that feature is not in current Sengo support surface.
 - Provide nearest supported rewrite using available commands/operators.
 - Keep generated code executable with existing Sengo APIs.

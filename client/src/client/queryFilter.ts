@@ -1,3 +1,4 @@
+import { MongoInvalidArgumentError } from '../errors';
 import type { WithId } from '../types';
 import { evaluateFieldPathComparison } from './expression';
 
@@ -14,7 +15,83 @@ export function filterMatchingDocuments<T>(docs: WithId<T>[], query: Record<stri
   });
 }
 
+export function getQueryForIndex(query: Record<string, any>): Record<string, any> {
+  validateAndExpressions(query);
+  const queryForIndex: Record<string, any> = {};
+
+  const addField = (field: string, value: any) => {
+    if (!Object.prototype.hasOwnProperty.call(queryForIndex, field)) {
+      queryForIndex[field] = value;
+      return;
+    }
+
+    const existing = queryForIndex[field];
+    if (
+      isOperatorRecord(existing) &&
+      isOperatorRecord(value) &&
+      Object.keys(value).every(operator => !Object.prototype.hasOwnProperty.call(existing, operator))
+    ) {
+      queryForIndex[field] = { ...existing, ...value };
+    }
+  };
+
+  const addMandatoryFields = (clause: Record<string, any>) => {
+    for (const [field, value] of Object.entries(clause)) {
+      if (field === '$and' && Array.isArray(value)) {
+        for (const nestedClause of value) {
+          if (isQueryObject(nestedClause)) {
+            addMandatoryFields(nestedClause);
+          }
+        }
+      } else if (field !== '$or') {
+        addField(field, value);
+      }
+    }
+  };
+
+  addMandatoryFields(query);
+  if (Object.prototype.hasOwnProperty.call(query, '$or')) {
+    queryForIndex.$or = query.$or;
+  }
+  return queryForIndex;
+}
+
+function validateAndExpressions(query: Record<string, any>): void {
+  for (const [field, value] of Object.entries(query)) {
+    if (field === '$and') {
+      if (!Array.isArray(value) || value.length === 0) {
+        throw new MongoInvalidArgumentError('$and requires a non-empty array of query expressions');
+      }
+      for (const clause of value) {
+        if (!isQueryObject(clause)) {
+          throw new MongoInvalidArgumentError('$and expressions must be query objects');
+        }
+        validateAndExpressions(clause);
+      }
+    } else if (field === '$or' && Array.isArray(value)) {
+      for (const clause of value) {
+        if (isQueryObject(clause)) validateAndExpressions(clause);
+      }
+    }
+  }
+}
+
+function isOperatorRecord(value: any): value is Record<string, any> {
+  return value !== null &&
+    typeof value === 'object' &&
+    !Array.isArray(value) &&
+    Object.keys(value).length > 0 &&
+    Object.keys(value).every(key => key.startsWith('$'));
+}
+
+function isQueryObject(value: unknown): value is Record<string, any> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
 function match(parsed: Record<string, any>, key: string, value: any): unknown {
+  if (key === '$and') {
+    return matchesAndArray(parsed, value);
+  }
   if (value?.$or) {
     return matchesOrArray(parsed, value.$or);
   }
@@ -22,6 +99,18 @@ function match(parsed: Record<string, any>, key: string, value: any): unknown {
     return matchesOrArray(parsed, value);
   }
   return evaluateFieldPathComparison(parsed, key, value);
+}
+
+function matchesAndArray(parsed: Record<string, any>, arr: unknown): boolean {
+  if (!Array.isArray(arr) || arr.length === 0) {
+    throw new MongoInvalidArgumentError('$and requires a non-empty array of query expressions');
+  }
+  return arr.every((condition: unknown) => {
+    if (!isQueryObject(condition)) {
+      throw new MongoInvalidArgumentError('$and expressions must be query objects');
+    }
+    return matchesDocument(parsed, condition);
+  });
 }
 
 function matchesOrArray(parsed: Record<string, any>, arr: unknown): boolean {

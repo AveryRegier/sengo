@@ -31,12 +31,12 @@ Check the query shape before trusting the explain result.
 Do these checks first:
 - Confirm the command exists in Sengo: `find`, `findOne`, `countDocuments`, `insertOne`, `insertMany`, `updateOne`, `updateMany`, `deleteOne`, `createIndex`, etc.
 - Confirm each operator is in the supported list:
-  - allowed query operators: `$or`, `$eq`, `$ne`, `$gt`, `$gte`, `$lt`, `$lte`, `$in`, `$nin`, `$exists`
+  - allowed query operators: `$and`, `$or`, `$eq`, `$ne`, `$gt`, `$gte`, `$lt`, `$lte`, `$in`, `$nin`, `$exists`
   - direct equality such as `{ status: 'active' }`
   - update operator: `$set`
 - Reject unsupported MongoDB features early, such as:
   - aggregation pipelines
-  - `$regex`, `$and`, `$nor`, `$not`, `$elemMatch`, `$all`, `$size`, `$type`, `$expr`
+  - `$regex`, `$nor`, `$not`, `$elemMatch`, `$all`, `$size`, `$type`, `$expr`
   - replacement-style updates without `$set`
   - `bulkWrite` and transactions
 - If the explain output contains `expressionStats`, inspect each entry for:

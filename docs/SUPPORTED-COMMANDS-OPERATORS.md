@@ -205,6 +205,17 @@ These fields are the contract the AI skill should use when deciding whether a qu
 
 ### Logical expression
 
+- $and
+  - Matches when every expression in its non-empty clause array matches.
+  - Mandatory clause fields feed the selected index lookup; a compound index can use multiple clause fields, and `$in` values in an indexed prefix expand to multiple index-key lookups. The complete `$and` is still checked after candidate documents are loaded.
+  - Implementation: matcher in [client/src/client/queryFilter.ts](../client/src/client/queryFilter.ts), index query preparation in [client/src/client/queryFilter.ts](../client/src/client/queryFilter.ts)
+  - Test: [client/tests/client/find-and.test.ts](../client/tests/client/find-and.test.ts)
+  - Example:
+    ```typescript
+    collection.find({
+      $and: [{ cuisine: 'Italian' }, { rating: { $gte: 4 } }]
+    })
+    ```
 - $or
   - Implementation: $or handling in match in [client/src/client/collection.ts](../client/src/client/collection.ts#L215)
   - Helper: matchesOrArray in [client/src/client/collection.ts](../client/src/client/collection.ts#L223)

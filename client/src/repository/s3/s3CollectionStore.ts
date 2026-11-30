@@ -21,7 +21,7 @@ import { addContext } from 'clox';
 import type { ExplainSink } from '../../client/explain.js';
 import { sort } from '../../util/sort.js';
 import { getOperator } from '../../client/expr/index.js';
-import { matchesDocument } from '../../client/queryFilter.js';
+import { getQueryForIndex, matchesDocument } from '../../client/queryFilter.js';
 
 export interface S3CollectionStoreOptions {
   region?: string;
@@ -186,6 +186,7 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
 
   public async findCandidates(query: Record<string, any>, options?: FindOptions, sink?: ExplainSink, loadDocuments?: CandidateLoadDocuments<T>): Promise<WithId<T>[]> {
     if (this.closed) throw new MongoClientClosedError('Store is closed');
+    let queryForIndex = getQueryForIndex(query);
     if (query._id !== undefined && query._id !== null) {
       const ids: string[] = [];
       if (query._id.$in) {
@@ -198,7 +199,7 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
     }
     
     await this.ensureIndexesLoaded();
-    let queryForIndex = combineOrConditions(query);
+    queryForIndex = combineOrConditions(queryForIndex);
     const indexLookupStartedAtMs = Date.now();
     const index = this.findBestIndex(queryForIndex, options, sink);
     addContext("index", index ? index.name : "none");
@@ -210,7 +211,7 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
         const indexOptions: any = this.buildIndexOptions(options, index, queryForIndex);
         let filterBeforeLimit = false;
         if (indexOptions.limit > 0) {
-          if (this.canLimitAtIndex(index, queryForIndex, options)) {
+          if (this.canLimitAtIndex(index, queryForIndex, options, query.$and !== undefined)) {
             sink?.onSortLimit(false, false, true, 'limit served by index ordering');
           } else {
             filterBeforeLimit = Object.keys(options?.sort ?? {}).length === 0;
@@ -244,7 +245,7 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
           set.map(this.id2key.bind(this)),
           'indexLookup',
           loadDocuments,
-          this.canUseKeysAsResult(index, queryForIndex),
+          this.canUseKeysAsResult(index, queryForIndex, query.$and !== undefined),
           index.name,
         ).then(docs => {
           return sort<WithId<T>>(indexOptions?.sort || {})(docs);
@@ -275,7 +276,12 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
     });
   }
 
-  private canUseKeysAsResult(index: S3CollectionIndex, query: Record<string, any>): boolean {
+  private canUseKeysAsResult(
+    index: S3CollectionIndex,
+    query: Record<string, any>,
+    requiresPostLoadFilter = false,
+  ): boolean {
+    if (requiresPostLoadFilter) return false;
     if (query.$or !== undefined) {
       return false;
     }
@@ -304,8 +310,13 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
     return true;
   }
 
-  private canLimitAtIndex(index: S3CollectionIndex, query: Record<string, any>, options?: FindOptions): boolean {
-    if (!this.canUseKeysAsResult(index, query)) return false;
+  private canLimitAtIndex(
+    index: S3CollectionIndex,
+    query: Record<string, any>,
+    options?: FindOptions,
+    requiresPostLoadFilter = false,
+  ): boolean {
+    if (requiresPostLoadFilter || !this.canUseKeysAsResult(index, query)) return false;
 
     const lookupKeys = index.keys.length > 1 ? index.keys.slice(0, -1) : index.keys;
     for (const key of lookupKeys) {

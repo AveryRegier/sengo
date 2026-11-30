@@ -123,6 +123,10 @@ How to verify optimization:
 
 ## Index-Related Operator Support in Indexed Retrieval
 
+- `$and` mandatory clauses can supply fields to the selected index; compound indexes can use multiple clause fields.
+  - `$in` within an indexed prefix expands to multiple index-key lookups using the existing lookup path.
+  - Candidate documents are still checked against the complete `$and` after loading.
+  - Test: [client/tests/client/find-and.test.ts](../client/tests/client/find-and.test.ts)
 - `$in` support in index key expansion for non-final fields
   - findKeysForQuery handles `$in`: [client/src/repository/collectionIndex.ts](../client/src/repository/collectionIndex.ts#L432)
   - Test: indexed `$in` query behavior in [client/tests/client/find-in.test.ts](../client/tests/client/find-in.test.ts#L86)

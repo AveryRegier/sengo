@@ -5,6 +5,7 @@ import { BaseCollectionIndex } from '../collectionIndex';
 import { MongoClientClosedError, MongoServerError, DuplicateKeyError } from '../../errors.js';
 import { CreateIndexOptions, FindCursor, WithId } from '../../types';
 import { ExplainSink } from '../../client/explain';
+import { getQueryForIndex } from '../../client/queryFilter';
 
 export class MemoryCollectionIndex extends BaseCollectionIndex implements CollectionIndex {
   private entries: Map<string, any> = new Map(); // Map from index key to IndexEntry
@@ -73,22 +74,23 @@ export class MemoryCollectionStore<T> implements CollectionStore<T> {
   async findCandidates(query: Record<string, any>, options?: any, sink?: ExplainSink, _loadDocuments?: CandidateLoadDocuments<T>): Promise<WithId<T>[]> {
     this.checkClosure();
     const loadDocuments = _loadDocuments;
+    const queryForIndex = getQueryForIndex(query);
     
     // Try to use an index if available
-    const index = this.findBestIndex(query, options, sink);
+    const index = this.findBestIndex(queryForIndex, options, sink);
     if (index) {
-      const indexKeys = index.findKeysForQuery(query, sink);
+      const indexKeys = index.findKeysForQuery(queryForIndex, sink);
       // If findKeysForQuery returns empty array, index can't be used (missing required fields)
       if (indexKeys.length > 0) {
         // Build index options including filters for the final indexed field if present in query
         const indexOptions: any = {};
         if (index.keys.length > 1) {
           const finalField = index.keys[index.keys.length - 1].field;
-          if (query[finalField] !== undefined) {
+          if (queryForIndex[finalField] !== undefined) {
             // Add the final field filter to options so IndexEntry.toArray can filter
-            indexOptions[finalField] = typeof query[finalField] === 'object'
-              ? query[finalField]
-              : { $eq: query[finalField] };
+            indexOptions[finalField] = typeof queryForIndex[finalField] === 'object'
+              ? queryForIndex[finalField]
+              : { $eq: queryForIndex[finalField] };
           }
         }
         

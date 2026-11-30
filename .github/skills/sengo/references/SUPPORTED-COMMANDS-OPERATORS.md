@@ -20,9 +20,10 @@ This reference is scoped to code generation for Sengo client users.
 
 ## Supported Query Operators
 
-- Logical: `$or`
+- Logical: `$and`, `$or`
 - Comparison/membership: `$eq`, `$ne`, `$gt`, `$gte`, `$lt`, `$lte`, `$in`, `$nin`, `$exists`
 - Direct equality is supported (for example `{ status: 'active' }`).
+- `$and` accepts an array of query expressions and matches only when every expression matches.
 
 ## Supported Update Operators
 

@@ -43,6 +43,7 @@ Accepted key order values: `1`, `-1`, `text`.
 
 - Non-final fields should be equality/prefix filter fields.
 - Final field should be sort/range target.
+- Mandatory fields in `$and` clauses can contribute to the selected index lookup; compound indexes can use multiple clause fields, and `$in` within an indexed prefix expands to multiple index-key lookups. Candidate documents are checked against the complete `$and` after loading.
 - Prefer query patterns that pair with `sort` + `limit` for S3 request reduction.
 
 ## Safe Recommendation Patterns
