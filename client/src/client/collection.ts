@@ -7,6 +7,7 @@ import { getLogger } from './logger';
 import logger, { Follower } from 'clox';
 import { sort, Sort } from '../util/sort.js';
 import { getOperator } from './expr/index';
+import { getNotIndexPredicate } from './expr/not';
 import { createExplainSink, ExplainResult, ExplainSink, ExplainVerbosity } from './explain';
 import { applyUpdate, createUpsertDocument, validateUpdate } from './update';
 import { insertBatch, insertDocument, normalizeInsertDocument } from './insert';
@@ -730,13 +731,19 @@ function describeQueryExpressions(field: string, value: any, indexPredicates: Re
       const operatorIsIndexed = indexValue !== null && typeof indexValue === 'object' &&
         Object.prototype.hasOwnProperty.call(indexValue, operator) &&
         isDeepStrictEqual((indexValue as Record<string, unknown>)[operator], operatorValue);
+      const notIndexPredicate = operator === '$not' ? getNotIndexPredicate(value) : undefined;
+      const hasIndexPrefilter = notIndexPredicate !== undefined && indexValue !== null &&
+        typeof indexValue === 'object' &&
+        isDeepStrictEqual((indexValue as Record<string, unknown>).$eq, notIndexPredicate.$eq);
       return {
         field,
         operator,
         implemented: isSupported,
         appliedAt: isSupported ? (operatorIsIndexed ? 'index' : 'postLoad') : 'notApplied',
         note: isSupported
-          ? (operatorIsIndexed ? 'field matched index key' : 'field filtered after load')
+          ? (operatorIsIndexed ? 'field matched index key' : hasIndexPrefilter
+            ? 'equality index narrowed candidates; original $not filtered after load'
+            : 'field filtered after load')
           : `unsupported operator ${operator} in Sengo${operatorValue !== undefined ? `: ${JSON.stringify(operatorValue)}` : ''}`,
       };
     });

@@ -21,6 +21,7 @@ import { FindOptions } from '../../index.js';
 import { addContext } from 'clox';
 import type { ExplainSink } from '../../client/explain.js';
 import { getOperator } from '../../client/expr/index.js';
+import { getNotIndexPredicate } from '../../client/expr/not.js';
 import { analyzeQuery, matchesDocument } from '../../client/queryFilter.js';
 import { sort } from '../../util/sort.js';
 
@@ -211,12 +212,16 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
     if (this.closed) throw new MongoClientClosedError('Store is closed');
     const analysis = analyzeQuery(query);
     let queryForIndex = analysis.indexQuery;
-    if (query._id !== undefined && query._id !== null) {
+    const negatedId = query._id !== null && typeof query._id === 'object' &&
+      Object.prototype.hasOwnProperty.call(query._id, '$not');
+    const rewrittenId = negatedId ? getNotIndexPredicate(query._id)?.$eq : undefined;
+    if ((!negatedId && query._id !== undefined && query._id !== null) || rewrittenId !== undefined) {
+      const idQuery = negatedId ? rewrittenId : query._id;
       const ids: string[] = [];
-      if (query._id.$in) {
-        query._id.$in.forEach((v: string) => ids.push(v));
+      if (idQuery.$in) {
+        idQuery.$in.forEach((v: string) => ids.push(v));
       } else {
-        ids.push(query._id);
+        ids.push(idQuery);
       }
       const keys = ids.map(this.id2key.bind(this));
       sink?.onPlanWinner('ID_LOOKUP');

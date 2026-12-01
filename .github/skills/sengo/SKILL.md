@@ -46,13 +46,16 @@ Skill versioning and update policy are documented in [VERSION.md](./VERSION.md).
 ## Supported Query Operators
 - Logical: `$and`, `$or`
 - Comparison/membership: `$eq`, `$ne`, `$gt`, `$gte`, `$lt`, `$lte`, `$in`, `$nin`, `$exists`, `$not`
-- `$not` negates a supported operator expression and includes documents where its field is missing; regex expressions and index optimization are unsupported.
+- `$not` negates a supported operator expression; regex expressions are unsupported. `$not: { $ne: value }` can use an equality index for non-empty strings, finite numbers, and booleans, with post-load verification.
 - Direct equality (no operator object) is supported.
 
 Example:
 ```typescript
 const recipes = await collection.find({
   $and: [{ cuisine: 'Italian' }, { rating: { $gte: 4 } }]
+}).toArray();
+const frenchRecipes = await collection.find({
+  cuisine: { $not: { $ne: 'French' } }
 }).toArray();
 ```
 

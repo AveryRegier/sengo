@@ -1,6 +1,7 @@
 import { MongoInvalidArgumentError } from '../errors';
 import type { WithId } from '../types';
 import { evaluateFieldPathComparison } from './expression';
+import { getNotIndexPredicate } from './expr/not';
 
 export function matchesDocument(doc: Record<string, any>, filter: Record<string, any>): boolean {
   return Object.entries(filter).every(([key, value]) => match(doc, key, value));
@@ -57,7 +58,14 @@ export function analyzeQuery(query: Record<string, any>): QueryAnalysis {
       } else if (field === '$or') {
         hasResidual = true;
       } else {
-        addField(field, value);
+        const predicate = getNotIndexPredicate(value);
+        if (predicate) {
+          const { $not, ...otherOperators } = value;
+          hasResidual = true;
+          addField(field, { ...predicate, ...otherOperators });
+        } else {
+          addField(field, value);
+        }
       }
     }
   };

@@ -219,9 +219,17 @@ Supported operators in filters and queries:
 
 - **Comparison:** `$eq`, `$ne`, `$gt`, `$gte`, `$lt`, `$lte`
 - **Membership:** `$in`, `$nin`
-- **Logical:** `$or`
+- **Logical:** `$and`, `$or`, `$not` (with supported field operators)
 - **Existence:** `$exists`
 - **Direct equality** (no operator): `{"field": value}`
+
+For a non-empty string, finite number, or boolean, `$not` with `$ne` can use an equality index to narrow candidates. The original filter is still checked after loading:
+
+```
+sengo> find {"status": {"$not": {"$ne": "active"}}} {"explain": "executionStats"}
+```
+
+Other negations are not rewritten; regex expressions are unsupported.
 
 ## Explain Mode for Query Optimization
 

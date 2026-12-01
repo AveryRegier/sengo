@@ -265,9 +265,8 @@ These fields are the contract the AI skill should use when deciding whether a qu
   - Registry: [client/src/client/expr/index.ts](../client/src/client/expr/index.ts#L37)
   - Test: [client/tests/client/find-not.test.ts](../client/tests/client/find-not.test.ts#L19)
   - Example: `collection.find({ rating: { $not: { $gt: 3 } } })`
-  - Regular-expression expressions and index optimization are not supported.
-
-MongoDB's `$not` matches documents where its field is missing. In Sengo it negates a non-empty expression made from supported field operators, is applied after loading documents, and does not provide an index lookup or index-only result. Regex expressions are not supported.
+  - `$not: { $ne: value }` with a non-empty string, finite number, or boolean can use an equality index to narrow candidates. The original filter is checked after loading, so this rewrite does not enable index-only counts.
+  - Other negated expressions are not rewritten; in particular, negated ranges can match missing fields. Regular-expression expressions are not supported.
 
 ### Direct field equality expression (no operator object)
 
