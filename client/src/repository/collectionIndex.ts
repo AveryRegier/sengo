@@ -499,7 +499,13 @@ export abstract class BaseCollectionIndex implements CollectionIndex {
     const finalField = this.keys[this.keys.length - 1]?.field;
     const valuesSafe = this.keys.length > 1 && !finalField.includes('.') && !this.finalFieldUnsafe &&
       candidates.every(candidate => candidate.hasSortValue);
-    const filtered = valuesSafe && query[finalField] !== undefined
+    const finalFieldQuery = query[finalField];
+    const finalFieldUsesNot = finalFieldQuery !== null &&
+      typeof finalFieldQuery === 'object' &&
+      !Array.isArray(finalFieldQuery) &&
+      Object.prototype.hasOwnProperty.call(finalFieldQuery, '$not');
+    const finalFieldFiltered = valuesSafe && finalFieldQuery !== undefined && !finalFieldUsesNot;
+    const filtered = finalFieldFiltered
       ? candidates.filter(candidate => matchesDocument({ [finalField]: candidate.sortValue }, { [finalField]: query[finalField] }))
       : candidates;
     const sortFields = Object.keys(options?.sort ?? {});
@@ -528,7 +534,7 @@ export abstract class BaseCollectionIndex implements CollectionIndex {
         return options!.sort![finalField] === indexOrder ? ids : ids.reverse();
       })
       : undefined;
-    return { ids: filtered.map(candidate => candidate.id), ordered, finalFieldFiltered: valuesSafe, orderedEntries };
+    return { ids: filtered.map(candidate => candidate.id), ordered, finalFieldFiltered, orderedEntries };
   }
 
   public appliedPredicates(query: Record<string, any>, finalFieldFiltered: boolean): Record<string, unknown> {

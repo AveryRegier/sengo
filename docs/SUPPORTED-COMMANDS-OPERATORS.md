@@ -259,6 +259,15 @@ These fields are the contract the AI skill should use when deciding whether a qu
   - Implementation: ExistsOperator in [client/src/client/expr/exists.ts](../client/src/client/expr/exists.ts#L3)
   - Registry: [client/src/client/expr/index.ts](../client/src/client/expr/index.ts#L34)
   - Test: $exists query in [client/tests/repository/indexEntry-optimization.test.ts](../client/tests/repository/indexEntry-optimization.test.ts#L305)
+- $not
+  - Negates a non-empty expression built from supported field operators and matches documents where the field is missing.
+  - Implementation: NotOperator in [client/src/client/expr/not.ts](../client/src/client/expr/not.ts#L6)
+  - Registry: [client/src/client/expr/index.ts](../client/src/client/expr/index.ts#L37)
+  - Test: [client/tests/client/find-not.test.ts](../client/tests/client/find-not.test.ts#L19)
+  - Example: `collection.find({ rating: { $not: { $gt: 3 } } })`
+  - Regular-expression expressions and index optimization are not supported.
+
+MongoDB's `$not` matches documents where its field is missing. In Sengo it negates a non-empty expression made from supported field operators, is applied after loading documents, and does not provide an index lookup or index-only result. Regex expressions are not supported.
 
 ### Direct field equality expression (no operator object)
 

@@ -28,6 +28,8 @@ export type ComparisonOperators = {
   $nin?: Array<number | Date | string | null>;
   /** Field exists */
   $exists?: boolean;
+  /** Negate a supported operator expression */
+  $not?: Omit<ComparisonOperators, '$not'>;
 };
 
 /**
@@ -95,6 +97,9 @@ export function evaluateFieldPathComparison(
         if (!operator) return false;
         if (op === '$exists') {
           return resolution.exists === Boolean(operand);
+        }
+        if (op === '$not') {
+          return candidates.every(value => operator.match(value, operand, fieldPath));
         }
         if (op === '$ne' || op === '$nin') {
           return candidates.every(value => operator.match(value, operand, fieldPath));

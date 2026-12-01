@@ -9,7 +9,7 @@ For generated Sengo client code, validate operator and command support before fi
 
 ## Allowed Query Operators
 - `$and`, `$or`
-- `$eq`, `$ne`, `$gt`, `$gte`, `$lt`, `$lte`, `$in`, `$nin`, `$exists`
+- `$eq`, `$ne`, `$gt`, `$gte`, `$lt`, `$lte`, `$in`, `$nin`, `$exists`, `$not` (with supported field operators only; no regex)
 - direct field equality (for example `{ status: 'active' }`)
 
 ## Allowed Update Operators
@@ -37,7 +37,7 @@ For generated Sengo client code, validate operator and command support before fi
 
 ## Common Unsupported Features to Flag
 - Aggregation pipeline stages (`$match`, `$group`, `$project`, `$lookup`, etc.)
-- Unsupported logical/query operators (`$nor`, `$not`, `$regex`, `$elemMatch`, `$all`, `$size`, `$type`, `$expr`, etc.)
+- Unsupported logical/query operators (`$nor`, `$regex`, `$elemMatch`, `$all`, `$size`, `$type`, `$expr`, etc.)
 - Unsupported update operators and modifiers (`$pull`, `$addToSet`, `$push` with `$each`, etc.)
 - `bulkWrite` and transactions
 

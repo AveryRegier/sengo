@@ -45,7 +45,8 @@ Skill versioning and update policy are documented in [VERSION.md](./VERSION.md).
 
 ## Supported Query Operators
 - Logical: `$and`, `$or`
-- Comparison/membership: `$eq`, `$ne`, `$gt`, `$gte`, `$lt`, `$lte`, `$in`, `$nin`, `$exists`
+- Comparison/membership: `$eq`, `$ne`, `$gt`, `$gte`, `$lt`, `$lte`, `$in`, `$nin`, `$exists`, `$not`
+- `$not` negates a supported operator expression and includes documents where its field is missing; regex expressions and index optimization are unsupported.
 - Direct equality (no operator object) is supported.
 
 Example:

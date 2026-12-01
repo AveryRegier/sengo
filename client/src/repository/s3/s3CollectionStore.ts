@@ -805,6 +805,10 @@ function supportsIndexedComparison(value: any): boolean {
     return true;
   }
 
+  if (operators.some(([operator]) => operator === '$not')) {
+    return false;
+  }
+
   return operators.every(([operator]) => {
     if (operator === '$or') {
       return false;
