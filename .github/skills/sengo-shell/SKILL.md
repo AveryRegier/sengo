@@ -219,7 +219,7 @@ Supported operators in filters and queries:
 
 - **Comparison:** `$eq`, `$ne`, `$gt`, `$gte`, `$lt`, `$lte`
 - **Membership:** `$in`, `$nin`
-- **Logical:** `$and`, `$or`, `$not` (with supported field operators)
+- **Logical:** `$and`, `$or`, `$nor`, `$not` (with supported field operators)
 - **Existence:** `$exists`
 - **Direct equality** (no operator): `{"field": value}`
 
@@ -230,6 +230,12 @@ sengo> find {"status": {"$not": {"$ne": "active"}}} {"explain": "executionStats"
 ```
 
 Other negations are not rewritten; regex expressions are unsupported.
+
+`$nor` accepts a non-empty array of query expressions and uses Sengo's existing field-operator semantics; `$ne` does not provide MongoDB array membership semantics. A single non-dotted `$ne` clause with a non-empty string, finite number, or boolean can narrow candidates through an equality index:
+
+```
+sengo> find {"$nor": [{"status": {"$ne": "active"}}, {"priority": {"$lt": 3}}]} {"explain": "executionStats"}
+```
 
 ## Explain Mode for Query Optimization
 

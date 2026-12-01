@@ -220,6 +220,13 @@ These fields are the contract the AI skill should use when deciding whether a qu
   - Implementation: $or handling in match in [client/src/client/collection.ts](../client/src/client/collection.ts#L215)
   - Helper: matchesOrArray in [client/src/client/collection.ts](../client/src/client/collection.ts#L223)
   - Test: $or query in [client/tests/client/find-or.test.ts](../client/tests/client/find-or.test.ts#L50)
+- $nor
+  - Matches when none of the query expressions in its non-empty clause array match, including missing fields unless a clause excludes them.
+  - A single-field `$ne` clause on a non-dotted field can narrow candidates with an equality index for non-empty strings, finite numbers, and booleans. The full `$nor` is checked after loading, including for counts. Other clauses are not rewritten.
+  - Uses Sengo's existing field-operator semantics; in particular, `$ne` does not implement MongoDB's array membership semantics.
+  - Implementation: [nor.ts](../client/src/client/expr/nor.ts), [queryFilter.ts](../client/src/client/queryFilter.ts)
+  - Test: [find-nor.test.ts](../client/tests/client/find-nor.test.ts)
+  - Example: `collection.find({ $nor: [{ cuisine: 'French' }, { rating: { $lt: 3 } }] })`
 
 ### Comparison and membership operators
 

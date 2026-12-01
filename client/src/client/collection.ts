@@ -8,6 +8,7 @@ import logger, { Follower } from 'clox';
 import { sort, Sort } from '../util/sort.js';
 import { getOperator } from './expr/index';
 import { getNotIndexPredicate } from './expr/not';
+import { norIndexPredicates } from './expr/nor';
 import { createExplainSink, ExplainResult, ExplainSink, ExplainVerbosity } from './explain';
 import { applyUpdate, createUpsertDocument, validateUpdate } from './update';
 import { insertBatch, insertDocument, normalizeInsertDocument } from './insert';
@@ -682,13 +683,21 @@ function describeQueryExpressions(field: string, value: any, indexPredicates: Re
     }];
   }
 
-  if (field === '$and') {
+  if (field === '$and' || field === '$nor') {
+    const hasNorPrefilter = field === '$nor' && Array.isArray(value) &&
+      norIndexPredicates(value).some(([candidateField, predicate]) => {
+        const indexed = indexPredicates[candidateField];
+        return indexed !== null && typeof indexed === 'object' &&
+          isDeepStrictEqual((indexed as Record<string, unknown>).$eq, predicate.$eq);
+      });
     const expressions = [{
-      field: '$and',
-      operator: '$and',
+      field,
+      operator: field,
       implemented: true,
       appliedAt: 'postLoad' as const,
-      note: 'top-level $and evaluated after load',
+      note: hasNorPrefilter
+        ? 'equality index narrowed candidates; $nor evaluated after load'
+        : `top-level ${field} evaluated after load`,
     }];
     if (!Array.isArray(value)) return expressions;
 
@@ -697,7 +706,7 @@ function describeQueryExpressions(field: string, value: any, indexPredicates: Re
       ...value.flatMap((clause: unknown) => {
         if (clause === null || typeof clause !== 'object' || Array.isArray(clause)) return [];
         return Object.entries(clause).flatMap(([clauseField, clauseValue]) =>
-          describeQueryExpressions(clauseField, clauseValue, indexPredicates),
+          describeQueryExpressions(clauseField, clauseValue, field === '$nor' ? {} : indexPredicates),
         );
       }),
     ];

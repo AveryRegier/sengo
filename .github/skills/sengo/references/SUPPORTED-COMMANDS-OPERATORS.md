@@ -20,10 +20,11 @@ This reference is scoped to code generation for Sengo client users.
 
 ## Supported Query Operators
 
-- Logical: `$and`, `$or`
+- Logical: `$and`, `$or`, `$nor`
 - Comparison/membership: `$eq`, `$ne`, `$gt`, `$gte`, `$lt`, `$lte`, `$in`, `$nin`, `$exists`, `$not`
 - Direct equality is supported (for example `{ status: 'active' }`).
 - `$and` accepts an array of query expressions and matches only when every expression matches.
+- `$nor` accepts a non-empty array and matches when no clause matches; it uses Sengo field-operator semantics, including the existing `$ne` array limitation. A single-field, non-dotted `$ne` clause with a non-empty string, finite number, or boolean can use an equality index with post-load verification.
 - `$not` supports other supported field operators, but not regular expressions. A negated `$ne` with a non-empty string, finite number, or boolean can use an equality index; the original filter is checked after loading.
 
 ## Supported Update Operators

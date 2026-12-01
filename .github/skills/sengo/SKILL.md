@@ -44,7 +44,9 @@ Skill versioning and update policy are documented in [VERSION.md](./VERSION.md).
 - `client.close()`
 
 ## Supported Query Operators
-- Logical: `$and`, `$or`
+- Logical: `$and`, `$or`, `$nor`
+- `$nor` takes a non-empty array of query expressions and selects documents that match none of them, including missing fields unless a clause excludes them. It inherits Sengo's field-operator semantics; `$ne` does not provide MongoDB array membership semantics.
+- A single non-dotted field with `$ne` in a `$nor` clause can use an equality index for a non-empty string, finite number, or boolean, with post-load verification.
 - Comparison/membership: `$eq`, `$ne`, `$gt`, `$gte`, `$lt`, `$lte`, `$in`, `$nin`, `$exists`, `$not`
 - `$not` negates a supported operator expression; regex expressions are unsupported. `$not: { $ne: value }` can use an equality index for non-empty strings, finite numbers, and booleans, with post-load verification.
 - Direct equality (no operator object) is supported.
@@ -56,6 +58,9 @@ const recipes = await collection.find({
 }).toArray();
 const frenchRecipes = await collection.find({
   cuisine: { $not: { $ne: 'French' } }
+}).toArray();
+const otherRecipes = await collection.find({
+  $nor: [{ cuisine: 'French' }, { rating: { $lt: 3 } }]
 }).toArray();
 ```
 

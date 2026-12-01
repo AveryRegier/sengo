@@ -2,6 +2,7 @@ import { MongoInvalidArgumentError } from '../errors';
 import type { WithId } from '../types';
 import { evaluateFieldPathComparison } from './expression';
 import { getNotIndexPredicate } from './expr/not';
+import { matchesNor, norIndexPredicates, validateNor } from './expr/nor';
 
 export function matchesDocument(doc: Record<string, any>, filter: Record<string, any>): boolean {
   return Object.entries(filter).every(([key, value]) => match(doc, key, value));
@@ -57,6 +58,11 @@ export function analyzeQuery(query: Record<string, any>): QueryAnalysis {
         }
       } else if (field === '$or') {
         hasResidual = true;
+      } else if (field === '$nor') {
+        hasResidual = true;
+        for (const [candidateField, predicate] of norIndexPredicates(value)) {
+          addField(candidateField, predicate);
+        }
       } else {
         const predicate = getNotIndexPredicate(value);
         if (predicate) {
@@ -83,7 +89,10 @@ export function getQueryForIndex(query: Record<string, any>): Record<string, any
 
 function validateAndExpressions(query: Record<string, any>): void {
   for (const [field, value] of Object.entries(query)) {
-    if (field === '$and') {
+    if (field === '$nor') {
+      validateNor(value);
+      for (const clause of value) validateAndExpressions(clause);
+    } else if (field === '$and') {
       if (!Array.isArray(value) || value.length === 0) {
         throw new MongoInvalidArgumentError('$and requires a non-empty array of query expressions');
       }
@@ -122,6 +131,10 @@ function match(parsed: Record<string, any>, key: string, value: any): unknown {
   }
   if (key === '$or') {
     return matchesOrArray(parsed, value);
+  }
+  if (key === '$nor') {
+    validateNor(value);
+    return matchesNor(parsed, value, matchesDocument);
   }
   return evaluateFieldPathComparison(parsed, key, value);
 }

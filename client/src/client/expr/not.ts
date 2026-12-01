@@ -3,6 +3,18 @@ import { BaseOperator } from './operator';
 
 type OperatorResolver = (name: string) => BaseOperator | undefined;
 
+export function validateNotExpression(value: unknown): asserts value is Record<string, unknown> {
+  if (
+    value === null ||
+    typeof value !== 'object' ||
+    Array.isArray(value) ||
+    Object.keys(value).length === 0 ||
+    Object.keys(value).some(operator => !operator.startsWith('$'))
+  ) {
+    throw new MongoInvalidArgumentError('$not requires a non-empty operator expression');
+  }
+}
+
 export function getNotIndexPredicate(value: unknown): { $eq: string | number | boolean } | undefined {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
   const expression = (value as Record<string, unknown>).$not;
@@ -25,16 +37,7 @@ export class NotOperator extends BaseOperator {
   }
 
   match(foundValue: any, queryValue: any, fieldKey?: string): boolean {
-    if (
-      queryValue === null ||
-      typeof queryValue !== 'object' ||
-      Array.isArray(queryValue) ||
-      Object.keys(queryValue).length === 0 ||
-      Object.keys(queryValue).some(operator => !operator.startsWith('$'))
-    ) {
-      throw new MongoInvalidArgumentError('$not requires a non-empty operator expression');
-    }
-
+    validateNotExpression(queryValue);
     const matchesExpression = Object.entries(queryValue).every(([name, value]) => {
       const operator = name === '$not' ? undefined : this.resolveOperator(name);
       if (!operator) {
