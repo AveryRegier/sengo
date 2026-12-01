@@ -64,11 +64,17 @@ export function analyzeQuery(query: Record<string, any>): QueryAnalysis {
           addField(candidateField, predicate);
         }
       } else {
-        const predicate = getNotIndexPredicate(value);
+        const predicate = field === '_id' ? getNotIndexPredicate(value) : undefined;
         if (predicate) {
           const { $not, ...otherOperators } = value;
           hasResidual = true;
           addField(field, { ...predicate, ...otherOperators });
+        } else if (isOperatorRecord(value) && Object.prototype.hasOwnProperty.call(value, '$ne')) {
+          const { $ne, ...otherOperators } = value;
+          hasResidual = true;
+          if (Object.keys(otherOperators).length > 0) addField(field, otherOperators);
+        } else if (isOperatorRecord(value) && getNotIndexPredicate(value)) {
+          hasResidual = true;
         } else {
           addField(field, value);
         }
@@ -80,7 +86,24 @@ export function analyzeQuery(query: Record<string, any>): QueryAnalysis {
   if (Object.prototype.hasOwnProperty.call(query, '$or')) {
     queryForIndex.$or = query.$or;
   }
+  if (containsInequality(query)) {
+    for (const field of Object.keys(queryForIndex)) {
+      if (field !== '_id') delete queryForIndex[field];
+    }
+    hasResidual = true;
+  }
   return { original: query, indexQuery: queryForIndex, hasResidual };
+}
+
+function containsInequality(query: Record<string, any>): boolean {
+  return Object.entries(query).some(([field, value]) => {
+    if (field === '$and' || field === '$or' || field === '$nor') {
+      return Array.isArray(value) && value.some(clause => isQueryObject(clause) && containsInequality(clause));
+    }
+    if (!isOperatorRecord(value)) return false;
+    return Object.prototype.hasOwnProperty.call(value, '$ne') ||
+      (isOperatorRecord(value.$not) && Object.prototype.hasOwnProperty.call(value.$not, '$ne'));
+  });
 }
 
 export function getQueryForIndex(query: Record<string, any>): Record<string, any> {

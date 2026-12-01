@@ -12,15 +12,17 @@ export type FieldPathResolution = {
   path: string;
   exists: boolean;
   values: FieldPathValue[];
+  traversedArray: boolean;
 };
 
 export function resolveFieldPath(document: unknown, path: string): FieldPathResolution {
   const segments = path.split('.');
   const values: FieldPathValue[] = [];
   let exists = false;
+  let traversedArray = false;
 
   if (!path || segments.some(segment => segment.length === 0)) {
-    return { path, exists: false, values };
+    return { path, exists: false, values, traversedArray };
   }
 
   const visit = (
@@ -36,6 +38,7 @@ export function resolveFieldPath(document: unknown, path: string): FieldPathReso
     }
 
     if (Array.isArray(current)) {
+      traversedArray = true;
       current.forEach((value, index) => {
         visit(value, segmentIndex, currentPath, [...arrayAncestry, { path: currentPath, index }]);
       });
@@ -63,7 +66,7 @@ export function resolveFieldPath(document: unknown, path: string): FieldPathReso
   };
 
   visit(document, 0, '', []);
-  return { path, exists, values };
+  return { path, exists, values, traversedArray };
 }
 
 export function getFieldPathValues(document: unknown, path: string): FieldPathValue[] {

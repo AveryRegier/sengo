@@ -40,6 +40,7 @@ describe('field path resolution', () => {
     expect(resolveFieldPath({ items: [{ code: 'A' }, {}] }, 'items.code')).toEqual({
       path: 'items.code',
       exists: true,
+      traversedArray: true,
       values: [
         { value: 'A', arrayAncestry: [{ path: 'items', index: 0 }] },
         { value: undefined, arrayAncestry: [{ path: 'items', index: 1 }] },

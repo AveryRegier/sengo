@@ -222,8 +222,7 @@ These fields are the contract the AI skill should use when deciding whether a qu
   - Test: $or query in [client/tests/client/find-or.test.ts](../client/tests/client/find-or.test.ts#L50)
 - $nor
   - Matches when none of the query expressions in its non-empty clause array match, including missing fields unless a clause excludes them.
-  - A single-field `$ne` clause on a non-dotted field can narrow candidates with an equality index for non-empty strings, finite numbers, and booleans. The full `$nor` is checked after loading, including for counts. Other clauses are not rewritten.
-  - Uses Sengo's existing field-operator semantics; in particular, `$ne` does not implement MongoDB's array membership semantics.
+  - Queries containing `$ne` use a collection scan unless a safe exact `_id` lookup is available.
   - Implementation: [nor.ts](../client/src/client/expr/nor.ts), [queryFilter.ts](../client/src/client/queryFilter.ts)
   - Test: [find-nor.test.ts](../client/tests/client/find-nor.test.ts)
   - Example: `collection.find({ $nor: [{ cuisine: 'French' }, { rating: { $lt: 3 } }] })`
@@ -235,9 +234,13 @@ These fields are the contract the AI skill should use when deciding whether a qu
   - Registry: [client/src/client/expr/index.ts](../client/src/client/expr/index.ts#L26)
   - Test: $eq query in [client/tests/client/find-in.test.ts](../client/tests/client/find-in.test.ts#L57)
 - $ne
+  - A scalar operand excludes arrays containing that value; an array operand excludes matching whole arrays and matching array elements. Comparisons do not coerce strings and numbers.
+  - `$ne: null` excludes missing and null values, including arrays containing null. Dotted paths account for missing elements and array traversal.
+  - S3 documents use JSON serialization; full MongoDB BSON type and storage parity is not provided.
+  - Queries containing `$ne` use a collection scan unless a safe exact `_id` lookup is available; index entries may omit matching array values.
   - Implementation: NeOperator in [client/src/client/expr/ne.ts](../client/src/client/expr/ne.ts#L3)
   - Registry: [client/src/client/expr/index.ts](../client/src/client/expr/index.ts#L27)
-  - Test: $ne query in [client/tests/repository/indexEntry-optimization.test.ts](../client/tests/repository/indexEntry-optimization.test.ts#L200)
+  - Test: [client/tests/client/find-ne.test.ts](../client/tests/client/find-ne.test.ts)
 - $gt
   - Implementation: GtOperator in [client/src/client/expr/gt.ts](../client/src/client/expr/gt.ts#L3)
   - Registry: [client/src/client/expr/index.ts](../client/src/client/expr/index.ts#L28)
@@ -267,12 +270,12 @@ These fields are the contract the AI skill should use when deciding whether a qu
   - Registry: [client/src/client/expr/index.ts](../client/src/client/expr/index.ts#L34)
   - Test: $exists query in [client/tests/repository/indexEntry-optimization.test.ts](../client/tests/repository/indexEntry-optimization.test.ts#L305)
 - $not
-  - Negates a non-empty expression built from supported field operators and matches documents where the field is missing.
+  - Negates a non-empty expression built from supported field operators; missing-field behavior depends on the negated expression.
   - Implementation: NotOperator in [client/src/client/expr/not.ts](../client/src/client/expr/not.ts#L6)
   - Registry: [client/src/client/expr/index.ts](../client/src/client/expr/index.ts#L37)
   - Test: [client/tests/client/find-not.test.ts](../client/tests/client/find-not.test.ts#L19)
   - Example: `collection.find({ rating: { $not: { $gt: 3 } } })`
-  - `$not: { $ne: value }` with a non-empty string, finite number, or boolean can use an equality index to narrow candidates. The original filter is checked after loading, so this rewrite does not enable index-only counts.
+  - A safe exact `_id` lookup can optimize `$not: { $ne: value }`; other queries containing `$ne` scan.
   - Other negated expressions are not rewritten; in particular, negated ranges can match missing fields. Regular-expression expressions are not supported.
 
 ### Direct field equality expression (no operator object)

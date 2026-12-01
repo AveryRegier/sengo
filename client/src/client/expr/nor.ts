@@ -61,7 +61,7 @@ export function norIndexPredicates(clauses: Query[]): Array<[string, { $eq: stri
     const fields = Object.entries(clause);
     if (fields.length !== 1) continue;
     const [field, value] = fields[0];
-    if (field.startsWith('$') || field.includes('.')) continue;
+    if (field !== '_id') continue;
     const predicate = getNotIndexPredicate({ $not: value });
     if (predicate) predicates.push([field, predicate]);
   }

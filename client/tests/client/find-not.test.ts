@@ -40,7 +40,7 @@ describe('$not query operator', () => {
     await expect(collection.find({ rating: { $not: 3 } }).toArray()).rejects.toThrow('$not');
   });
 
-  it('uses an indexed equality candidate for a negated $ne and checks the original filter', async () => {
+  it('scans negated $ne while preserving existing equality index fast paths', async () => {
     const s3sim = new S3BucketSimulator();
     const indexed = client.db('s3').collection<{ code?: unknown; group?: string }>('not-lookup');
     (indexed.store as any).s3 = { send: s3sim.handleCommand.bind(s3sim) };
@@ -68,30 +68,30 @@ describe('$not query operator', () => {
       { code: { $not: { $ne: 7 } } },
       { explain: 'executionStats' },
     );
-    expect(explain.result?.map(doc => doc._id)).toEqual(['number']);
-    expect(explain.executionStats?.stage).toBe('INDEX_LOOKUP');
-    expect(explain.executionStats?.documentsLoaded).toBe(3);
+    expect(explain.result?.map(doc => doc._id).sort()).toEqual(['array', 'number']);
+    expect(explain.executionStats?.stage).toBe('COLLECTION_SCAN');
+    expect(explain.executionStats?.documentsLoaded).toBe(5);
     expect(explain.executionStats?.expressionStats).toEqual(expect.arrayContaining([
       expect.objectContaining({
         field: 'code', operator: '$not', appliedAt: 'postLoad', implemented: true,
-        note: expect.stringContaining('index narrowed candidates'),
+        note: 'field filtered after load',
       }),
     ]));
-    expect(s3sim.getLogs().filter(log => log.command === 'getObject' && log.key.includes('/data/'))).toHaveLength(3);
-    expect(s3sim.getLogs().filter(log => log.command === 'headObject' && log.key.includes('/indices/code_1/'))).toHaveLength(1);
+    expect(s3sim.getLogs().filter(log => log.command === 'getObject' && log.key.includes('/data/'))).toHaveLength(5);
+    expect(s3sim.getLogs().filter(log => log.command === 'headObject' && log.key.includes('/indices/code_1/'))).toHaveLength(0);
 
     s3sim.clearLogs();
-    expect(await indexed.countDocuments({ code: { $not: { $ne: 7 } } })).toBe(1);
-    expect(s3sim.getLogs().filter(log => log.command === 'getObject' && log.key.includes('/data/'))).toHaveLength(3);
+    expect(await indexed.countDocuments({ code: { $not: { $ne: 7 } } })).toBe(2);
+    expect(s3sim.getLogs().filter(log => log.command === 'getObject' && log.key.includes('/data/'))).toHaveLength(5);
 
     const reopened = new SengoClient().db('s3').collection<{ code?: unknown }>('not-lookup');
     (reopened.store as any).s3 = { send: s3sim.handleCommand.bind(s3sim) };
     await reopened.listIndexes();
     s3sim.clearLogs();
     const cold = await reopened.find({ code: { $not: { $ne: 7 } } }).toArray();
-    expect(cold.map(doc => doc._id)).toEqual(['number']);
-    expect(s3sim.getLogs().filter(log => log.command === 'getObject' && log.key.includes('/indices/code_1/'))).toHaveLength(1);
-    expect(s3sim.getLogs().filter(log => log.command === 'getObject' && log.key.includes('/data/'))).toHaveLength(3);
+    expect(cold.map(doc => doc._id).sort()).toEqual(['array', 'number']);
+    expect(s3sim.getLogs().filter(log => log.command === 'getObject' && log.key.includes('/indices/code_1/'))).toHaveLength(0);
+    expect(s3sim.getLogs().filter(log => log.command === 'getObject' && log.key.includes('/data/'))).toHaveLength(5);
   });
 
   it('preserves other predicates when a negation is eliminated', async () => {
@@ -105,7 +105,7 @@ describe('$not query operator', () => {
     expect(result).toEqual([]);
   });
 
-  it('uses the optimized predicate with a compound index and sorted limit', async () => {
+  it('scans negated $ne with a compound index and sorted limit', async () => {
     const s3sim = new S3BucketSimulator();
     const indexed = client.db('s3').collection<{ group: string; rank: number }>('not-compound');
     (indexed.store as any).s3 = { send: s3sim.handleCommand.bind(s3sim) };
@@ -121,9 +121,9 @@ describe('$not query operator', () => {
       { sort: { rank: 1 }, limit: 1, explain: 'executionStats' },
     );
     expect(result.result?.map(doc => doc._id)).toEqual(['a']);
-    expect(result.executionStats?.stage).toBe('INDEX_LOOKUP');
-    expect(result.executionStats?.documentsLoaded).toBe(1);
-    expect(s3sim.getLogs().filter(log => log.command === 'getObject' && log.key.includes('/data/'))).toHaveLength(1);
+    expect(result.executionStats?.stage).toBe('COLLECTION_SCAN');
+    expect(result.executionStats?.documentsLoaded).toBe(3);
+    expect(s3sim.getLogs().filter(log => log.command === 'getObject' && log.key.includes('/data/'))).toHaveLength(3);
 
     s3sim.clearLogs();
     const finalField = await indexed.find(
@@ -131,8 +131,8 @@ describe('$not query operator', () => {
       { sort: { rank: 1 }, limit: 1, explain: 'executionStats' },
     );
     expect(finalField.result?.map(doc => doc._id)).toEqual(['b']);
-    expect(finalField.executionStats?.documentsLoaded).toBe(1);
-    expect(s3sim.getLogs().filter(log => log.command === 'getObject' && log.key.includes('/data/'))).toHaveLength(1);
+    expect(finalField.executionStats?.documentsLoaded).toBe(3);
+    expect(s3sim.getLogs().filter(log => log.command === 'getObject' && log.key.includes('/data/'))).toHaveLength(3);
   });
 
   it('optimizes a negated _id inequality and scans for other _id negations', async () => {
@@ -171,7 +171,7 @@ describe('$not query operator', () => {
     const empty = await indexed.find({ code: { $not: { $ne: '' } } }).toArray();
     expect(empty.map(doc => doc._id)).toEqual(['empty']);
     const notNull = await indexed.find({ code: { $not: { $ne: null } } }).toArray();
-    expect(notNull).toEqual([]);
+    expect(notNull.map(doc => doc._id).sort()).toEqual(['missing', 'null-first']);
     const inArray = await indexed.find({ code: { $not: { $nin: ['x'] } } }).toArray();
     expect(inArray.map(doc => doc._id).sort()).toEqual(['null-first', 'x']);
   });
@@ -183,7 +183,7 @@ describe('$not query operator', () => {
     await indexed.insertOne({ _id: 'partial', steps: [{ score: 2 }, {}] });
     await indexed.createIndex({ 'steps.score': 1 });
     const result = await indexed.find({ 'steps.score': { $not: { $ne: 2 } } }).toArray();
-    expect(result.map(doc => doc._id)).toEqual(['same']);
+    expect(result.map(doc => doc._id).sort()).toEqual(['different', 'partial', 'same']);
 
     const multi = await collection.find({ rating: { $not: { $ne: 3, $gt: 1 } } }).toArray();
     expect(multi.map(doc => doc._id).sort()).toEqual(['salad', 'soup']);

@@ -15,6 +15,21 @@ export function validateNotExpression(value: unknown): asserts value is Record<s
   }
 }
 
+export function matchesNotExpression(
+  value: unknown,
+  resolveOperator: OperatorResolver,
+  matches: (operator: BaseOperator, operand: unknown) => boolean,
+): boolean {
+  validateNotExpression(value);
+  return !Object.entries(value).every(([name, operand]) => {
+    const operator = name === '$not' ? undefined : resolveOperator(name);
+    if (!operator) {
+      throw new MongoInvalidArgumentError(`$not does not support operator ${name} in Sengo`);
+    }
+    return matches(operator, operand);
+  });
+}
+
 export function getNotIndexPredicate(value: unknown): { $eq: string | number | boolean } | undefined {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
   const expression = (value as Record<string, unknown>).$not;
@@ -37,16 +52,8 @@ export class NotOperator extends BaseOperator {
   }
 
   match(foundValue: any, queryValue: any, fieldKey?: string): boolean {
-    validateNotExpression(queryValue);
-    const matchesExpression = Object.entries(queryValue).every(([name, value]) => {
-      const operator = name === '$not' ? undefined : this.resolveOperator(name);
-      if (!operator) {
-        throw new MongoInvalidArgumentError(`$not does not support operator ${name} in Sengo`);
-      }
-      return operator.match(foundValue, value, fieldKey);
-    });
-
-    return !matchesExpression;
+    return matchesNotExpression(queryValue, this.resolveOperator, (operator, value) =>
+      operator.match(foundValue, value, fieldKey));
   }
 
   compare(): boolean {

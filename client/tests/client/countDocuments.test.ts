@@ -199,8 +199,8 @@ describe('countDocuments S3 optimization', () => {
     expect(s3sim.getDocumentAccessLog()).toHaveLength(0);
   });
 
-  it('checks remaining operators before counting index candidates', async () => {
+  it('scans before counting when an inequality may need array matching', async () => {
     expect(await collection.countDocuments({ status: { $in: ['active'], $ne: 'active' } })).toBe(0);
-    expect(s3sim.getDocumentAccessLog()).toHaveLength(2);
+    expect(s3sim.getDocumentAccessLog()).toHaveLength(3);
   });
 });

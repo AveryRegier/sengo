@@ -90,27 +90,27 @@ describe('$nor query operator', () => {
     expect(s3sim.getLogs().filter(log => log.command === 'headObject' && log.key.includes('/indices/'))).toHaveLength(1);
   });
 
-  it('uses a compound index for negated inequality and applies remaining clauses before limiting', async () => {
+  it('scans negated inequality and applies remaining clauses before limiting', async () => {
     await collection.createIndex({ cuisine: 1, rating: 1 });
     s3sim.clearLogs();
     const query = { $nor: [{ cuisine: { $ne: 'Italian' } }, { rating: { $lt: 3 } }] };
     const result = await collection.find(query, { sort: { rating: 1 }, limit: 1, explain: 'executionStats' });
     expect(result.result?.map(doc => doc._id)).toEqual(['soup']);
-    expect(result.executionStats?.stage).toBe('INDEX_LOOKUP');
-    expect(result.executionStats?.documentsLoaded).toBe(2);
+    expect(result.executionStats?.stage).toBe('COLLECTION_SCAN');
+    expect(result.executionStats?.documentsLoaded).toBe(5);
     expect(result.executionStats?.expressionStats).toEqual(expect.arrayContaining([
       expect.objectContaining({
         field: '$nor', operator: '$nor', implemented: true, appliedAt: 'postLoad',
-        note: expect.stringContaining('index narrowed candidates'),
+        note: 'top-level $nor evaluated after load',
       }),
       expect.objectContaining({ field: 'cuisine', operator: '$ne', appliedAt: 'postLoad' }),
     ]));
-    expect(s3sim.getLogs().filter(log => log.command === 'getObject' && log.key.includes('/data/'))).toHaveLength(2);
-    expect(s3sim.getLogs().filter(log => log.command === 'headObject' && log.key.includes('/indices/'))).toHaveLength(1);
+    expect(s3sim.getLogs().filter(log => log.command === 'getObject' && log.key.includes('/data/'))).toHaveLength(5);
+    expect(s3sim.getLogs().filter(log => log.command === 'headObject' && log.key.includes('/indices/'))).toHaveLength(0);
 
     s3sim.clearLogs();
     expect(await collection.countDocuments(query)).toBe(2);
-    expect(s3sim.getLogs().filter(log => log.command === 'getObject' && log.key.includes('/data/'))).toHaveLength(3);
+    expect(s3sim.getLogs().filter(log => log.command === 'getObject' && log.key.includes('/data/'))).toHaveLength(5);
 
     const reopened = new SengoClient().db('s3').collection<Recipe>('recipes');
     (reopened.store as any).s3 = { send: s3sim.handleCommand.bind(s3sim) };
@@ -118,8 +118,8 @@ describe('$nor query operator', () => {
     s3sim.clearLogs();
     const cold = await reopened.find(query, { sort: { rating: 1 }, limit: 1 }).toArray();
     expect(cold.map(doc => doc._id)).toEqual(['soup']);
-    expect(s3sim.getLogs().filter(log => log.command === 'getObject' && log.key.includes('/indices/'))).toHaveLength(1);
-    expect(s3sim.getLogs().filter(log => log.command === 'getObject' && log.key.includes('/data/'))).toHaveLength(2);
+    expect(s3sim.getLogs().filter(log => log.command === 'getObject' && log.key.includes('/indices/'))).toHaveLength(0);
+    expect(s3sim.getLogs().filter(log => log.command === 'getObject' && log.key.includes('/data/'))).toHaveLength(5);
   });
 
   it('retains the original filter for equality index collisions and does not narrow complex clauses', async () => {
@@ -135,10 +135,10 @@ describe('$nor query operator', () => {
     await indexed.createIndex({ code: 1 });
     s3sim.clearLogs();
     const result = await indexed.find({ $nor: [{ code: { $ne: 7 } }] }, { explain: 'executionStats' });
-    expect(result.result?.map(doc => doc._id)).toEqual(['number']);
-    expect(result.executionStats?.stage).toBe('INDEX_LOOKUP');
-    expect(result.executionStats?.documentsLoaded).toBe(3);
-    expect(await indexed.countDocuments({ $nor: [{ code: { $ne: 7 } }] })).toBe(1);
+    expect(result.result?.map(doc => doc._id).sort()).toEqual(['array', 'number']);
+    expect(result.executionStats?.stage).toBe('COLLECTION_SCAN');
+    expect(result.executionStats?.documentsLoaded).toBe(5);
+    expect(await indexed.countDocuments({ $nor: [{ code: { $ne: 7 } }] })).toBe(2);
 
     const complex = await indexed.find({ $nor: [{ code: { $ne: 7 }, flag: true }] }).toArray();
     expect(complex.map(doc => doc._id).sort()).toEqual(['array', 'missing', 'number', 'other']);

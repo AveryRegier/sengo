@@ -45,10 +45,10 @@ Skill versioning and update policy are documented in [VERSION.md](./VERSION.md).
 
 ## Supported Query Operators
 - Logical: `$and`, `$or`, `$nor`
-- `$nor` takes a non-empty array of query expressions and selects documents that match none of them, including missing fields unless a clause excludes them. It inherits Sengo's field-operator semantics; `$ne` does not provide MongoDB array membership semantics.
-- A single non-dotted field with `$ne` in a `$nor` clause can use an equality index for a non-empty string, finite number, or boolean, with post-load verification.
+- `$nor` takes a non-empty array of query expressions and selects documents that match none of them, including missing fields unless a clause excludes them.
 - Comparison/membership: `$eq`, `$ne`, `$gt`, `$gte`, `$lt`, `$lte`, `$in`, `$nin`, `$exists`, `$not`
-- `$not` negates a supported operator expression; regex expressions are unsupported. `$not: { $ne: value }` can use an equality index for non-empty strings, finite numbers, and booleans, with post-load verification.
+- `$ne` checks scalar membership in arrays and exact arrays, including nested array elements. Queries containing `$ne` scan unless a safe exact `_id` lookup is available.
+- `$not` negates a supported operator expression; regex expressions are unsupported.
 - Direct equality (no operator object) is supported.
 
 Example:

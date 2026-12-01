@@ -214,12 +214,14 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
     let queryForIndex = analysis.indexQuery;
     const negatedId = query._id !== null && typeof query._id === 'object' &&
       Object.prototype.hasOwnProperty.call(query._id, '$not');
+    const unequalId = query._id !== null && typeof query._id === 'object' &&
+      Object.prototype.hasOwnProperty.call(query._id, '$ne');
     const indexedId = query._id === undefined && queryForIndex._id !== null &&
       typeof queryForIndex._id === 'object' ? queryForIndex._id.$eq : undefined;
     const safeIndexedId = (typeof indexedId === 'string' && indexedId.length > 0) ||
       (typeof indexedId === 'number' && Number.isFinite(indexedId)) ? indexedId : undefined;
     const rewrittenId = negatedId ? getNotIndexPredicate(query._id)?.$eq : safeIndexedId;
-    if ((!negatedId && query._id !== undefined && query._id !== null) || rewrittenId !== undefined) {
+    if ((!negatedId && !unequalId && query._id !== undefined && query._id !== null) || rewrittenId !== undefined) {
       const idQuery = negatedId || query._id === undefined ? rewrittenId : query._id;
       const ids: string[] = [];
       if (idQuery.$in) {

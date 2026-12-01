@@ -126,8 +126,7 @@ How to verify optimization:
 
 ## Index-Related Operator Support in Indexed Retrieval
 
-- `$not: { $ne: value }` can use equality index lookups for non-empty strings, finite numbers, and booleans. Sengo retains the original predicate as a post-load filter; other `$not` expressions are not rewritten.
-- `$nor` clauses containing only a non-dotted field with `$ne` and one of those values can likewise narrow candidates with an equality index. The full `$nor` is checked after loading; it does not enable index-only counts.
+- Queries containing `$ne`, including inside `$not` or `$nor`, scan unless a safe exact `_id` lookup is available. Existing indexes can omit array matches or lack sufficient final-field values.
 - `$and` mandatory clauses can supply fields to the selected index; compound indexes can use multiple clause fields.
   - `$in` within an indexed prefix expands to multiple index-key lookups using the existing lookup path.
   - For a compatible single-field sort, S3 orders candidates across all matching index entries and loads documents until the limit is met. Residual clauses are checked against the complete original query.

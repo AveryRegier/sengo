@@ -1,4 +1,5 @@
 import { getOperator } from './expr/index';
+import { matchesNotExpression } from './expr/not';
 import { resolveFieldPath } from '../util/fieldPath';
 
 /**
@@ -90,22 +91,24 @@ export function evaluateFieldPathComparison(
   const candidates = values.length > 0 ? values : [undefined];
 
   if (isOperatorObject(queryValue)) {
+    const matchesOperator = (op: string, operand: unknown): boolean => {
+      const operator = getOperator(op);
+      if (!operator) return false;
+      if (op === '$exists') return resolution.exists === Boolean(operand);
+      if (op === '$not') {
+        return matchesNotExpression(operand, getOperator, (nested, value) =>
+          matchesOperator(nested.name, value));
+      }
+      if (op === '$ne' || op === '$nin') {
+        const negativeCandidates = op === '$ne' && operand === null &&
+          values.length === 0 && resolution.traversedArray ? [] : candidates;
+        return negativeCandidates.every(value => operator.match(value, operand, fieldPath));
+      }
+      return candidates.some(value => operator.match(value, operand, fieldPath));
+    };
     return Object.entries(queryValue)
       .filter(([key]) => key.startsWith('$'))
-      .every(([op, operand]) => {
-        const operator = getOperator(op);
-        if (!operator) return false;
-        if (op === '$exists') {
-          return resolution.exists === Boolean(operand);
-        }
-        if (op === '$not') {
-          return candidates.every(value => operator.match(value, operand, fieldPath));
-        }
-        if (op === '$ne' || op === '$nin') {
-          return candidates.every(value => operator.match(value, operand, fieldPath));
-        }
-        return candidates.some(value => operator.match(value, operand, fieldPath));
-      });
+      .every(([op, operand]) => matchesOperator(op, operand));
   }
 
   return candidates.some(value => evaluateComparison(value, queryValue, fieldPath));
