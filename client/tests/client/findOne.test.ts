@@ -15,6 +15,7 @@ type TestDoc = {
 
 describe('findOne', () => {
   const chance = new Chance();
+  const createdAtBase = Date.UTC(2026, 0, 1);
   let client: SengoClient;
   let collection: SengoCollection<TestDoc>;
   let docs: WithId<TestDoc>[];
@@ -56,7 +57,6 @@ describe('findOne', () => {
   });
 
   it('finds most recently created document using sort by iso date', async () => {
-    // Pick 3 random names from inserted docs
     const found = await collection.findOne({}, { sort: { createdAt: -1 } });
     expect(found).toBeDefined();
     const expected = docs[docs.length - 1];
@@ -196,7 +196,7 @@ describe('findOne', () => {
       age: fields.age ?? chance.age(),
       city: fields.city ?? chance.city(),
       tags: fields.tags ?? chance.unique(chance.word, 3), // Ensure unique tags
-      createdAt: fields.createdAt ?? new Date().toISOString(),
+      createdAt: fields.createdAt ?? new Date(createdAtBase + docs.length).toISOString(),
     };
     const result = await collection.insertOne(doc);
     const docWithId = { ...doc, _id: result.insertedId };
