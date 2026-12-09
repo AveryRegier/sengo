@@ -129,7 +129,7 @@ export class SengoCollection<T> {
         throw new MongoClientClosedError('Store is closed');
       }
       const docWithId = normalizeInsertDocument<T>(doc, 'document');
-      logger.debug('Inserting document', { doc: docWithId });
+      logger.debug('Inserting document', { id: String(docWithId._id) });
       
       const outcome = await insertBatch(this.store, [docWithId], true);
       if (outcome.writeErrors.length > 0) throw outcome.writeErrors[0].error;
@@ -444,7 +444,7 @@ export class SengoCollection<T> {
     }
 
     for (const [name, index] of indexes) {
-      getLogger().debug('Updating doc in index', { name, doc: updatedDoc });
+      getLogger().debug('Updating doc in index', { name, id: String(updatedDoc._id) });
       await index.updateIndexOnDocumentUpdate(doc, updatedDoc);
     }
     return 'modified';
@@ -561,7 +561,7 @@ export class SengoCollection<T> {
           await this.store.deleteOne(found);
           for (const [name, index] of await this.store.getIndexes()) {
             indexNames.push(name);
-            logger.debug('Removing doc in index', { name, doc: found });
+            logger.debug('Removing doc in index', { name, id: String(found._id) });
             await index.removeDocument(found);
           }
           return indexNames;
@@ -784,12 +784,12 @@ function applyCountWindow<T>(docs: T[], skip?: number, limit?: number): T[] {
 }
 
 class LoadCursor<T> implements FindCursor<T> {
-  private _docs: WithId<T>[] | undefined;
+  private _docs: T[] | undefined;
   private _index: number = 0;
   private _closed: boolean = false;
-  private _loader: () => Promise<WithId<T>[]>;
+  private _loader: () => Promise<T[]>;
 
-  constructor(loader: () => Promise<WithId<T>[]>) {
+  constructor(loader: () => Promise<T[]>) {
     this._loader = loader;
   }
 
@@ -805,7 +805,7 @@ class LoadCursor<T> implements FindCursor<T> {
     }
   }
 
-  public async next(): Promise<WithId<T> | null> {
+  public async next(): Promise<T | null> {
     await this.ensureLoaded();
     if (this._docs && this._index < this._docs.length) {
       return this._docs[this._index++];
@@ -813,7 +813,7 @@ class LoadCursor<T> implements FindCursor<T> {
     return null;
   }
 
-  public async toArray(): Promise<WithId<T>[]> {
+  public async toArray(): Promise<T[]> {
     await this.ensureLoaded();
     if (!this._docs) return [];
     const remaining = this._docs.slice(this._index);
@@ -830,7 +830,7 @@ class LoadCursor<T> implements FindCursor<T> {
     return !this._closed && !!this._docs && this._index < this._docs.length;
   }
 
-  public async *[Symbol.asyncIterator](): AsyncGenerator<WithId<T>, void, unknown> {
+  public async *[Symbol.asyncIterator](): AsyncGenerator<T, void, unknown> {
     let doc;
     while ((doc = await this.next()) !== null) {
       yield doc;

@@ -39,7 +39,7 @@ export async function insertDocument<T>(store: CollectionStore<T>, docWithId: Wi
 
     for (const [name, index] of indexes) {
       if (!index.unique) {
-        logger.debug('Adding doc to index', { name, doc: docWithId });
+        logger.debug('Adding doc to index', { name, id: String(docWithId._id) });
         await index.addDocument(docWithId);
       }
     }

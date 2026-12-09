@@ -1,4 +1,12 @@
+import type { ObjectId } from "bson";
 import { SortDirection } from "./util/sort";
+
+type EnhancedOmit<T, K extends PropertyKey> =
+  string extends keyof T
+    ? T
+    : T extends unknown
+      ? Pick<T, Exclude<keyof T, K>>
+      : never;
 
 export type Order = SortDirection | 'text';
 export type IndexKeyRecord = Record<string, Order>;
@@ -8,7 +16,17 @@ export type CreateIndexOptions = {
   idOrderingUnsafe?: boolean;
   finalFieldUnsafe?: boolean;
 };
-export type WithId<T> = T & { _id: string | number };
+export type InferIdType<T> =
+  T extends { _id: infer Id }
+    ? Record<any, never> extends Id
+      ? never
+      : Id
+    : T extends { _id?: infer Id }
+      ? unknown extends Id
+        ? ObjectId
+        : Id
+      : ObjectId;
+export type WithId<T> = EnhancedOmit<T, '_id'> & { _id: InferIdType<T> };
 export type Filter<T> = Partial<Record<keyof T, any>>; // not right yet
 export type Cursor<T> = {
   next(): Promise<T | null>;
