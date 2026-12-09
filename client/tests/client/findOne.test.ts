@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach } from 'vitest';
+import type { ObjectId } from 'bson';
 import { SengoClient } from '../../src/client/client';
 import { SengoCollection } from '../../src/client/collection';
 import Chance from 'chance';
@@ -6,6 +7,7 @@ import { WithId } from '../../src/types';
 import { S3BucketSimulator } from '../repository/s3/S3BucketSimulator';
 
 type TestDoc = {
+  _id?: string | ObjectId;
   name: string;
   age: number;
   city: string;
@@ -81,7 +83,7 @@ describe('findOne', () => {
     expect(found?._id?.toString()).toMatchObject(expected?._id?.toString() as any); // Last inserted doc should be most recent
 
     // the hard part. Be smart about the index usage and load only the one correct document file
-    expect(s3sim.getDocumentAccessLog()).toContain(`people/data/${expected._id.toString()}.json`);
+    expect(s3sim.getDocumentAccessLog()).toContain(`people/data/${expected._id?.toString()}.json`);
     expect(s3sim.getDocumentAccessLog().length).toBe(1);
   });
 
@@ -191,7 +193,7 @@ describe('findOne', () => {
   });
 
   async function addDocument(fields: Partial<TestDoc> = {}) {
-    const doc = {
+    const doc: TestDoc = {
       name: fields.name ?? chance.name(),
       age: fields.age ?? chance.age(),
       city: fields.city ?? chance.city(),
@@ -199,7 +201,7 @@ describe('findOne', () => {
       createdAt: fields.createdAt ?? new Date(createdAtBase + docs.length).toISOString(),
     };
     const result = await collection.insertOne(doc);
-    const docWithId = { ...doc, _id: result.insertedId };
+    const docWithId: WithId<TestDoc> = { ...doc, _id: result.insertedId };
     docs.push(docWithId);
     return docWithId;
   }

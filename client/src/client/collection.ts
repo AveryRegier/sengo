@@ -1,8 +1,7 @@
 import { MongoBulkWriteError, MongoClientClosedError, MongoInvalidArgumentError, MongoServerError, PreconditionFailedError } from '../errors.js';
 import { CandidateLoadDocuments, normalizeIndexKeys, type CollectionIndex, type CollectionStore } from '../repository/index';
-import { ObjectId } from 'bson';
 import { isDeepStrictEqual } from 'node:util';
-import { CreateIndexOptions, FindCursor, IndexDefinition, WithId } from '../types';
+import { CreateIndexOptions, FindCursor, IndexDefinition, InferIdType, OptionalUnlessRequiredId, WithId } from '../types';
 import { getLogger } from './logger';
 import logger, { Follower } from 'clox';
 import { sort, Sort } from '../util/sort.js';
@@ -45,9 +44,9 @@ export type InsertManyOptions = {
   explain?: ExplainVerbosity;
 };
 
-export type InsertOneResult = {
+export type InsertOneResult<T = Record<string, any>> = {
   acknowledged: true;
-  insertedId: string | number | ObjectId | null;
+  insertedId: InferIdType<T>;
 };
 
 export type InsertManyResult = {
@@ -110,9 +109,9 @@ export class SengoCollection<T> {
     return this.store.dropIndex(name);
   }
 
-  insertOne(doc: Record<string, any>, options: { explain: ExplainVerbosity }): Promise<ExplainResult<InsertOneResult>>;
-  insertOne(doc: Record<string, any>, options?: { explain?: ExplainVerbosity }): Promise<InsertOneResult>;
-  async insertOne(doc: Record<string, any>, options?: { explain?: ExplainVerbosity }): Promise<InsertOneResult | ExplainResult<InsertOneResult>> {
+  insertOne(doc: OptionalUnlessRequiredId<T>, options: { explain: ExplainVerbosity }): Promise<ExplainResult<InsertOneResult<T>>>;
+  insertOne(doc: OptionalUnlessRequiredId<T>, options?: { explain?: ExplainVerbosity }): Promise<InsertOneResult<T>>;
+  async insertOne(doc: OptionalUnlessRequiredId<T>, options?: { explain?: ExplainVerbosity }): Promise<InsertOneResult<T> | ExplainResult<InsertOneResult<T>>> {
     const sink = createExplainSink({
       opType: 'insertOne',
       namespace: this.name,
@@ -133,7 +132,7 @@ export class SengoCollection<T> {
       
       const outcome = await insertBatch(this.store, [docWithId], true);
       if (outcome.writeErrors.length > 0) throw outcome.writeErrors[0].error;
-      const result: InsertOneResult = { acknowledged: true, insertedId: docWithId._id };
+      const result: InsertOneResult<T> = { acknowledged: true, insertedId: docWithId._id };
       sink.onWriteCost(1, 0, outcome.indexEntryUpdatesCount, outcome.indexNames, 0);
       sink.onOpEnd(true, Date.now() - startMs);
       return sink.finalize(result) ?? result;

@@ -57,6 +57,8 @@ This section lists options supported by each client command, including commands 
   - Test: closed-store behavior after close in [client/tests/index.test.ts](../client/tests/index.test.ts#L33)
 - SengoCollection.insertOne(doc)
   - Supports `options.explain`.
+  - TypeScript infers `insertedId` from the collection's `_id` type, or `ObjectId` when omitted from the schema. Required schema IDs must be supplied.
+  - If an optional custom `_id` is omitted, Sengo generates an `ObjectId`; include `ObjectId` in the schema's `_id` union when relying on generated IDs.
   - Implementation: [client/src/client/collection.ts](../client/src/client/collection.ts#L31)
   - Test: insertOne API in [client/tests/index.test.ts](../client/tests/index.test.ts#L12)
 - SengoCollection.insertMany(documents, options?)

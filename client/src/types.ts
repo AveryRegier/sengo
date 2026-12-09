@@ -27,6 +27,9 @@ export type InferIdType<T> =
         : Id
       : ObjectId;
 export type WithId<T> = EnhancedOmit<T, '_id'> & { _id: InferIdType<T> };
+export type OptionalUnlessRequiredId<T> = T extends { _id: any }
+  ? T
+  : EnhancedOmit<T, '_id'> & { _id?: InferIdType<T> };
 export type Filter<T> = Partial<Record<keyof T, any>>; // not right yet
 export type Cursor<T> = {
   next(): Promise<T | null>;

@@ -10,7 +10,7 @@ export class SengoDb {
     this.dbStore = createRepository(dbName);
   }
 
-  collection<T>(name: string): SengoCollection<T> {
+  collection<T = Record<string, any>>(name: string): SengoCollection<T> {
     if(this.dbStore.isClosed()) {
       throw new Error('Store is closed');
     }
