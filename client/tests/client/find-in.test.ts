@@ -97,7 +97,12 @@ describe('SengoCollection $in operator support', () => {
     const indexName = await collection.createIndex({ tags: 1 });
     const tags = docs.slice(0, 3).map(d => chance.pickone(d.tags));
     const found = await collection.find({ tags: { $in: tags } }).toArray();
-    expect(found.length).toBe(3);
+    const expectedIds = docs
+      .filter(doc => doc.tags.some(tag => tags.includes(tag)))
+      .map(doc => doc._id.toString())
+      .sort();
+
+    expect(found.map(doc => doc._id.toString()).sort()).toEqual(expectedIds);
   });
 
   it('finds documents using $gte on a single-field index without building an object lookup key', async () => {
