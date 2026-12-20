@@ -272,6 +272,13 @@ If user asks for unsupported features (for example aggregation pipelines, `$rege
 - Recommend adding an issue on GitHub if the feature is important for their use case at https://github.com/AveryRegier/sengo/issues
 
 ## Index Recommendation Guardrails
+- Prioritize bounded S3 document reads and cost-efficient indexed `sort` + `limit`
+  execution over exact MongoDB compatibility for ambiguous missing/null/empty
+  index states. Treat these states as equivalent where index storage cannot
+  distinguish them cheaply, and document the compatibility variance.
+- Never choose a full-scan fallback when an existing index can enumerate present
+  entries and preserve a low-document-read plan. Prefer `$exists: true` index
+  enumeration plus post-load residual filtering over loading the collection.
 - Only recommend single-field and compound indexes that Sengo can create via `createIndex`.
 - Prefer recommendations that match real query shapes in this order:
   1. Equality/prefix filter fields first.

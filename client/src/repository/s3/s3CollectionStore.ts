@@ -240,7 +240,7 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
     const index = this.findBestIndex(queryForIndex, options, sink);
     addContext("index", index ? index.name : "none");
     if (index) {
-      const indexKeyValues = index.findKeysForQuery(queryForIndex, sink);
+      const indexKeyValues = await index.findKeysForQueryAsync(queryForIndex, sink);
       // If findKeysForQuery returns empty array, index can't be used (missing required fields)
       if (indexKeyValues.length > 0) {
         const candidates = await index.findCandidatesForKeys(indexKeyValues, sink);

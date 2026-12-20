@@ -440,7 +440,8 @@ export abstract class BaseCollectionIndex implements CollectionIndex {
         return false;
       }
 
-      if (this.getLookupValues(query[key.field]) === null) {
+      if (this.getLookupValues(query[key.field]) === null &&
+          !this.requiresIndexKeyEnumeration(query[key.field])) {
         return false;
       }
     }
@@ -733,6 +734,13 @@ export abstract class BaseCollectionIndex implements CollectionIndex {
     return keys;
   }
 
+  public async findKeysForQueryAsync(
+    query: Record<string, any>,
+    sink?: ExplainSink,
+  ): Promise<string[]> {
+    return this.findKeysForQuery(query, sink);
+  }
+
   public makeAllIndexEntryKeys(doc: Record<string, any>): string[] {
     if (this.unique) {
       return Array.from(new Set(this.getUniqueIndexMemberships(doc).map(membership => membership.entryKey)));
@@ -921,6 +929,36 @@ export abstract class BaseCollectionIndex implements CollectionIndex {
     }
 
     return [this.unique ? encodeUniqueIndexPathComponent(valueToFind) : `${valueToFind}`];
+  }
+
+  protected requiresIndexKeyEnumeration(value: unknown): boolean {
+    return value !== null &&
+      typeof value === 'object' &&
+      !Array.isArray(value) &&
+      (value as Record<string, unknown>).$exists === true;
+  }
+
+  protected entryKeyMatchesQuery(key: string, query: Record<string, any>): boolean {
+    const lookupKeys = this.keys.length > 1 ? this.keys.slice(0, -1) : this.keys;
+    const values = key.split('|');
+    return lookupKeys.every(({ field }, index) => {
+      const operand = query[field];
+      if (operand === null || typeof operand !== 'object' || Array.isArray(operand)) {
+        return values[index] === this.indexLookupValue(operand);
+      }
+      if (operand.$exists !== undefined && operand.$exists !== true) return false;
+      if (operand.$eq !== undefined) {
+        return values[index] === this.indexLookupValue(operand.$eq);
+      }
+      if (Array.isArray(operand.$in)) {
+        return operand.$in.some(value => values[index] === this.indexLookupValue(value));
+      }
+      return operand.$exists === true;
+    });
+  }
+
+  private indexLookupValue(value: unknown): string {
+    return this.unique ? encodeUniqueIndexPathComponent(value) : `${value}`;
   }
 
   removeIdFromAllKeys<U>(id: string, doc: Record<string, any>): unknown {

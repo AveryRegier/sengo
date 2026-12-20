@@ -31,6 +31,19 @@ export class MemoryCollectionIndex extends BaseCollectionIndex implements Collec
     let entry = await this.fetch(key, sink);
     return entry.toArray(options);
   }
+
+  public async findKeysForQueryAsync(
+    query: Record<string, any>,
+    sink?: ExplainSink,
+  ): Promise<string[]> {
+    const lookupFields = this.keys.length > 1 ? this.keys.slice(0, -1) : this.keys;
+    if (!lookupFields.some(({ field }) => this.requiresIndexKeyEnumeration(query[field]))) {
+      return this.findKeysForQuery(query, sink);
+    }
+    const keys = [...this.entries.keys()].filter(key => this.entryKeyMatchesQuery(key, query));
+    sink?.onIndexKeys(this.name, keys.length);
+    return keys;
+  }
 }
 
 export class MemoryCollectionStore<T> implements CollectionStore<T> {
@@ -90,7 +103,7 @@ export class MemoryCollectionStore<T> implements CollectionStore<T> {
     // Try to use an index if available
     const index = this.findBestIndex(queryForIndex, options, sink);
     if (index) {
-      const indexKeys = index.findKeysForQuery(queryForIndex, sink);
+      const indexKeys = await index.findKeysForQueryAsync(queryForIndex, sink);
       // If findKeysForQuery returns empty array, index can't be used (missing required fields)
       if (indexKeys.length > 0) {
         const idsSet = new Set<string>();

@@ -1,4 +1,4 @@
-import { S3Client, GetObjectCommand, PutObjectCommand, HeadObjectCommand } from '@aws-sdk/client-s3';
+import { S3Client, GetObjectCommand, PutObjectCommand, HeadObjectCommand, ListObjectsV2Command } from '@aws-sdk/client-s3';
 import { Readable } from 'stream';
 import { BaseCollectionIndex, IndexEntry, IndexEntryMutation, IndexOptions } from '../collectionIndex';
 import { DuplicateKeyError, MongoNetworkError, MongoServerError } from '../../errors.js';
@@ -35,6 +35,41 @@ export class S3CollectionIndex extends BaseCollectionIndex {
 
   public getIndexMap(): Map<string, IndexEntry> {
     return this.indexEntryCache;
+  }
+
+  public async findKeysForQueryAsync(
+    query: Record<string, any>,
+    sink?: ExplainSink,
+  ): Promise<string[]> {
+    const lookupFields = this.keys.length > 1 ? this.keys.slice(0, -1) : this.keys;
+    if (!lookupFields.some(({ field }) => this.requiresIndexKeyEnumeration(query[field]))) {
+      return this.findKeysForQuery(query, sink);
+    }
+
+    // Sengo treats enumerated index entries as present even when a persisted final
+    // value cannot distinguish null from missing. $exists remains authoritative
+    // after load; this variance keeps S3 reads bounded instead of forcing a scan.
+    const prefix = `${this.collectionName}/indices/${this.name}/`;
+    const keys: string[] = [];
+    let continuationToken: string | undefined;
+    do {
+      const response = await this.s3.send(new ListObjectsV2Command({
+        Bucket: this.bucket,
+        Prefix: prefix,
+        ContinuationToken: continuationToken,
+      }));
+      for (const object of response.Contents ?? []) {
+        const objectKey = object.Key;
+        if (!objectKey?.startsWith(prefix) || !objectKey.endsWith('.json')) continue;
+        const encodedEntryKey = objectKey.slice(prefix.length, -'.json'.length);
+        const entryKey = encodedEntryKey.split('|').map(value => decodeURIComponent(value)).join('|');
+        if (this.entryKeyMatchesQuery(entryKey, query)) keys.push(entryKey);
+      }
+      continuationToken = response.IsTruncated ? response.NextContinuationToken : undefined;
+    } while (continuationToken);
+
+    sink?.onIndexKeys(this.name, keys.length);
+    return keys;
   }
 
   protected async fetch(key: string, sink?: ExplainSink): Promise<IndexEntry> {
