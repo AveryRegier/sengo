@@ -37,7 +37,7 @@ For generated Sengo client code, validate operator and command support before fi
 
 ## Common Unsupported Features to Flag
 - Aggregation pipeline stages (`$match`, `$group`, `$project`, `$lookup`, etc.)
-- Unsupported logical/query operators (`$regex`, `$elemMatch`, `$all`, `$size`, `$type`, `$expr`, etc.)
+- Unsupported logical/query operators (`$regex`, `$elemMatch`, `$all`, `$type`, `$expr`, etc.)
 - Unsupported update operators and modifiers (`$pull`, `$addToSet`, `$push` with `$each`, etc.)
 - `bulkWrite` and transactions
 

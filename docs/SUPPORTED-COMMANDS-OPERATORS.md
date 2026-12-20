@@ -271,6 +271,13 @@ These fields are the contract the AI skill should use when deciding whether a qu
   - Implementation: ExistsOperator in [client/src/client/expr/exists.ts](../client/src/client/expr/exists.ts#L3)
   - Registry: [client/src/client/expr/index.ts](../client/src/client/expr/index.ts#L34)
   - Test: $exists query in [client/tests/repository/indexEntry-optimization.test.ts](../client/tests/repository/indexEntry-optimization.test.ts#L305)
+- $size
+  - Matches only array fields whose exact length equals a non-negative integer operand.
+  - Supports dotted paths through arrays and `$not`; scalar, null, object, and missing values do not match.
+  - Evaluated after document load and never treated as an index-only predicate. Companion equality filters can still narrow candidates by index.
+  - Implementation: [SizeOperator](../client/src/client/expr/size.ts)
+  - Test: [client/tests/client/find-size.test.ts](../client/tests/client/find-size.test.ts)
+  - Example: `collection.find({ ingredients: { $size: 2 } })`
 - $not
   - Negates a non-empty expression built from supported field operators; missing-field behavior depends on the negated expression.
   - Implementation: NotOperator in [client/src/client/expr/not.ts](../client/src/client/expr/not.ts#L6)

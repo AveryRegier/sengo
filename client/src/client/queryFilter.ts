@@ -1,7 +1,8 @@
 import { MongoInvalidArgumentError } from '../errors';
 import type { WithId } from '../types';
 import { evaluateFieldPathComparison } from './expression';
-import { getNotIndexPredicate } from './expr/not';
+import { getOperator } from './expr';
+import { getNotIndexPredicate, validateNotExpression } from './expr/not';
 import { matchesNor, norIndexPredicates, validateNor } from './expr/nor';
 
 export function matchesDocument(doc: Record<string, any>, filter: Record<string, any>): boolean {
@@ -64,6 +65,12 @@ export function analyzeQuery(query: Record<string, any>): QueryAnalysis {
           addField(candidateField, predicate);
         }
       } else {
+        const indexValue = indexableOperatorValue(value);
+        if (indexValue !== value) {
+          hasResidual = true;
+          if (indexValue !== undefined) addField(field, indexValue);
+          continue;
+        }
         const predicate = field === '_id' ? getNotIndexPredicate(value) : undefined;
         if (predicate) {
           const { $not, ...otherOperators } = value;
@@ -129,8 +136,43 @@ function validateAndExpressions(query: Record<string, any>): void {
       for (const clause of value) {
         if (isQueryObject(clause)) validateAndExpressions(clause);
       }
+    } else {
+      validateFieldExpression(value);
     }
   }
+}
+
+function validateFieldExpression(value: unknown): void {
+  if (!isOperatorRecord(value)) return;
+
+  for (const [operatorName, operand] of Object.entries(value)) {
+    const operator = getOperator(operatorName);
+    operator?.validate(operand);
+    if (operatorName === '$not') {
+      validateNotExpression(operand);
+      validateFieldExpression(operand);
+    }
+  }
+}
+
+function indexableOperatorValue(value: unknown): unknown {
+  if (!isOperatorRecord(value)) return value;
+
+  const entries = Object.entries(value).filter(([operatorName]) =>
+    !operatorRequiresPostLoad(operatorName, value[operatorName]),
+  );
+  if (entries.length === Object.keys(value).length) return value;
+  if (entries.length === 0) return undefined;
+  return Object.fromEntries(entries);
+}
+
+function operatorRequiresPostLoad(name: string, operand: unknown): boolean {
+  const operator = getOperator(name);
+  if (operator?.canApplyAt === 'postLoad') return true;
+  if (name !== '$not' || !isOperatorRecord(operand)) return false;
+  return Object.entries(operand).some(([nestedName, nestedOperand]) =>
+    operatorRequiresPostLoad(nestedName, nestedOperand),
+  );
 }
 
 function isOperatorRecord(value: any): value is Record<string, any> {
