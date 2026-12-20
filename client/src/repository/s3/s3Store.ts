@@ -2,6 +2,8 @@ import type { CollectionStore, DbStore } from '../index';
 import { S3CollectionStore } from './s3CollectionStore';
 import { MongoClientClosedError } from '../../errors.js';
 
+const S3_MAX_SOCKETS = 50;
+
 export class S3Store implements DbStore {
   readonly name: string;
   private bucket: string;
@@ -21,7 +23,13 @@ export class S3Store implements DbStore {
       const { NodeHttpHandler } = require('@aws-sdk/node-http-handler');
       // eslint-disable-next-line @typescript-eslint/no-var-requires
       const { Agent } = require('https');
-      this.defaultRequestHandler = new NodeHttpHandler({ httpsAgent: new Agent({ keepAlive: true }) });
+      this.defaultRequestHandler = new NodeHttpHandler({
+        httpsAgent: new Agent({
+          keepAlive: true,
+          maxSockets: S3_MAX_SOCKETS,
+          maxFreeSockets: S3_MAX_SOCKETS,
+        }),
+      });
     } catch (err) {
       // Optional package not available; leave defaultRequestHandler undefined
     }

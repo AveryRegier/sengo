@@ -9,6 +9,7 @@ import { InOperator } from './in';
 import { NinOperator } from './nin';
 import { ExistsOperator } from './exists';
 import { NotOperator } from './not';
+import { AllOperator } from './all';
 
 export {
   BaseOperator,
@@ -22,6 +23,7 @@ export {
   NinOperator,
   ExistsOperator,
   NotOperator,
+  AllOperator
 };
 
 const operatorRegistry: Record<string, BaseOperator> = {
@@ -35,6 +37,7 @@ const operatorRegistry: Record<string, BaseOperator> = {
   $nin: new NinOperator(),
   $exists: new ExistsOperator(),
   $not: new NotOperator(getOperator),
+  $all: new AllOperator(),
 };
 
 export function getOperator(op: string): BaseOperator | undefined {

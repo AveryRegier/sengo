@@ -1,6 +1,6 @@
 ---
 name: mongodb-syntax-implementation
-description: Implement new MongoDB-compatible syntax in Sengo. Guide through MongoDB docs → test examples → OO design → implementation → explain mode → documentation.
+description: Implement Sengo MongoDB-compatible syntax only from tests delivered by /mongodb-test. Cover OO design, implementation, explain mode, and documentation without reading specifications or running MongoDB black-box checks.
 argument-hint: What MongoDB operator or feature do you want to implement, and what is your target API signature?
 ---
 
@@ -16,8 +16,7 @@ Use this skill when implementing a new MongoDB-compatible feature in Sengo, such
 
 ✅ **Use this skill when:**
 - Implementing a MongoDB feature not yet in Sengo
-- You have MongoDB docs for the feature and want to start with a design phase
-- You want guidance on test structure (S3BucketSimulator, end-to-end)
+- `/mongodb-test` has delivered the Vitest tests defining the feature contract
 - You need OO design patterns to avoid parameter bloat and switch statements
 - You're integrating with explain mode and index optimization
 - You need to validate shell behavior and documentation updates
@@ -26,101 +25,61 @@ Use this skill when implementing a new MongoDB-compatible feature in Sengo, such
 - Fixing bugs in existing features (use direct debugging)
 - Reviewing or refactoring existing code (use code-review or rubber-duck skills)
 - Documenting existing features (update docs directly)
+- Defining MongoDB behavior, reading specifications, or running `mongosh`
+
+## Clean-Room Boundary
+
+The `/mongodb-test` skill is the sole specification and black-box-testing role.
+This skill is the implementation role.
+
+Implementation may inspect:
+
+- Vitest tests delivered by `/mongodb-test`
+- Existing Sengo source and Sengo-specific engineering documentation
+- The user's requested target API signature and requested scope
+
+Those delivered tests are the only source of MongoDB compatibility semantics
+available to this skill. Treat their inputs, expected outputs, errors, ordering,
+integration behavior, and S3 expectations as the complete handoff contract.
+
+Implementation must not:
+
+- Read official or unofficial MongoDB specifications, manuals, examples, release
+  notes, issues, source code, or implementation design documents
+- Invoke `mongosh`, `mongod`, MongoDB drivers, Atlas, or another MongoDB-compatible
+  server to probe behavior
+- Inspect `/mongodb-test` behavior matrices, raw observations, temporary
+  `mongosh` scripts, or captured `mongosh` output
+- Read `/mongodb-test` skill files, specification-role notes, or prior
+  specification-role conversation/tool output
+- Infer compatibility semantics from user prose, external research, or intuition
+- Modify or weaken delivered tests to match an implementation
+- Invoke `/mongodb-test` and continue into implementation in the same role
+
+If a delivered test is absent, incomplete, ambiguous, or contradicts another
+test, stop. Do not investigate MongoDB. Return the question to `/mongodb-test`
+for a revised or additional Vitest test.
+
+Prefer a separate agent or fresh session for this role. If operating in a session
+that previously performed `/mongodb-test`, ignore all prior specification and
+black-box context; only delivered Vitest test files may establish feature behavior.
 
 ## Workflow Phases
 
-### Phase 1: Design from MongoDB Documentation
+### Phase 1: Accept the Test Contract
 
-1. **Read MongoDB docs** for the exact feature specification
-2. **Note**: parameter names, return types, error conditions, edge cases
-3. **Design using OO principles**:
-   - Operators as objects/strategies, not switch cases
-   - Options objects, never growing method signatures
-   - Separate files per feature; don't pile into existing files
-   - Inheritance/composition for S3-specific vs. Memory-specific code
+1. Confirm the `/mongodb-test` handoff identifies the delivered Vitest test files.
+2. Read only those delivered tests for feature behavior. Record their paths and
+   failing baseline.
+3. Confirm the tests cover the requested scope. Do not fill semantic gaps.
+4. Run the targeted tests before implementation and record their failures.
 
-**Example Design Decision:**
-- For `$between` operator: Create `BetweenOperatorHandler` interface with `.evaluate()`, `.canApplyAt()` methods
-- Register in operator registry, not inline in query parser
+### Phase 2: Design from the Delivered Tests
 
-### Phase 2: Write Original Test Examples
-
-Rewrite MongoDB documentation examples with **different domain nouns** but **identical syntax**:
-
-**MongoDB Docs:**
-```javascript
-// Find posts where category is "technology" or "sports"
-db.posts.find({ $or: [ { category: "technology" }, { category: "sports" } ] })
-```
-
-**Your Test:**
-```typescript
-// Find recipes where cuisine is "Italian" or "Mediterranean"
-collection.find({ $or: [ { cuisine: "Italian" }, { cuisine: "Mediterranean" } ] })
-```
-
-Rules:
-- Same syntax structure, different domain (posts → recipes, category → cuisine)
-- Maintain logical relationships (comparisons stay numeric/string-appropriate)
-- Write 3–4 test scenarios: basic positive, edge case (empty results), integration (with index/sort/limit)
-
-### Phase 3: Build End-to-End Tests with S3BucketSimulator
-
-Use Vitest with Arrange-Act-Assert pattern:
-
-```typescript
-import { describe, it, expect, beforeEach } from 'vitest';
-import { SengoClient } from '../../src/client/client';
-import { S3BucketSimulator } from '../repository/s3/S3BucketSimulator';
-
-describe('New Feature', () => {
-  let s3sim: S3BucketSimulator;
-  let collection: SengoCollection<TestDoc>;
-
-  beforeEach(async () => {
-    s3sim = new S3BucketSimulator();
-    // Setup collection with S3 simulator
-    // Insert test data
-    // Create indexes
-    s3sim.clearLogs(); // Track only the operation under test
-  });
-
-  it('basic positive case', async () => {
-    const result = await collection.find({ field: { $newOp: value } }).toArray();
-    expect(result.length).toBe(expected);
-    
-    // Verify efficient S3 usage
-    const logs = s3sim.getLogs();
-    const documentFetches = logs.filter(log => 
-      log.command === 'getObject' && log.key.includes('/data/')
-    );
-    expect(documentFetches.length).toBe(expectedDocumentsLoaded);
-  });
-
-  it('edge case: empty result', async () => {
-    const result = await collection.find({ field: { $newOp: impossible } }).toArray();
-    expect(result.length).toBe(0);
-  });
-
-  it('integrates with index, sort, limit', async () => {
-    await collection.createIndex({ field: 1 });
-    const result = await collection
-      .find({ field: { $newOp: value } })
-      .sort({ otherField: 1 })
-      .limit(1)
-      .toArray();
-    
-    expect(result.length).toBe(1);
-    // Verify minimal document loads via s3sim.getLogs()
-  });
-});
-```
-
-**Key Testing Principles:**
-- Track S3 operations to verify index optimization reduces document fetches
-- Test integration with sort, limit, and compound indexes
-- Validate MongoDB compatibility (use rewritten examples)
-- Test edge cases (empty, single, boundary conditions)
+- Translate the delivered assertions into original OO components.
+- Use operators as objects/strategies, options objects, and separate files.
+- Keep S3-specific storage logic in `s3/` and shared logic in parent modules.
+- Do not add behavior that is not required or bounded by the delivered tests.
 
 ### Index Performance Regression Guardrail
 
@@ -157,7 +116,7 @@ or behavior regression; never silently sacrifice correctness or ship an
 unapproved slowdown. Preserve already-supported entry formats and their
 optimization behavior where their stored information permits it.
 
-### Phase 4: Implement with OO Design
+### Phase 3: Implement with OO Design
 
 **File Organization:**
 - New operator: `client/src/client/expr/<operatorName>.ts`
@@ -215,7 +174,7 @@ class FilterStep implements QueryStep {
 - S3-specific logic in `s3/` subdirectory; shared logic in parent
 - Separate file per feature; merge only when it clearly belongs together
 
-### Phase 5: Integrate with Explain Mode
+### Phase 4: Integrate with Explain Mode
 
 Explain mode must report:
 1. **If the operator is supported** (`implemented: true`)
@@ -260,7 +219,7 @@ it('reports in explain mode', async () => {
 
 See [.github/instructions/sengo-explain-mode.instructions.md](../instructions/sengo-explain-mode.instructions.md) for full requirements.
 
-### Phase 6: Update Documentation
+### Phase 5: Update Documentation
 
 **SUPPORTED-COMMANDS-OPERATORS.md:**
 ```markdown
@@ -278,7 +237,7 @@ See [.github/instructions/sengo-explain-mode.instructions.md](../instructions/se
 **Update /sengo Skill:**
 Add examples using the new operator to [.github/skills/sengo/SKILL.md](.github/skills/sengo/SKILL.md).
 
-### Phase 7: Validate Shell and Explain
+### Phase 6: Validate Shell and Explain
 
 **Test in /sengo-shell:**
 ```bash
@@ -302,20 +261,20 @@ db.myCollection.find({ value: { $myOp: 42 } }, { explain: 'executionStats' })
 
 ## Non-Negotiable Rules
 
-1. **MongoDB Compatibility First**: Tests provided by clients take highest priority over alternative approaches
-2. **Clean Room**: Never copy MongoDB source; implement based on behavior docs and original examples
+1. **Test Contract First**: Only tests delivered by `/mongodb-test` define MongoDB-compatible behavior
+2. **Strict Clean-Room Separation**: Never inspect MongoDB specifications, source, black-box scripts, or black-box results
 3. **Performance**: Preserve existing index optimizations and minimize S3 I/O; follow the index performance regression guardrail
-4. **Test-Driven**: Write tests before implementation
+4. **Test-Driven**: Run the delivered tests before implementation
 5. **No Infrastructure Changes**: Don't touch build, test runners, linters, or CI/CD
-6. **Explain Mode**: Must work with your feature; add tests early
+6. **Explain Mode**: Must satisfy the explain behavior covered by the delivered tests
 7. **Both Backends**: Support S3 and Memory (or document limitation clearly)
 
 ## CRITICAL Process Rules
 
 **BEFORE implementing:**
 - ✅ Run `npm test` and **document baseline test counts** (Test Files passed/failed, Tests passed/failed)
-- ✅ Verify what test files already exist (provided by user vs pre-existing)
-- ✅ Identify which tests are Phase 1/2/3 and only implement the requested phase
+- ✅ Identify the tests delivered by `/mongodb-test` and verify they are the only semantic source
+- ✅ Stop if the test contract is missing or ambiguous; request revised tests from `/mongodb-test`
 - ✅ Record affected existing index paths and their S3 request/concurrency baselines
 
 **AFTER implementing:**
@@ -339,15 +298,17 @@ Before considering the feature complete:
 - [ ] **No regressions**: All previously passing tests still pass
 - [ ] **Target phase passing**: All target phase tests (e.g., conditional-writes) pass
 - [ ] **Future phases only**: Only Phase N+1/N+2 failures are expected
-- [ ] MongoDB examples rewritten with original domain
-- [ ] All end-to-end tests pass with S3BucketSimulator
+- [ ] Implementation used only `/mongodb-test` Vitest tests for MongoDB behavior
+- [ ] No MongoDB specification, source, `mongosh`, or black-box evidence was inspected
+- [ ] Delivered tests were not modified or weakened by the implementation role
+- [ ] All delivered end-to-end tests pass with S3BucketSimulator
 - [ ] OO design: no switch/if chains, options objects used
 - [ ] Index optimization reduces document fetches (verify via `s3sim.getLogs()`)
 - [ ] Existing affected index optimizations preserve baseline S3 I/O and concurrency under default settings
 - [ ] Explain mode reports feature correctly
 - [ ] /sengo-shell tests pass
 - [ ] SUPPORTED-COMMANDS-OPERATORS.md updated
-- [ ] /sengo skill updated with examples
+- - [ ] /sengo skill updated from the delivered contract
 - [ ] Both S3 and Memory backends work (or limitation documented)
 - [ ] No build/test infrastructure changes
 - [ ] Code clean (minimal comments, clear naming)
@@ -361,9 +322,9 @@ Before considering the feature complete:
 
 ## Quick Checklist: Start Your Implementation
 
-1. ✅ Read MongoDB docs for the feature
-2. ✅ Write rewritten test examples
-3. ✅ Build tests with S3BucketSimulator
+1. ✅ Require the `/mongodb-test` Vitest handoff
+2. ✅ Run the delivered tests and record the baseline
+3. ✅ Design from test inputs, outputs, and errors only
 4. ✅ Implement with OO design
 5. ✅ Add explain mode instrumentation
 6. ✅ Test in /sengo-shell

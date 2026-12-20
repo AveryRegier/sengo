@@ -1,4 +1,5 @@
 import { S3CollectionStore } from '../../../src/repository/s3/s3CollectionStore';
+import { S3Store } from '../../../src/repository/s3/s3Store';
 import type { S3CollectionStoreOptions } from '../../../src/repository/s3/s3CollectionStore';
 import { describe, it, expect } from 'vitest';
 
@@ -23,5 +24,14 @@ describe('S3CollectionStore requestHandler reuse', () => {
     expect((sWith as any).requestHandler).toBe(sharedHandler);
     // When not provided, the constructor will lazily create a handler; it should not be === the shared one
     expect((sWithout as any).requestHandler).not.toBe(sharedHandler);
+  });
+
+  it('bounds the default S3 connection pool', async () => {
+    const store = new S3Store('bucket');
+    const handler = (store as any).defaultRequestHandler;
+    const config = await handler.configProvider;
+
+    expect(config.httpsAgent.maxSockets).toBe(50);
+    expect(config.httpsAgent.maxFreeSockets).toBe(50);
   });
 });

@@ -31,6 +31,8 @@ export type ComparisonOperators = {
   $exists?: boolean;
   /** Negate a supported operator expression */
   $not?: Omit<ComparisonOperators, '$not'>;
+  /** All elements in an array match */
+  $all?: unknown[];
 };
 
 /**

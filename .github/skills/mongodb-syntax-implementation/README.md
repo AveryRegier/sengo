@@ -9,25 +9,17 @@ This skill guides developers through implementing new MongoDB-compatible feature
 
 ## Related Documentation
 
-- **.github/instructions/mongodb-syntax-implementation.instructions.md** — Detailed implementation guide (17KB) with:
-  - 16 rules for successful MongoDB feature implementation
-  - Pre-implementation design phase guidance
-  - Example rewriting template for MongoDB examples
-  - Comprehensive test structure and patterns
-  - OO design patterns (command, strategy, registry)
-  - Explain mode integration requirements
-  - Documentation update checklist
-  - Validation checklist
+- **.github/instructions/sengo-explain-mode.instructions.md** — Sengo-specific explain requirements
+- **docs/INDEX-DESIGN.md** — Sengo-specific index design
 
 ## Quick Start
 
 ### If You're Implementing a New MongoDB Operator
 
 1. Invoke the skill: `/mongodb-syntax-implementation: I want to add $between operator for numeric range queries`
-2. The skill guides you through 7 phases:
-   - **Design Phase**: Read MongoDB docs, plan OO structure
-   - **Test Examples**: Rewrite MongoDB examples with your own domain
-   - **Build Tests**: End-to-end tests with S3BucketSimulator
+2. The skill accepts a tests-only handoff and guides 6 implementation phases:
+   - **Test Contract**: Run and inspect only the Vitest tests from `/mongodb-test`
+   - **Design Phase**: Plan OO structure from the delivered contract
    - **Implement**: OO design avoiding parameter bloat
    - **Explain Mode**: Integrate with cost/plan reporting
    - **Documentation**: Update SUPPORTED-COMMANDS-OPERATORS.md
@@ -36,21 +28,22 @@ This skill guides developers through implementing new MongoDB-compatible feature
 ### Typical Workflow
 
 ```
-1. Ask agent to help implement a MongoDB feature
-2. Agent loads this skill (/mongodb-syntax-implementation)
-3. Agent guides you through design + testing + implementation
+1. Agent runs `/mongodb-test` to read the specification and validate behavior with `mongosh`
+2. `/mongodb-test` delivers Vitest tests only
+3. Agent loads `/mongodb-syntax-implementation`, which may inspect only that test contract
 4. Agent ensures explain mode works and indexes are optimized
 5. Agent updates documentation and validates in shell
 ```
 
 ## Key Principles Embedded in This Skill
 
-1. **MongoDB Compatibility First** — Feature behavior must match MongoDB docs, not user preference
+1. **Test Contract First** — Delivered `/mongodb-test` Vitest tests are the sole MongoDB behavior source
 2. **Test-Driven** — Tests written before implementation; tests define the contract
-3. **Performance Through Design** — Index optimization is mandatory, not optional
-4. **Clean OO Code** — Operators as objects/strategies, not switch statements
-5. **Explain Mode Integration** — Cost/plan visibility required from day one
-6. **Clean Room** — No MongoDB source copying; original implementations only
+3. **Strict Role Separation** — Implementation never reads MongoDB specifications or runs MongoDB black-box probes
+4. **Performance Through Design** — Index optimization is mandatory, not optional
+5. **Clean OO Code** — Operators as objects/strategies, not switch statements
+6. **Explain Mode Integration** — Cost/plan visibility required from day one
+7. **Clean Room** — No MongoDB source copying; original implementations only
 
 ## Files Modified When Using This Skill
 
@@ -59,7 +52,6 @@ A typical feature implementation touches:
 ```
 client/src/client/expr/<feature>.ts          # New operator logic
 client/src/client/expr/index.ts              # Register operator
-client/tests/client/expr/<feature>.test.ts   # End-to-end tests
 docs/SUPPORTED-COMMANDS-OPERATORS.md         # Update support matrix
 .github/skills/sengo/SKILL.md                # Example code in /sengo skill
 ```
@@ -79,19 +71,21 @@ for range queries like { age: { $between: [18, 65] } }
 ```
 
 Skill workflow:
-1. **Phase 1**: Read MongoDB range query docs → plan `BetweenOperatorHandler` class
-2. **Phase 2**: Rewrite MongoDB examples → "Find employees between salary 50k-100k"
-3. **Phase 3**: Write tests → `$between.test.ts` with positive/edge/integration cases
-4. **Phase 4**: Implement → `between.ts` with operator handler, register in index.ts
-5. **Phase 5**: Add explain instrumentation → report `appliedAt: 'postLoad'`
-6. **Phase 6**: Update SUPPORTED-COMMANDS-OPERATORS.md with example
-7. **Phase 7**: Test in /sengo-shell → verify interactive behavior
+1. `/mongodb-test` reads the public specification and validates it with local `mongosh`
+2. `/mongodb-test` delivers positive, boundary, empty, type, invalid, and integration Vitest tests
+3. **Phase 1**: Accept the tests-only handoff and run the targeted baseline
+4. **Phase 2**: Plan `BetweenOperatorHandler` from the tests alone
+5. **Phase 3**: Implement `between.ts` and register it in `index.ts`
+6. **Phase 4**: Add explain instrumentation → report `appliedAt: 'postLoad'`
+7. **Phase 5**: Update SUPPORTED-COMMANDS-OPERATORS.md
+8. **Phase 6**: Test in /sengo-shell → verify interactive behavior
 
 ## Integration with Other Skills
 
 This skill works alongside:
 
 - **`/sengo` skill** — Generate code using newly implemented features
+- **`/mongodb-test` skill** — Own specification reading and `mongosh` validation, then deliver Vitest tests
 - **`/sengo-shell` skill** — Test features interactively in Sengo shell
 - **`/sengo-explain-optimizer` skill** — Diagnose explain mode output
 - **`/caveman` skill** — Keep implementation chat tokens low
@@ -100,11 +94,11 @@ This skill works alongside:
 
 ## Tests and Validation
 
-The skill emphasizes:
+The implementation skill emphasizes:
 
 - **S3BucketSimulator Testing** — End-to-end tests with S3 mock backend
 - **Performance Validation** — `s3sim.getLogs()` proves index optimization works
-- **MongoDB Compatibility** — Tests based on rewritten MongoDB examples
+- **MongoDB Compatibility** — Implementation behavior is defined solely by delivered Vitest tests
 - **Integration Testing** — Features work with sort, limit, compound indexes, explain mode
 
 All tests use **Vitest** (not Jest), no new dependencies added.
@@ -132,7 +126,6 @@ Every implementation must:
 
 The skill references:
 
-- [MongoDB Official Docs](https://docs.mongodb.com) — Source of truth for behavior
 - [Sengo Explain Mode Guide](../instructions/sengo-explain-mode.instructions.md) — How to instrument explain
 - [Index Design Principles](../../docs/INDEX-DESIGN.md) — How S3/Memory indexes work
 - [Unsupported Operators Guard](../instructions/sengo-unsupported-mongo-operators.instructions.md) — What not to implement
@@ -141,8 +134,9 @@ The skill references:
 
 The skill includes a final checklist:
 
-- ✅ MongoDB examples rewritten with original domain
-- ✅ All tests pass with S3BucketSimulator
+- ✅ `/mongodb-test` handoff contains Vitest tests only
+- ✅ No MongoDB specification or `mongosh` artifact was inspected by implementation
+- ✅ All delivered tests pass with S3BucketSimulator
 - ✅ OO design: no switch/if chains
 - ✅ Index optimization verified via `s3sim.getLogs()`
 - ✅ Explain mode reports feature correctly
@@ -169,5 +163,5 @@ The agent loads SKILL.md and guides you interactively through each phase.
 
 **Next Steps:**
 - Use this skill when you have a MongoDB feature to implement
-- Reference `.github/instructions/mongodb-syntax-implementation.instructions.md` for detailed examples
+- Request `/mongodb-test` if the tests-only handoff is missing or incomplete
 - Test your implementation in `/sengo-shell` to validate end-to-end behavior
