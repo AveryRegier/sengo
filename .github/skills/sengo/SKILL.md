@@ -54,6 +54,7 @@ Skill versioning and update policy are documented in [VERSION.md](./VERSION.md).
 - `$elemMatch` requires one array element to satisfy all scalar or embedded-document criteria. It is applied after document load and can use indexed companion filters and sort order.
 - `$type` matches supported type aliases, numeric type codes, or arrays of those values. It checks immediate array elements, distinguishes missing from null, supports `$not`, and is applied after document load.
 - `$not` negates a supported operator expression; regex expressions are unsupported.
+- `$expr` compares values or field references from one document after load. Supported expression operators: `$eq`, `$gt`, `$gte`, `$cond`, and `$multiply`. Companion regular predicates can still use indexes to limit S3 document reads.
 - Direct equality (no operator object) is supported.
 
 Example:
@@ -81,6 +82,10 @@ const measuredBatches = await collection.find({
 }).toArray();
 const typedValues = await collection.find({
   value: { $type: ['string', 'bool'] }
+}).toArray();
+const guestFavorites = await collection.find({
+  category: 'savory',
+  $expr: { $gt: ['$guestScore', '$chefScore'] }
 }).toArray();
 ```
 

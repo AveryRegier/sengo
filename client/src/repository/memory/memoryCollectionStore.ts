@@ -5,7 +5,7 @@ import { BaseCollectionIndex, validateExistingIndex } from '../collectionIndex';
 import { MongoClientClosedError, MongoInvalidArgumentError, MongoServerError, DuplicateKeyError } from '../../errors.js';
 import { CreateIndexOptions, FindCursor, WithId } from '../../types';
 import { ExplainSink } from '../../client/explain';
-import { getQueryForIndex } from '../../client/queryFilter';
+import { analyzeQuery } from '../../client/queryFilter';
 
 export class MemoryCollectionIndex extends BaseCollectionIndex implements CollectionIndex {
   private entries: Map<string, any> = new Map(); // Map from index key to IndexEntry
@@ -98,7 +98,8 @@ export class MemoryCollectionStore<T> implements CollectionStore<T> {
   async findCandidates(query: Record<string, any>, options?: any, sink?: ExplainSink, _loadDocuments?: CandidateLoadDocuments<T>): Promise<WithId<T>[]> {
     this.checkClosure();
     const loadDocuments = _loadDocuments;
-    const queryForIndex = getQueryForIndex(query);
+    const analysis = analyzeQuery(query);
+    const queryForIndex = analysis.indexQuery;
     
     // Try to use an index if available
     const index = this.findBestIndex(queryForIndex, options, sink);
@@ -112,7 +113,10 @@ export class MemoryCollectionStore<T> implements CollectionStore<T> {
         const entryFilesRead = indexKeys.length;
         const keyLookupStartMs = Date.now();
         const candidates = await index.findCandidatesForKeys(indexKeys, sink);
-        const prepared = index.prepareCandidates(candidates, queryForIndex, options);
+        const indexOptions = analysis.hasResidual
+          ? { ...options, limit: undefined }
+          : options;
+        const prepared = index.prepareCandidates(candidates, queryForIndex, indexOptions);
         const candidateIds = prepared.ids.length;
         prepared.ids.forEach(id => idsSet.add(id));
         sink?.onTimingPart('indexEntryRead', Date.now() - keyLookupStartMs, entryFilesRead);

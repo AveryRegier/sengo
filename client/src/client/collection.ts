@@ -672,6 +672,16 @@ function describeQueryExpressions(field: string, value: any, indexPredicates: Re
   const fieldIsIndexed = Object.prototype.hasOwnProperty.call(indexPredicates, field) &&
     isDeepStrictEqual(indexValue, value);
 
+  if (field === '$expr') {
+    return [{
+      field: '$expr',
+      operator: '$expr',
+      implemented: true,
+      appliedAt: 'postLoad',
+      note: 'expression evaluated after load',
+    }];
+  }
+
   if (field === '$or') {
     return [{
       field: '$or',

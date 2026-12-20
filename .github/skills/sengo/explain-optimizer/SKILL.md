@@ -36,7 +36,7 @@ Do these checks first:
   - update operator: `$set`
 - Reject unsupported MongoDB features early, such as:
   - aggregation pipelines
-  - `$regex`, `$expr`
+  - `$regex`
   - replacement-style updates without `$set`
   - `bulkWrite` and transactions
 - If the explain output contains `expressionStats`, inspect each entry for:

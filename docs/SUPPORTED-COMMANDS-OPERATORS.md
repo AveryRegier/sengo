@@ -205,6 +205,23 @@ These fields are the contract the AI skill should use when deciding whether a qu
 - Comparison evaluator: evaluateComparison in [client/src/client/expression.ts](../client/src/client/expression.ts#L54)
 - Operator registry: operatorRegistry in [client/src/client/expr/index.ts](../client/src/client/expr/index.ts#L25)
 
+### `$expr`
+
+- Evaluates a boolean or expression tree against each loaded document.
+- Supported expression operators in the delivered contract: `$eq`, `$gt`, `$gte`, `$cond`, and `$multiply`.
+- Field references use strings beginning with `$`, such as `'$guestScore'`.
+- `$expr` is applied after document loading. Regular companion predicates can still use indexes to reduce candidate documents and S3 reads.
+- Explain reports `$expr` as implemented and applied at `postLoad`.
+- Implementation: [client/src/client/expr/queryExpression.ts](../client/src/client/expr/queryExpression.ts)
+- Test: [client/tests/client/find-expr.test.ts](../client/tests/client/find-expr.test.ts)
+- Example:
+  ```typescript
+  collection.find({
+    category: 'savory',
+    $expr: { $gt: ['$guestScore', '$chefScore'] }
+  })
+  ```
+
 ### Logical expression
 
 - $and

@@ -1,4 +1,5 @@
 import { BaseOperator } from './operator';
+import { expressionValuesEqual } from './queryExpression';
 
 export class EqOperator extends BaseOperator {
   readonly name = '$eq';
@@ -18,6 +19,6 @@ export class EqOperator extends BaseOperator {
   }
 
   expression(left: any, right: any): boolean {
-    return left === right;
+    return expressionValuesEqual(left, right);
   }
 }

@@ -13,6 +13,7 @@ import { AllOperator } from './all';
 import { SizeOperator } from './size';
 import { ElemMatchOperator } from './elemMatch';
 import { TypeOperator } from './type';
+import { QueryExpressionEvaluator } from './queryExpression';
 
 export {
   BaseOperator,
@@ -51,4 +52,24 @@ const operatorRegistry: Record<string, BaseOperator> = {
 
 export function getOperator(op: string): BaseOperator | undefined {
   return operatorRegistry[op];
+}
+
+const queryExpressionEvaluator = new QueryExpressionEvaluator(getOperator);
+
+export function evaluateQueryExpression(
+  document: Record<string, unknown>,
+  expression: unknown,
+): unknown {
+  return queryExpressionEvaluator.evaluate(document, expression);
+}
+
+export function validateQueryExpression(expression: unknown): void {
+  queryExpressionEvaluator.validate(expression);
+}
+
+export function matchesQueryExpression(
+  document: Record<string, unknown>,
+  expression: unknown,
+): boolean {
+  return queryExpressionEvaluator.matches(document, expression);
 }

@@ -1,7 +1,7 @@
 import { MongoInvalidArgumentError } from '../errors';
 import type { WithId } from '../types';
 import { evaluateFieldPathComparison } from './expression';
-import { getOperator } from './expr';
+import { getOperator, matchesQueryExpression, validateQueryExpression } from './expr';
 import { getNotIndexPredicate, validateNotExpression } from './expr/not';
 import { matchesNor, norIndexPredicates, validateNor } from './expr/nor';
 
@@ -51,7 +51,9 @@ export function analyzeQuery(query: Record<string, any>): QueryAnalysis {
 
   const addMandatoryFields = (clause: Record<string, any>) => {
     for (const [field, value] of Object.entries(clause)) {
-      if (field === '$and' && Array.isArray(value)) {
+      if (field === '$expr') {
+        hasResidual = true;
+      } else if (field === '$and' && Array.isArray(value)) {
         for (const nestedClause of value) {
           if (isQueryObject(nestedClause)) {
             addMandatoryFields(nestedClause);
@@ -104,6 +106,7 @@ export function analyzeQuery(query: Record<string, any>): QueryAnalysis {
 
 function containsInequality(query: Record<string, any>): boolean {
   return Object.entries(query).some(([field, value]) => {
+    if (field === '$expr') return false;
     if (field === '$and' || field === '$or' || field === '$nor') {
       return Array.isArray(value) && value.some(clause => isQueryObject(clause) && containsInequality(clause));
     }
@@ -119,7 +122,9 @@ export function getQueryForIndex(query: Record<string, any>): Record<string, any
 
 function validateAndExpressions(query: Record<string, any>): void {
   for (const [field, value] of Object.entries(query)) {
-    if (field === '$nor') {
+    if (field === '$expr') {
+      validateQueryExpression(value);
+    } else if (field === '$nor') {
       validateNor(value);
       for (const clause of value) validateAndExpressions(clause);
     } else if (field === '$and') {
@@ -188,6 +193,9 @@ function isQueryObject(value: unknown): value is Record<string, any> {
 }
 
 function match(parsed: Record<string, any>, key: string, value: any): unknown {
+  if (key === '$expr') {
+    return matchesQueryExpression(parsed, value);
+  }
   if (key === '$and') {
     return matchesAndArray(parsed, value);
   }

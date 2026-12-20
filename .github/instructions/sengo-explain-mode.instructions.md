@@ -66,6 +66,7 @@ Null object rule:
 Allowed query operators:
 
 - `$and`, `$or`, `$nor`
+- `$expr` with supported expression operators
 - `$eq`, `$ne`, `$gt`, `$gte`, `$lt`, `$lte`, `$in`, `$nin`, `$exists`, `$size`, `$elemMatch`, `$type`, `$not`
 - direct field equality
 

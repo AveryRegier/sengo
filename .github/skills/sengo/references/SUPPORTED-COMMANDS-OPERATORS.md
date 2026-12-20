@@ -22,7 +22,11 @@ This reference is scoped to code generation for Sengo client users.
 
 - Logical: `$and`, `$or`, `$nor`
 - Comparison/membership: `$eq`, `$ne`, `$gt`, `$gte`, `$lt`, `$lte`, `$in`, `$nin`, `$exists`, `$all`, `$size`, `$elemMatch`, `$type`, `$not`
+- Document expressions: `$expr` with `$eq`, `$gt`, `$gte`, `$cond`, and `$multiply`
 - Direct equality is supported (for example `{ status: 'active' }`).
+
+`$expr` is evaluated after candidate documents load. Use indexed regular
+predicates alongside it to minimize S3 document fetches.
 - `$and` accepts an array of query expressions and matches only when every expression matches.
 - `$nor` accepts a non-empty array and matches when no clause matches.
 - `$ne` checks scalar membership in arrays and exact arrays, including nested array elements. Queries containing `$ne` scan unless a safe exact `_id` lookup is available.
