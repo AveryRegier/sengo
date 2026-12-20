@@ -11,6 +11,7 @@ import { ExistsOperator } from './exists';
 import { NotOperator } from './not';
 import { AllOperator } from './all';
 import { SizeOperator } from './size';
+import { ElemMatchOperator } from './elemMatch';
 
 export {
   BaseOperator,
@@ -26,6 +27,7 @@ export {
   NotOperator,
   AllOperator,
   SizeOperator,
+  ElemMatchOperator,
 };
 
 const operatorRegistry: Record<string, BaseOperator> = {
@@ -41,6 +43,7 @@ const operatorRegistry: Record<string, BaseOperator> = {
   $not: new NotOperator(getOperator),
   $all: new AllOperator(),
   $size: new SizeOperator(),
+  $elemMatch: new ElemMatchOperator(getOperator),
 };
 
 export function getOperator(op: string): BaseOperator | undefined {

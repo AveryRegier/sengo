@@ -35,6 +35,8 @@ export type ComparisonOperators = {
   $size?: number;
   /** All elements in an array match */
   $all?: unknown[];
+  /** Array element matches all criteria */
+  $elemMatch?: Record<string, unknown>;
 };
 
 /**

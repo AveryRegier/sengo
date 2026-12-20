@@ -278,6 +278,14 @@ These fields are the contract the AI skill should use when deciding whether a qu
   - Implementation: [SizeOperator](../client/src/client/expr/size.ts)
   - Test: [client/tests/client/find-size.test.ts](../client/tests/client/find-size.test.ts)
   - Example: `collection.find({ ingredients: { $size: 2 } })`
+- $elemMatch
+  - Requires an array field and selects it only when one element satisfies every scalar or embedded-document criterion.
+  - Supports embedded-document fields, logical criteria such as `$or`, nested array equality, and empty object criteria for composite elements.
+  - Evaluated after document load. Indexed companion filters and indexed sort order can reduce document fetches.
+  - Invalid non-object operands throw a server error with code `2`.
+  - Implementation: [ElemMatchOperator](../client/src/client/expr/elemMatch.ts)
+  - Test: [client/tests/client/find-elemMatch.test.ts](../client/tests/client/find-elemMatch.test.ts)
+  - Example: `collection.find({ readings: { $elemMatch: { $gte: 60, $lt: 67 } } })`
 - $not
   - Negates a non-empty expression built from supported field operators; missing-field behavior depends on the negated expression.
   - Implementation: NotOperator in [client/src/client/expr/not.ts](../client/src/client/expr/not.ts#L6)
