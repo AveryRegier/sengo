@@ -48,6 +48,7 @@ Skill versioning and update policy are documented in [VERSION.md](./VERSION.md).
 - `$nor` takes a non-empty array of query expressions and selects documents that match none of them, including missing fields unless a clause excludes them.
 - Comparison/membership: `$eq`, `$ne`, `$gt`, `$gte`, `$lt`, `$lte`, `$in`, `$nin`, `$exists`, `$all`, `$size`, `$elemMatch`, `$not`
 - `$ne` checks scalar membership in arrays and exact arrays, including nested array elements. Queries containing `$ne` scan unless a safe exact `_id` lookup is available.
+- `$nin` requires an array operand, matches missing fields, checks scalar and array membership without type coercion, and rejects non-array operands.
 - `$all` matches when every array operand matches a field. It supports dotted paths, nested arrays, embedded documents, and `$elemMatch` operands, and is applied after document load.
 - `$size` matches only arrays with the requested non-negative integer length, including arrays reached through dotted paths. It is applied after document load and can be combined with indexed companion filters.
 - `$elemMatch` requires one array element to satisfy all scalar or embedded-document criteria. It is applied after document load and can use indexed companion filters and sort order.
@@ -64,6 +65,9 @@ const frenchRecipes = await collection.find({
 }).toArray();
 const otherRecipes = await collection.find({
   $nor: [{ cuisine: 'French' }, { rating: { $lt: 3 } }]
+}).toArray();
+const nonArchivedRecipes = await collection.find({
+  status: { $nin: ['archived', 'draft'] }
 }).toArray();
 const twoIngredientRecipes = await collection.find({
   ingredients: { $size: 2 }

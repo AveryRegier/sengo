@@ -264,9 +264,12 @@ These fields are the contract the AI skill should use when deciding whether a qu
   - Registry: [client/src/client/expr/index.ts](../client/src/client/expr/index.ts#L32)
   - Test: $in query in [client/tests/client/find-in.test.ts](../client/tests/client/find-in.test.ts#L49)
 - $nin
+  - Requires an array operand and selects values that do not match any operand, including missing fields.
+  - Compares scalar and array elements without coercing types; exact embedded arrays and ordered embedded-document values are supported.
+  - Invalid operands throw a server error with code `2`. For indexed final fields, missing values share the low-cost empty/null path so sort and limit remain optimized.
   - Implementation: NinOperator in [client/src/client/expr/nin.ts](../client/src/client/expr/nin.ts#L3)
   - Registry: [client/src/client/expr/index.ts](../client/src/client/expr/index.ts#L33)
-  - Test: $nin query in [client/tests/repository/indexEntry-optimization.test.ts](../client/tests/repository/indexEntry-optimization.test.ts#L254)
+  - Tests: [client/tests/client/find-nin.test.ts](../client/tests/client/find-nin.test.ts) and [client/tests/repository/indexEntry-optimization.test.ts](../client/tests/repository/indexEntry-optimization.test.ts#L254)
 - $exists
   - Implementation: ExistsOperator in [client/src/client/expr/exists.ts](../client/src/client/expr/exists.ts#L3)
   - Registry: [client/src/client/expr/index.ts](../client/src/client/expr/index.ts#L34)

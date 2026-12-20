@@ -1,7 +1,7 @@
 import { BaseOperator } from './operator';
 import { isDeepStrictEqual } from 'node:util';
 
-function equalValues(left: unknown, right: unknown): boolean {
+export function equalValues(left: unknown, right: unknown): boolean {
   if (left === right) return true;
   if (typeof left === 'number' && typeof right === 'number' && Number.isNaN(left) && Number.isNaN(right)) return true;
   if (left === null || right === null || typeof left !== 'object' || typeof right !== 'object') return false;

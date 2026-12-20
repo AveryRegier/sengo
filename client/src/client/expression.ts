@@ -106,7 +106,9 @@ export function evaluateFieldPathComparison(
           matchesOperator(nested.name, value));
       }
       if (op === '$ne' || op === '$nin') {
-        const negativeCandidates = op === '$ne' && operand === null &&
+        const excludesNull = op === '$ne' ? operand === null :
+          Array.isArray(operand) && operand.some(value => value === null);
+        const negativeCandidates = excludesNull &&
           values.length === 0 && resolution.traversedArray ? [] : candidates;
         return negativeCandidates.every(value => operator.match(value, operand, fieldPath));
       }

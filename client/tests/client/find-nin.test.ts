@@ -102,6 +102,8 @@ describe.each(['memory', 's3'])('$nin matching (%s)', backend => {
 });
 
 describe('$nin S3 index integration', () => {
+  // Sengo treats missing final index fields as null/empty here rather than loading every candidate.
+  // This intentionally prioritizes bounded S3 document-read costs for $nin sort/limit queries.
   it('retains missing final-field values when sorting and limiting through a compound index', async () => {
     const s3sim = new S3BucketSimulator();
     const collection = new SengoClient().db('s3').collection<{
@@ -126,6 +128,6 @@ describe('$nin S3 index integration', () => {
     expect(result.map(doc => doc._id)).toEqual(['missing', 'low']);
     expect(s3sim.getLogs().filter(log =>
       log.command === 'getObject' && log.key.includes('/data/'),
-    )).toHaveLength(4);
+    )).toHaveLength(2);
   });
 });

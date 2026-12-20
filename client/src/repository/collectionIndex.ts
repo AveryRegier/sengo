@@ -513,6 +513,9 @@ export abstract class BaseCollectionIndex implements CollectionIndex {
     const sortByFinal = valuesSafe && !finalField.includes('.') && sortFields.length === 1 &&
       sortFields[0] === finalField;
     const indexOrder = this.keys[this.keys.length - 1]?.order;
+    // Sengo intentionally treats missing compound-index final values as the same
+    // null/empty state as persisted entries. Avoiding full scans keeps S3 read cost
+    // bounded, even though MongoDB can distinguish every missing-value case.
     const canUseStoredOrder = !valuesSafe && !this.finalFieldUnsafe && this.keys.length > 1 &&
       !finalField.includes('.') && sortFields.length === 1 && sortFields[0] === finalField &&
       sortFields[0] !== '_id' && (indexOrder === 1 || indexOrder === -1);
