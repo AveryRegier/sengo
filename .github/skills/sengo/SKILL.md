@@ -46,8 +46,9 @@ Skill versioning and update policy are documented in [VERSION.md](./VERSION.md).
 ## Supported Query Operators
 - Logical: `$and`, `$or`, `$nor`
 - `$nor` takes a non-empty array of query expressions and selects documents that match none of them, including missing fields unless a clause excludes them.
-- Comparison/membership: `$eq`, `$ne`, `$gt`, `$gte`, `$lt`, `$lte`, `$in`, `$nin`, `$exists`, `$size`, `$elemMatch`, `$not`
+- Comparison/membership: `$eq`, `$ne`, `$gt`, `$gte`, `$lt`, `$lte`, `$in`, `$nin`, `$exists`, `$all`, `$size`, `$elemMatch`, `$not`
 - `$ne` checks scalar membership in arrays and exact arrays, including nested array elements. Queries containing `$ne` scan unless a safe exact `_id` lookup is available.
+- `$all` matches when every array operand matches a field. It supports dotted paths, nested arrays, embedded documents, and `$elemMatch` operands, and is applied after document load.
 - `$size` matches only arrays with the requested non-negative integer length, including arrays reached through dotted paths. It is applied after document load and can be combined with indexed companion filters.
 - `$elemMatch` requires one array element to satisfy all scalar or embedded-document criteria. It is applied after document load and can use indexed companion filters and sort order.
 - `$not` negates a supported operator expression; regex expressions are unsupported.
@@ -66,6 +67,9 @@ const otherRecipes = await collection.find({
 }).toArray();
 const twoIngredientRecipes = await collection.find({
   ingredients: { $size: 2 }
+}).toArray();
+const pantryRecipes = await collection.find({
+  ingredients: { $all: ['tomato', 'basil'] }
 }).toArray();
 const measuredBatches = await collection.find({
   readings: { $elemMatch: { $gte: 60, $lt: 67 } }

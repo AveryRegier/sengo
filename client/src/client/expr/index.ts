@@ -41,7 +41,7 @@ const operatorRegistry: Record<string, BaseOperator> = {
   $nin: new NinOperator(),
   $exists: new ExistsOperator(),
   $not: new NotOperator(getOperator),
-  $all: new AllOperator(),
+  $all: new AllOperator(getOperator),
   $size: new SizeOperator(),
   $elemMatch: new ElemMatchOperator(getOperator),
 };

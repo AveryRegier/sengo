@@ -110,7 +110,7 @@ export function evaluateFieldPathComparison(
           values.length === 0 && resolution.traversedArray ? [] : candidates;
         return negativeCandidates.every(value => operator.match(value, operand, fieldPath));
       }
-      return candidates.some(value => operator.match(value, operand, fieldPath));
+      return operator.matchFieldPathValues(candidates, operand, fieldPath);
     };
     return Object.entries(queryValue)
       .filter(([key]) => key.startsWith('$'))

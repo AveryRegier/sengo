@@ -271,6 +271,13 @@ These fields are the contract the AI skill should use when deciding whether a qu
   - Implementation: ExistsOperator in [client/src/client/expr/exists.ts](../client/src/client/expr/exists.ts#L3)
   - Registry: [client/src/client/expr/index.ts](../client/src/client/expr/index.ts#L34)
   - Test: $exists query in [client/tests/repository/indexEntry-optimization.test.ts](../client/tests/repository/indexEntry-optimization.test.ts#L305)
+- $all
+  - Requires an array operand and matches when every operand matches the field, including scalar, array, nested-array, null, missing, and embedded-document values.
+  - Supports `$elemMatch` operands, dotted paths through arrays, and indexed companion filters or indexed sort order.
+  - Evaluated after document load; an empty operand matches no documents and non-array operands throw a server error with code `2`.
+  - Implementation: [AllOperator](../client/src/client/expr/all.ts)
+  - Test: [client/tests/client/find-all.test.ts](../client/tests/client/find-all.test.ts)
+  - Example: `collection.find({ ingredients: { $all: ['tomato', 'basil'] } })`
 - $size
   - Matches only array fields whose exact length equals a non-negative integer operand.
   - Supports dotted paths through arrays and `$not`; scalar, null, object, and missing values do not match.

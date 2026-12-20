@@ -9,6 +9,14 @@ export abstract class BaseOperator {
   abstract compare(actualValue: any, queryValue: any): boolean;
   abstract expression(left: any, right: any, fieldKey?: string): boolean;
 
+  matchFieldPathValues(
+    fieldValues: unknown[],
+    queryValue: any,
+    fieldKey?: string,
+  ): boolean {
+    return fieldValues.some(value => this.match(value, queryValue, fieldKey));
+  }
+
   validate(_queryValue: unknown): void {}
 
   protected notImplemented(context: string): never {
