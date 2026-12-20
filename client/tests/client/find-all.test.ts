@@ -1,7 +1,8 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { SengoClient } from '../../src/client/client';
-import { SengoCollection } from '../../src/client/collection';
-import { WithId } from '../../src/types';
+import type { SengoCollection } from '../../src/client/collection';
+import { MongoServerError } from '../../src/errors';
+import type { WithId } from '../../src/types';
 import { S3BucketSimulator } from '../repository/s3/S3BucketSimulator';
 
 type Recipe = {
@@ -38,6 +39,10 @@ describe('SengoCollection $all operator support', () => {
     }
 
     s3sim.clearLogs();
+  });
+
+  afterEach(async () => {
+    await client.close();
   });
 
   it('finds documents whose array field contains all specified values', async () => {
@@ -114,6 +119,98 @@ describe('SengoCollection $all operator support', () => {
 
     expect(found.length).toBe(2);
     expect(found.map(d => d._id.toString()).sort()).toEqual(['b1', 'b2']);
+
+    const reversed = await bundles.find({
+      bundle: { $all: [['basil', 'tomato']] },
+    }).toArray();
+
+    expect(reversed).toEqual([]);
+  });
+
+  it('matches duplicate operands and null or missing values', async () => {
+    const recipesWithDuplicates = client.db('s3').collection<{
+      _id: string;
+      ingredients?: unknown;
+    }>('duplicate-all-recipes');
+    (recipesWithDuplicates.store as any).s3 = s3Client;
+
+    await recipesWithDuplicates.insertOne({ _id: 'array', ingredients: ['salt', 'salt'] });
+    await recipesWithDuplicates.insertOne({ _id: 'scalar', ingredients: 'salt' });
+    await recipesWithDuplicates.insertOne({ _id: 'null', ingredients: null });
+    await recipesWithDuplicates.insertOne({ _id: 'missing' });
+
+    const duplicate = await recipesWithDuplicates.find({
+      ingredients: { $all: ['salt', 'salt'] },
+    }).toArray();
+    const nullish = await recipesWithDuplicates.find({
+      ingredients: { $all: [null] },
+    }).toArray();
+
+    expect(duplicate.map(recipe => recipe._id).sort()).toEqual(['array', 'scalar']);
+    expect(nullish.map(recipe => recipe._id).sort()).toEqual(['missing', 'null']);
+  });
+
+  it('applies $elemMatch operands independently across array elements', async () => {
+    const recipesWithSteps = client.db('s3').collection<{
+      _id: string;
+      steps: Array<{ action: string; minutes: number }>;
+      additions: Array<{ name: string; amount: number }>;
+    }>('all-steps-recipes');
+    (recipesWithSteps.store as any).s3 = s3Client;
+
+    await recipesWithSteps.insertOne({
+      _id: 'complete',
+      steps: [
+        { action: 'mix', minutes: 3 },
+        { action: 'bake', minutes: 18 },
+      ],
+      additions: [{ name: 'salt', amount: 2 }],
+    });
+    await recipesWithSteps.insertOne({
+      _id: 'incomplete',
+      steps: [
+        { action: 'mix', minutes: 3 },
+        { action: 'rest', minutes: 20 },
+      ],
+      additions: [{ name: 'salt', amount: 1 }],
+    });
+
+    const matched = await recipesWithSteps.find({
+      steps: {
+        $all: [
+          { $elemMatch: { action: 'mix', minutes: { $lte: 3 } } },
+          { $elemMatch: { action: 'bake', minutes: { $gte: 15 } } },
+        ],
+      },
+    }).toArray();
+    const dotted = await recipesWithSteps.find({
+      'steps.action': { $all: ['mix', 'bake'] },
+    }).toArray();
+    const embedded = await recipesWithSteps.find({
+      additions: { $all: [{ name: 'salt', amount: 2 }] },
+    }).toArray();
+
+    expect(matched.map(recipe => recipe._id)).toEqual(['complete']);
+    expect(dotted.map(recipe => recipe._id)).toEqual(['complete']);
+    expect(embedded.map(recipe => recipe._id)).toEqual(['complete']);
+  });
+
+  it.each([
+    ['null', null],
+    ['number', 3],
+    ['string', 'basil'],
+    ['boolean', true],
+    ['object', { value: 'basil' }],
+  ])('rejects a %s operand', async (_label, operand) => {
+    const operation = collection.find({
+      ingredients: { $all: operand },
+    }).toArray();
+
+    await expect(operation).rejects.toBeInstanceOf(MongoServerError);
+    await expect(operation).rejects.toMatchObject({
+      code: 2,
+      message: expect.stringContaining('$all needs an array'),
+    });
   });
 
   it('integrates with index, sort, and limit', async () => {
@@ -132,5 +229,55 @@ describe('SengoCollection $all operator support', () => {
       log.command === 'getObject' && log.key.includes('/data/')
     );
     expect(documentFetches.length).toBeLessThanOrEqual(4);
+  });
+
+  it('reports post-load evaluation and loads only candidates through the indexed limit', async () => {
+    const rankedRecipes = client.db('s3').collection<{
+      _id: string;
+      cuisine: string;
+      rank: number;
+      ingredients: string[];
+    }>('ranked-all-recipes');
+    (rankedRecipes.store as any).s3 = s3Client;
+
+    await rankedRecipes.insertMany([
+      { _id: 'partial', cuisine: 'Italian', rank: 1, ingredients: ['tomato'] },
+      { _id: 'full', cuisine: 'Italian', rank: 2, ingredients: ['tomato', 'basil'] },
+      { _id: 'later', cuisine: 'Italian', rank: 3, ingredients: ['basil', 'tomato'] },
+    ]);
+    await rankedRecipes.createIndex({ cuisine: 1, rank: 1 });
+    s3sim.clearLogs();
+
+    const result = await rankedRecipes.find(
+      {
+        cuisine: 'Italian',
+        ingredients: { $all: ['tomato', 'basil'] },
+      },
+      {
+        sort: { rank: 1 },
+        limit: 1,
+        explain: 'executionStats',
+      },
+    );
+
+    expect(result.result?.map(recipe => recipe._id)).toEqual(['full']);
+    expect(result.executionStats?.documentsLoaded).toBe(2);
+    expect(result.executionStats?.expressionStats).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        field: 'cuisine',
+        operator: '$eq',
+        implemented: true,
+        appliedAt: 'index',
+      }),
+      expect.objectContaining({
+        field: 'ingredients',
+        operator: '$all',
+        implemented: true,
+        appliedAt: 'postLoad',
+      }),
+    ]));
+    expect(s3sim.getLogs().filter(log =>
+      log.command === 'getObject' && log.key.includes('/data/'),
+    )).toHaveLength(2);
   });
 });
