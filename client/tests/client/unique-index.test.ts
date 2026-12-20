@@ -281,7 +281,7 @@ describe('unique indexes', () => {
       tenant: ['north', 'south'],
       handle: ['one', 'two'],
       email: 'unused',
-    })).rejects.toMatchObject({ name: 'MongoInvalidArgumentError' });
+    })).rejects.toMatchObject({ name: 'MongoServerError', code: 171 });
     await expect(collection.countDocuments({})).resolves.toBe(0);
   });
 
