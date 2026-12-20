@@ -951,7 +951,9 @@ export abstract class BaseCollectionIndex implements CollectionIndex {
         return values[index] === this.indexLookupValue(operand.$eq);
       }
       if (Array.isArray(operand.$in)) {
-        return operand.$in.some(value => values[index] === this.indexLookupValue(value));
+        return operand.$in.some((value: unknown) =>
+          values[index] === this.indexLookupValue(value),
+        );
       }
       return operand.$exists === true;
     });

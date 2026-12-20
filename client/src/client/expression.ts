@@ -37,6 +37,8 @@ export type ComparisonOperators = {
   $all?: unknown[];
   /** Array element matches all criteria */
   $elemMatch?: Record<string, unknown>;
+  /** BSON-like type alias or numeric type code */
+  $type?: string | number | Array<string | number>;
 };
 
 /**

@@ -296,6 +296,14 @@ These fields are the contract the AI skill should use when deciding whether a qu
   - Implementation: [ElemMatchOperator](../client/src/client/expr/elemMatch.ts)
   - Test: [client/tests/client/find-elemMatch.test.ts](../client/tests/client/find-elemMatch.test.ts)
   - Example: `collection.find({ readings: { $elemMatch: { $gte: 60, $lt: 67 } } })`
+- $type
+  - Accepts `number`, `string`, `bool`, `object`, `array`, or `null` aliases, corresponding numeric type codes, and non-empty arrays of those values.
+  - Matches scalar fields and immediate elements of array fields. Dotted paths traverse arrays; nested arrays are not recursively traversed.
+  - Missing fields do not match, so `$not: { $type: ... }` includes missing values. Evaluated after document load; indexed companion filters and sort order can reduce fetches.
+  - Invalid operands throw a server error: unknown or invalid type codes use code `2`, invalid entry shapes use code `14`, and empty arrays use code `9`.
+  - Implementation: [TypeOperator](../client/src/client/expr/type.ts)
+  - Test: [client/tests/client/find-type.test.ts](../client/tests/client/find-type.test.ts)
+  - Example: `collection.find({ value: { $type: ['string', 'bool'] } })`
 - $not
   - Negates a non-empty expression built from supported field operators; missing-field behavior depends on the negated expression.
   - Implementation: NotOperator in [client/src/client/expr/not.ts](../client/src/client/expr/not.ts#L6)
