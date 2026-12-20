@@ -1,5 +1,5 @@
 import { CreateIndexOptions, IndexDefinition, IndexKeyRecord, Order } from "../types";
-import { DuplicateKeyError, MongoInvalidArgumentError, MongoServerError } from '../errors.js';
+import { CannotIndexParallelArraysError, DuplicateKeyError, MongoInvalidArgumentError, MongoServerError } from '../errors.js';
 import type { NormalizedIndexKeyRecord } from "./index.js";
 import { SortDirection } from "../util/sort";
 import { ComparisonOperators, getComparisonFn } from '../client/expression.js';
@@ -814,7 +814,7 @@ export abstract class BaseCollectionIndex implements CollectionIndex {
               !leftPath.startsWith(`${rightPath}.`) &&
               !rightPath.startsWith(`${leftPath}.`)
             ) {
-              throw new MongoInvalidArgumentError(
+              throw new CannotIndexParallelArraysError(
                 `Cannot create a compound multikey index with parallel arrays at "${leftPath}" and "${rightPath}"`,
               );
             }

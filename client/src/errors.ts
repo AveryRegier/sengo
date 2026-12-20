@@ -152,6 +152,10 @@ export class DuplicateKeyError extends MongoServerError {
   }
 }
 
+export class CannotIndexParallelArraysError extends MongoServerError {
+  code: number = 171;
+}
+
 /**
  * Error thrown when an S3 conditional write (IfMatch/IfNoneMatch) fails after max retries.
  * Indicates that concurrent modifications prevent the operation from succeeding.
