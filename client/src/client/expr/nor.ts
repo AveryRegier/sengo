@@ -1,6 +1,11 @@
 import { MongoInvalidArgumentError, MongoNotImplementedError } from '../../errors';
 import { getOperator, operatorExpressionEntries, validateOperatorExpression } from './index';
 import { getNotIndexPredicate } from './not';
+import {
+  ArrayDocumentOperator,
+  type DocumentMatcher,
+  type QueryDocument,
+} from './documentOperator';
 
 type Query = Record<string, any>;
 
@@ -47,6 +52,19 @@ function validateSupportedOperators(value: Query): void {
 
 export function matchesNor(doc: Query, clauses: Query[], matchesDocument: (doc: Query, query: Query) => boolean): boolean {
   return clauses.every(clause => !matchesDocument(doc, clause));
+}
+
+export class NorDocumentOperator extends ArrayDocumentOperator {
+  readonly name = '$nor';
+
+  match(
+    document: QueryDocument,
+    operand: unknown,
+    matchesDocument: DocumentMatcher,
+  ): boolean {
+    validateNor(operand);
+    return matchesNor(document, operand, matchesDocument);
+  }
 }
 
 export function norIndexPredicates(clauses: Query[]): Array<[string, { $eq: string | number | boolean }]> {
