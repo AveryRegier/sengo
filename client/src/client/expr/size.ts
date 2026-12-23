@@ -1,4 +1,3 @@
-import { MongoServerError } from '../../errors';
 import { BaseOperator } from './operator';
 
 export class SizeOperator extends BaseOperator {
@@ -30,9 +29,4 @@ export class SizeOperator extends BaseOperator {
     return this.match(fieldValue, queryValue);
   }
 
-  private throwInvalidOperand(message: string): never {
-    const error = new MongoServerError(message);
-    error.code = 2;
-    throw error;
-  }
 }

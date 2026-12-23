@@ -1,7 +1,5 @@
-import { MongoServerError } from '../../errors';
 import { BaseOperator } from './operator';
-
-type OperatorResolver = (name: string) => BaseOperator | undefined;
+import { isOperatorRecord, type OperatorResolver } from './operator';
 
 export class AllOperator extends BaseOperator {
   readonly name = '$all';
@@ -12,11 +10,7 @@ export class AllOperator extends BaseOperator {
   }
 
   validate(queryValues: unknown): asserts queryValues is unknown[] {
-    if (!Array.isArray(queryValues)) {
-      const error = new MongoServerError('$all needs an array');
-      error.code = 2;
-      throw error;
-    }
+    this.validateArrayOperand(queryValues, { allowOperatorValues: true });
   }
 
   match(fieldValue: unknown, queryValues: unknown): boolean {
@@ -51,7 +45,7 @@ export class AllOperator extends BaseOperator {
   }
 
   private matchesValue(fieldValue: unknown, queryValue: unknown): boolean {
-    if (!this.isOperatorRecord(queryValue)) {
+    if (!isOperatorRecord(queryValue)) {
       return valuesEqual(fieldValue, queryValue);
     }
 
@@ -61,13 +55,6 @@ export class AllOperator extends BaseOperator {
     });
   }
 
-  private isOperatorRecord(value: unknown): value is Record<string, unknown> {
-    return value !== null &&
-      typeof value === 'object' &&
-      !Array.isArray(value) &&
-      Object.keys(value).length > 0 &&
-      Object.keys(value).every(key => key.startsWith('$'));
-  }
 }
 
 function valuesEqual(left: unknown, right: unknown): boolean {

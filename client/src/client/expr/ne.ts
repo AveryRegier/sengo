@@ -1,4 +1,5 @@
 import { BaseOperator } from './operator';
+import type { FieldPathMatchContext } from './operator';
 import { isDeepStrictEqual } from 'node:util';
 
 export function equalValues(left: unknown, right: unknown): boolean {
@@ -35,5 +36,23 @@ export class NeOperator extends BaseOperator {
 
   expression(left: any, right: any): boolean {
     return left !== right;
+  }
+
+  indexPredicate(): { predicate?: Record<string, unknown>; residual: boolean } {
+    return { residual: true };
+  }
+
+  matchFieldPath(
+    context: FieldPathMatchContext,
+    queryValue: unknown,
+    _fieldKey?: string,
+  ): boolean {
+    const candidates = context.values.length > 0 ? context.values : [undefined];
+    const negativeCandidates = queryValue === null &&
+      context.values.length === 0 &&
+      context.traversedArray
+      ? []
+      : candidates;
+    return negativeCandidates.every(value => this.match(value, queryValue));
   }
 }

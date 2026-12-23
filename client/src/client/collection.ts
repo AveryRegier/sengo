@@ -5,15 +5,11 @@ import { CreateIndexOptions, FindCursor, IndexDefinition, InferIdType, OptionalU
 import { getLogger } from './logger';
 import logger, { Follower } from 'clox';
 import { sort, Sort } from '../util/sort.js';
-import { getOperator } from './expr/index';
-import { getNotIndexPredicate } from './expr/not';
-import { norIndexPredicates } from './expr/nor';
-import { isRegularExpression } from './expr/regex';
+import { describeQueryExpressions } from './expr/explain';
 import { createExplainSink, ExplainResult, ExplainSink, ExplainVerbosity } from './explain';
 import { applyUpdate, createUpsertDocument, validateUpdate } from './update';
 import { insertBatch, insertDocument, normalizeInsertDocument } from './insert';
 import { filterMatchingDocuments, matchesDocument } from './queryFilter';
-import { QueryOptimizer } from './queryOptimizer';
 import { rollbackUniqueIndexes, serializeStoreWrite } from './write';
 
 export type FindOptions = {
@@ -661,138 +657,6 @@ export class SengoCollection<T> {
 
     return indexes;
   }
-}
-
-function describeQueryExpressions(field: string, value: any, indexPredicates: Record<string, unknown>): Array<{
-  field: string;
-  operator: string;
-  implemented: boolean;
-  appliedAt: 'index' | 'postLoad' | 'notApplied';
-  note?: string;
-}> {
-  const indexValue = indexPredicates[field];
-  const fieldIsIndexed = Object.prototype.hasOwnProperty.call(indexPredicates, field) &&
-    isDeepStrictEqual(indexValue, value);
-
-  if (field === '$expr') {
-    return [{
-      field: '$expr',
-      operator: '$expr',
-      implemented: true,
-      appliedAt: 'postLoad',
-      note: 'expression evaluated after load',
-    }];
-  }
-
-  if (field === '$or') {
-    const indexedPredicate = QueryOptimizer.fullyIndexableOrPredicate(value);
-    const appliedAtIndex = indexedPredicate !== undefined &&
-      isDeepStrictEqual(indexPredicates[indexedPredicate[0]], indexedPredicate[1]);
-    return [{
-      field: '$or',
-      operator: '$or',
-      implemented: true,
-      appliedAt: appliedAtIndex ? 'index' : 'postLoad',
-      note: appliedAtIndex
-        ? 'equality index covered all $or branches'
-        : 'top-level $or evaluated after load',
-    }];
-  }
-
-  if (field === '$and' || field === '$nor') {
-    const hasNorPrefilter = field === '$nor' && Array.isArray(value) &&
-      norIndexPredicates(value).some(([candidateField, predicate]) => {
-        const indexed = indexPredicates[candidateField];
-        return indexed !== null && typeof indexed === 'object' &&
-          isDeepStrictEqual((indexed as Record<string, unknown>).$eq, predicate.$eq);
-      });
-    const expressions = [{
-      field,
-      operator: field,
-      implemented: true,
-      appliedAt: 'postLoad' as const,
-      note: hasNorPrefilter
-        ? 'equality index narrowed candidates; $nor evaluated after load'
-        : `top-level ${field} evaluated after load`,
-    }];
-    if (!Array.isArray(value)) return expressions;
-
-    return [
-      ...expressions,
-      ...value.flatMap((clause: unknown) => {
-        if (clause === null || typeof clause !== 'object' || Array.isArray(clause)) return [];
-        return Object.entries(clause).flatMap(([clauseField, clauseValue]) =>
-          describeQueryExpressions(clauseField, clauseValue, field === '$nor' ? {} : indexPredicates),
-        );
-      }),
-    ];
-  }
-
-  if (value === undefined || value === null) {
-    return [{
-      field,
-      operator: '$eq',
-      implemented: true,
-      appliedAt: fieldIsIndexed ? 'index' : 'postLoad',
-      note: fieldIsIndexed ? 'field matched index key' : 'field filtered after load',
-    }];
-  }
-
-  if (isRegularExpression(value)) {
-    return [{
-      field,
-      operator: '$regex',
-      implemented: true,
-      appliedAt: fieldIsIndexed ? 'index' : 'postLoad',
-      note: fieldIsIndexed ? 'field matched index key' : 'field filtered after load',
-    }];
-  }
-
-  if (typeof value === 'object' && !Array.isArray(value) && Object.keys(value).length > 0) {
-    const operatorEntries = Object.entries(value).filter(
-      ([op]) => op.startsWith('$') && op !== '$options',
-    );
-
-    if (operatorEntries.length === 0) {
-      return [{
-        field,
-        operator: '$eq',
-        implemented: true,
-        appliedAt: fieldIsIndexed ? 'index' : 'postLoad',
-        note: fieldIsIndexed ? 'field matched index key' : 'field filtered after load',
-      }];
-    }
-
-    return operatorEntries.map(([operator, operatorValue]) => {
-      const isSupported = operator === '$eq' || !!getOperator(operator) || operator === '$or';
-      const operatorIsIndexed = indexValue !== null && typeof indexValue === 'object' &&
-        Object.prototype.hasOwnProperty.call(indexValue, operator) &&
-        isDeepStrictEqual((indexValue as Record<string, unknown>)[operator], operatorValue);
-      const notIndexPredicate = operator === '$not' ? getNotIndexPredicate(value) : undefined;
-      const hasIndexPrefilter = notIndexPredicate !== undefined && indexValue !== null &&
-        typeof indexValue === 'object' &&
-        isDeepStrictEqual((indexValue as Record<string, unknown>).$eq, notIndexPredicate.$eq);
-      return {
-        field,
-        operator,
-        implemented: isSupported,
-        appliedAt: isSupported ? (operatorIsIndexed ? 'index' : 'postLoad') : 'notApplied',
-        note: isSupported
-          ? (operatorIsIndexed ? 'field matched index key' : hasIndexPrefilter
-            ? 'equality index narrowed candidates; original $not filtered after load'
-            : 'field filtered after load')
-          : `unsupported operator ${operator} in Sengo${operatorValue !== undefined ? `: ${JSON.stringify(operatorValue)}` : ''}`,
-      };
-    });
-  }
-
-  return [{
-    field,
-    operator: '$eq',
-    implemented: true,
-    appliedAt: fieldIsIndexed ? 'index' : 'postLoad',
-    note: fieldIsIndexed ? 'field matched index key' : 'field filtered after load',
-  }];
 }
 
 function normalizeCountOption(value: number | undefined): number | undefined {

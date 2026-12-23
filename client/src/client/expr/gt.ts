@@ -6,12 +6,4 @@ export class GtOperator extends BaseOperator {
   match(foundValue: any, queryValue: any): boolean {
     return foundValue > queryValue;
   }
-
-  compare(actualValue: any, queryValue: any): boolean {
-    return actualValue > queryValue;
-  }
-
-  expression(left: any, right: any): boolean {
-    return left > right;
-  }
 }

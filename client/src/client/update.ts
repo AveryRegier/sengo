@@ -1,4 +1,5 @@
 import { isDeepStrictEqual } from 'node:util';
+import { literalEqualityValue } from './expr';
 import { ObjectId } from 'bson';
 import { MongoServerError } from '../errors';
 
@@ -133,16 +134,8 @@ export function createUpsertDocument(filter: Document, update: Document): Docume
   const equalityFields: Document = Object.create(null);
   for (const [field, value] of Object.entries(filter)) {
     if (field.startsWith('$')) continue;
-    if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
-      const operators = Object.keys(value).filter(key => key.startsWith('$'));
-      if (operators.length > 0) {
-        if (operators.length === 1 && operators[0] === '$eq') {
-          equalityFields[field] = value.$eq;
-        }
-        continue;
-      }
-    }
-    equalityFields[field] = value;
+    const equality = literalEqualityValue(value);
+    if (equality) equalityFields[field] = equality.value;
   }
   validateUpdate({ $set: equalityFields });
   const upsertDocument = applyUpdate<Document>({}, { $set: equalityFields }, true);

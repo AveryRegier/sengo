@@ -47,19 +47,38 @@ export class RegexOperator extends BaseOperator {
   readonly canApplyAt = 'index' as const;
 
   validate(queryValue: unknown): void {
-    compileRegex(queryValue, undefined);
+    const normalized = normalizeRegexOperand(queryValue);
+    compileRegex(normalized.pattern, normalized.options);
+  }
+
+  validateExpression(expression: Record<string, unknown>): void {
+    validateRegexExpression(expression);
   }
 
   match(fieldValue: unknown, queryValue: unknown): boolean {
     return matchesRegex(fieldValue, queryValue);
   }
 
-  compare(actualValue: unknown, queryValue: unknown): boolean {
-    return this.match(actualValue, queryValue);
+  indexPredicate(
+    expression: Record<string, unknown>,
+    queryValue: unknown,
+  ): { predicate?: Record<string, unknown>; residual: boolean } {
+    return {
+      predicate: {
+        [this.name]: queryValue,
+        ...(expression.$options !== undefined ? { $options: expression.$options } : {}),
+      },
+      residual: false,
+    };
   }
 
-  expression(fieldValue: unknown, queryValue: unknown): boolean {
-    return this.match(fieldValue, queryValue);
+  idLookup(queryValue: unknown, expression?: Record<string, unknown>) {
+    const normalized = normalizeRegexOperand({
+      pattern: queryValue,
+      options: expression?.$options,
+    });
+    compileRegex(normalized.pattern, normalized.options);
+    return { kind: 'regex' as const, operand: normalized };
   }
 }
 

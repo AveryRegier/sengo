@@ -1,4 +1,3 @@
-import { MongoServerError } from '../../errors';
 import { BaseOperator } from './operator';
 
 type SupportedType = 'array' | 'bool' | 'null' | 'number' | 'object' | 'string';
@@ -85,9 +84,4 @@ export class TypeOperator extends BaseOperator {
     return typeof value === 'string';
   }
 
-  private throwInvalidOperand(message: string, code: number): never {
-    const error = new MongoServerError(message);
-    error.code = code;
-    throw error;
-  }
 }

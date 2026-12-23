@@ -1,5 +1,5 @@
 import { BaseOperator } from './operator';
-import { MongoServerError } from '../../errors';
+import type { FieldPathMatchContext } from './operator';
 import { equalValues } from './ne';
 import { isRegularExpression, matchesRegex } from './regex';
 
@@ -7,27 +7,11 @@ export class NinOperator extends BaseOperator {
   readonly name = '$nin';
 
   requiresPostLoad(queryValue: unknown): boolean {
-    return Array.isArray(queryValue) &&
-      queryValue.some(value => value instanceof RegExp);
+    return this.containsRegularExpression(queryValue);
   }
 
   validate(queryValue: unknown): asserts queryValue is unknown[] {
-    if (!Array.isArray(queryValue)) {
-      const error = new MongoServerError('$nin needs an array');
-      error.code = 2;
-      throw error;
-    }
-    if (queryValue.some(value =>
-      value !== null &&
-      typeof value === 'object' &&
-      !Array.isArray(value) &&
-      !(value instanceof RegExp) &&
-      Object.keys(value).some(key => key.startsWith('$'))
-    )) {
-      const error = new MongoServerError('cannot nest $ under $nin');
-      error.code = 2;
-      throw error;
-    }
+    this.validateArrayOperand(queryValue);
   }
 
   match(foundValue: unknown, queryValue: unknown, fieldKey?: string): boolean {
@@ -38,7 +22,9 @@ export class NinOperator extends BaseOperator {
 
     const actualValues = this.actualValues(foundValue);
     return !queryValue.some(queryItem => {
-      const normalizedQueryItem = fieldKey === '_id' ? this.idValue(queryItem) : queryItem;
+      const normalizedQueryItem = fieldKey === '_id'
+        ? this.normalizeIdValue(queryItem)
+        : queryItem;
       return actualValues.some(actual => isRegularExpression(normalizedQueryItem)
         ? matchesRegex(actual, normalizedQueryItem)
         : equalValues(actual, normalizedQueryItem));
@@ -59,16 +45,24 @@ export class NinOperator extends BaseOperator {
     return this.notImplemented('expression');
   }
 
+  matchFieldPath(
+    context: FieldPathMatchContext,
+    queryValue: unknown,
+    fieldKey?: string,
+  ): boolean {
+    const candidates = context.values.length > 0 ? context.values : [undefined];
+    const excludesNull = Array.isArray(queryValue) &&
+      queryValue.some(value => value === null);
+    const negativeCandidates = excludesNull &&
+      context.values.length === 0 &&
+      context.traversedArray
+      ? []
+      : candidates;
+    return negativeCandidates.every(value => this.match(value, queryValue, fieldKey));
+  }
+
   private actualValues(foundValue: unknown): unknown[] {
     return Array.isArray(foundValue) ? [foundValue, ...foundValue] : [foundValue];
   }
 
-  private idValue(value: unknown): unknown {
-    if (value === null || value === undefined) return value;
-    if (isRegularExpression(value)) return value;
-    if (typeof value === 'object' && 'toString' in value) {
-      return value.toString();
-    }
-    return value;
-  }
 }

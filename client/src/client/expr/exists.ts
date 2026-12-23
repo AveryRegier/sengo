@@ -1,4 +1,5 @@
 import { BaseOperator } from './operator';
+import type { FieldPathMatchContext } from './operator';
 
 export class ExistsOperator extends BaseOperator {
   readonly name = '$exists';
@@ -8,9 +9,8 @@ export class ExistsOperator extends BaseOperator {
     return queryValue ? exists : !exists;
   }
 
-  compare(actualValue: any, queryValue: any): boolean {
-    const exists = actualValue !== undefined;
-    return queryValue ? exists : !exists;
+  matchFieldPath(context: FieldPathMatchContext, queryValue: unknown): boolean {
+    return context.exists === Boolean(queryValue);
   }
 
   expression(): boolean {

@@ -1,8 +1,7 @@
 import { MongoInvalidArgumentError } from '../../errors';
 import { BaseOperator } from './operator';
+import type { FieldPathMatchContext, OperatorResolver } from './operator';
 import { isRegularExpression, normalizeRegexExpression } from './regex';
-
-type OperatorResolver = (name: string) => BaseOperator | undefined;
 
 export function validateNotExpression(value: unknown): asserts value is Record<string, unknown> {
   if (isRegularExpression(value)) return;
@@ -56,6 +55,56 @@ export class NotOperator extends BaseOperator {
     super();
   }
 
+  validate(queryValue: unknown): void {
+    validateNotExpression(queryValue);
+    const entries = isRegularExpression(queryValue)
+      ? [ ['$regex', queryValue] as [string, unknown] ]
+      : normalizeRegexExpression(queryValue as Record<string, unknown>);
+    for (const [name, operand] of entries) {
+      if (name === '$not') {
+        throw new MongoInvalidArgumentError('$not does not support operator $not in Sengo');
+      }
+      const operator = this.resolveOperator(name);
+      if (!operator) {
+        throw new MongoInvalidArgumentError(`$not does not support operator ${name} in Sengo`);
+      }
+      operator.validate(operand);
+    }
+  }
+
+  indexPredicate(
+    _expression: Record<string, unknown>,
+    queryValue: unknown,
+    fieldKey?: string,
+  ): { predicate?: Record<string, unknown>; residual: boolean } {
+    const predicate = fieldKey === '_id'
+      ? getNotIndexPredicate({ $not: queryValue })
+      : undefined;
+    return {
+      ...(predicate ? { predicate } : {}),
+      residual: true,
+    };
+  }
+
+  indexPrefilterNote(
+    indexValue: unknown,
+    expression: Record<string, unknown>,
+  ): string | undefined {
+    const predicate = getNotIndexPredicate(expression);
+    if (
+      predicate === undefined ||
+      indexValue === null ||
+      typeof indexValue !== 'object' ||
+      Array.isArray(indexValue)
+    ) {
+      return undefined;
+    }
+    const indexedEq = (indexValue as Record<string, unknown>).$eq;
+    return indexedEq === predicate.$eq
+      ? 'equality index narrowed candidates; original $not filtered after load'
+      : undefined;
+  }
+
   match(foundValue: any, queryValue: any, fieldKey?: string): boolean {
     return matchesNotExpression(queryValue, this.resolveOperator, (operator, value) =>
       operator.match(foundValue, value, fieldKey));
@@ -67,5 +116,32 @@ export class NotOperator extends BaseOperator {
 
   expression(): boolean {
     return this.notImplemented('expression');
+  }
+
+  requiresPostLoad(queryValue: unknown): boolean {
+    if (isRegularExpression(queryValue)) return true;
+    if (
+      queryValue === null ||
+      typeof queryValue !== 'object' ||
+      Array.isArray(queryValue)
+    ) {
+      return false;
+    }
+    return normalizeRegexExpression(queryValue as Record<string, unknown>).some(([name, operand]) => {
+      const operator = this.resolveOperator(name);
+      return operator?.requiresPostLoad(operand) === true;
+    });
+  }
+
+  matchFieldPath(
+    context: FieldPathMatchContext,
+    queryValue: unknown,
+    fieldKey?: string,
+  ): boolean {
+    return matchesNotExpression(
+      queryValue,
+      this.resolveOperator,
+      (operator, operand) => operator.matchFieldPath(context, operand, fieldKey),
+    );
   }
 }

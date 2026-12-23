@@ -1,12 +1,18 @@
 import { MongoInvalidArgumentError } from '../errors';
-import { getOperator, validateQueryExpression } from './expr';
-import { getNotIndexPredicate, validateNotExpression } from './expr/not';
+import {
+  equalityIndexPlan,
+  getOperator,
+  idLookupForQueryValue,
+  membershipIndexPredicate,
+  operatorExpressionEntries,
+  validateOperatorExpression,
+  validateQueryExpression,
+} from './expr';
 import { norIndexPredicates, validateNor } from './expr/nor';
-import { isRegularExpression, validateRegexExpression } from './expr/regex';
+import { isOperatorRecord } from './expr/operator';
+import type { OperatorIdLookup } from './expr/operator';
 
-export type QueryIdLookup =
-  | { kind: 'values'; values: readonly unknown[] }
-  | { kind: 'regex'; operand: unknown };
+export type QueryIdLookup = OperatorIdLookup;
 
 export class QueryPlan {
   readonly original: Readonly<Record<string, any>>;
@@ -36,7 +42,7 @@ export class QueryOptimizer {
 
   static fullyIndexableOrPredicate(
     value: unknown,
-  ): [string, { $in: unknown[] }] | undefined {
+  ): [string, Record<string, unknown>] | undefined {
     if (!Array.isArray(value) || value.length === 0 ||
         value.some(clause => !isQueryObject(clause))) {
       return undefined;
@@ -48,15 +54,17 @@ export class QueryOptimizer {
     const field = firstKeys[0];
     if (field.startsWith('$')) return undefined;
 
-    const valuesByClause = clauses.map(clause => {
+    const plans = clauses.map(clause => {
       const keys = Object.keys(clause);
       return keys.length === 1 && keys[0] === field
-        ? equalityIndexValues(clause[field])
+        ? equalityIndexPlan(clause[field])
         : undefined;
     });
-    if (valuesByClause.some(values => values === undefined)) return undefined;
-    const values = [...new Set(valuesByClause.flat() as unknown[])];
-    return values.length > 0 ? [field, { $in: values }] : undefined;
+    if (plans.some(plan => plan === undefined || !plan.coversExpression)) return undefined;
+    const values = [...new Set(plans.flatMap(plan => plan!.values))];
+    return values.length > 0
+      ? [field, membershipIndexPredicate(values)]
+      : undefined;
   }
 
   private readonly queryForIndex: Record<string, any> = {};
@@ -90,29 +98,9 @@ export class QueryOptimizer {
           this.addField(candidateField, predicate);
         }
       } else {
-        const indexValue = indexableOperatorValue(value);
-        if (indexValue !== value) {
-          this.hasResidual = true;
-          if (indexValue !== undefined) this.addField(field, indexValue);
-          continue;
-        }
-        const predicate = field === '_id' ? getNotIndexPredicate(value) : undefined;
-        if (predicate) {
-          const { $not, ...otherOperators } = value;
-          this.hasResidual = true;
-          this.addField(field, { ...predicate, ...otherOperators });
-        } else if (
-          isOperatorRecord(value) &&
-          Object.prototype.hasOwnProperty.call(value, '$ne')
-        ) {
-          const { $ne, ...otherOperators } = value;
-          this.hasResidual = true;
-          if (Object.keys(otherOperators).length > 0) this.addField(field, otherOperators);
-        } else if (isOperatorRecord(value) && getNotIndexPredicate(value)) {
-          this.hasResidual = true;
-        } else {
-          this.addField(field, value);
-        }
+        const indexValue = indexableOperatorValue(value, field);
+        if (indexValue.residual) this.hasResidual = true;
+        if (indexValue.value !== undefined) this.addField(field, indexValue.value);
       }
     }
   }
@@ -166,31 +154,35 @@ function validateAndExpressions(query: Record<string, any>): void {
 
 function validateFieldExpression(value: unknown): void {
   if (!isOperatorRecord(value)) return;
+  validateOperatorExpression(value);
+}
 
-  validateRegexExpression(value);
-  for (const [operatorName, operand] of Object.entries(value)) {
-    if (operatorName === '$options') continue;
-    const operator = getOperator(operatorName);
-    if (operatorName !== '$regex') operator?.validate(operand);
-    if (operatorName === '$not') {
-      validateNotExpression(operand);
-      validateFieldExpression(operand);
+function indexableOperatorValue(
+  value: unknown,
+  field: string,
+): { value: unknown; residual: boolean } {
+  if (!isOperatorRecord(value)) return { value, residual: false };
+
+  let residual = false;
+  const predicate: Record<string, unknown> = {};
+  for (const [operatorName, operand] of operatorExpressionEntries(value)) {
+    const plan = getOperator(operatorName)?.indexPredicate(value, operand, field);
+    if (plan === undefined) {
+      residual = true;
+      continue;
     }
+    residual ||= plan.residual;
+    if (plan.predicate) Object.assign(predicate, plan.predicate);
   }
+  return {
+    value: Object.keys(predicate).length > 0 ? predicate : undefined,
+    residual,
+  };
 }
 
-function indexableOperatorValue(value: unknown): unknown {
-  if (!isOperatorRecord(value)) return value;
-
-  const entries = Object.entries(value).filter(([operatorName]) =>
-    !operatorRequiresPostLoad(operatorName, value[operatorName]),
-  );
-  if (entries.length === Object.keys(value).length) return value;
-  if (entries.length === 0) return undefined;
-  return Object.fromEntries(entries);
-}
-
-function orIndexPredicates(value: unknown): Array<[string, { $in: unknown[] }]> {
+function orIndexPredicates(
+  value: unknown,
+): Array<[string, Record<string, unknown>]> {
   if (!Array.isArray(value) || value.length === 0 ||
       value.some(clause => !isQueryObject(clause))) {
     return [];
@@ -203,96 +195,17 @@ function orIndexPredicates(value: unknown): Array<[string, { $in: unknown[] }]> 
   );
 
   return commonFields.flatMap(field => {
-    const valuesByClause = clauses.map(clause => equalityIndexValues(clause[field]));
-    if (valuesByClause.some(values => values === undefined)) return [];
-    const values = [...new Set(valuesByClause.flat() as unknown[])];
-    return values.length > 0 ? [[field, { $in: values }] as [string, { $in: unknown[] }]] : [];
+    const plans = clauses.map(clause => equalityIndexPlan(clause[field]));
+    if (plans.some(plan => plan === undefined)) return [];
+    const values = [...new Set(plans.flatMap(plan => plan!.values))];
+    return values.length > 0
+      ? [[field, membershipIndexPredicate(values)]]
+      : [];
   });
 }
 
-function equalityIndexValues(value: unknown): unknown[] | undefined {
-  if (isIndexableEqualityValue(value)) return [value];
-  if (!isOperatorRecord(value)) return undefined;
-  if (
-    Object.prototype.hasOwnProperty.call(value, '$eq') &&
-    isIndexableEqualityValue(value.$eq)
-  ) {
-    return [value.$eq];
-  }
-  if (
-    Array.isArray(value.$in) &&
-    value.$in.length > 0 &&
-    value.$in.every(isIndexableEqualityValue)
-  ) {
-    return value.$in;
-  }
-  return undefined;
-}
-
-function isIndexableEqualityValue(value: unknown): boolean {
-  if (value === undefined || value === null || value === '') return false;
-  return typeof value !== 'object' && !Array.isArray(value);
-}
-
-function operatorRequiresPostLoad(name: string, operand: unknown): boolean {
-  const operator = getOperator(name);
-  if (operator?.requiresPostLoad(operand)) return true;
-  if (name !== '$not') return false;
-  if (operand instanceof RegExp) return true;
-  if (!isOperatorRecord(operand)) return false;
-  return Object.entries(operand).some(([nestedName, nestedOperand]) =>
-    nestedName === '$regex' || operatorRequiresPostLoad(nestedName, nestedOperand),
-  );
-}
-
 function createIdLookup(value: any): QueryIdLookup | undefined {
-  if (value === undefined || value === null || isRegularExpression(value)) {
-    const regex = idRegexOperand(value);
-    return regex !== undefined ? { kind: 'regex', operand: regex } : undefined;
-  }
-  if (Array.isArray(value)) return undefined;
-  if (typeof value !== 'object') {
-    return { kind: 'values', values: Object.freeze([value]) };
-  }
-
-  if (Object.prototype.hasOwnProperty.call(value, '$eq')) {
-    const operand = value.$eq;
-    return operand !== undefined && operand !== null && !isRegularExpression(operand)
-      ? { kind: 'values', values: Object.freeze([operand]) }
-      : undefined;
-  }
-  if (
-    Array.isArray(value.$in) &&
-    value.$in.every((operand: unknown) =>
-      operand !== undefined && operand !== null && !isRegularExpression(operand))
-  ) {
-    return { kind: 'values', values: Object.freeze([...value.$in]) };
-  }
-  const regex = idRegexOperand(value);
-  if (regex !== undefined) return { kind: 'regex', operand: regex };
-  if (Object.keys(value).some(key => key.startsWith('$'))) return undefined;
-  return { kind: 'values', values: Object.freeze([value]) };
-}
-
-function idRegexOperand(value: any): any {
-  if (isRegularExpression(value)) return value;
-  if (
-    value !== null &&
-    typeof value === 'object' &&
-    !Array.isArray(value) &&
-    value.$regex !== undefined
-  ) {
-    return { pattern: value.$regex, options: value.$options };
-  }
-  return undefined;
-}
-
-function isOperatorRecord(value: any): value is Record<string, any> {
-  return value !== null &&
-    typeof value === 'object' &&
-    !Array.isArray(value) &&
-    Object.keys(value).length > 0 &&
-    Object.keys(value).every(key => key.startsWith('$'));
+  return idLookupForQueryValue(value);
 }
 
 function isQueryObject(value: unknown): value is Record<string, any> {
