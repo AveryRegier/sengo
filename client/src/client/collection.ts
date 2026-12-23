@@ -12,7 +12,8 @@ import { isRegularExpression } from './expr/regex';
 import { createExplainSink, ExplainResult, ExplainSink, ExplainVerbosity } from './explain';
 import { applyUpdate, createUpsertDocument, validateUpdate } from './update';
 import { insertBatch, insertDocument, normalizeInsertDocument } from './insert';
-import { filterMatchingDocuments, getFullyIndexableOrPredicate, matchesDocument } from './queryFilter';
+import { filterMatchingDocuments, matchesDocument } from './queryFilter';
+import { QueryOptimizer } from './queryOptimizer';
 import { rollbackUniqueIndexes, serializeStoreWrite } from './write';
 
 export type FindOptions = {
@@ -684,7 +685,7 @@ function describeQueryExpressions(field: string, value: any, indexPredicates: Re
   }
 
   if (field === '$or') {
-    const indexedPredicate = getFullyIndexableOrPredicate(value);
+    const indexedPredicate = QueryOptimizer.fullyIndexableOrPredicate(value);
     const appliedAtIndex = indexedPredicate !== undefined &&
       isDeepStrictEqual(indexPredicates[indexedPredicate[0]], indexedPredicate[1]);
     return [{

@@ -5,7 +5,7 @@ import { BaseCollectionIndex, validateExistingIndex } from '../collectionIndex';
 import { MongoClientClosedError, MongoInvalidArgumentError, MongoServerError, DuplicateKeyError } from '../../errors.js';
 import { CreateIndexOptions, FindCursor, WithId } from '../../types';
 import { ExplainSink } from '../../client/explain';
-import { analyzeQuery } from '../../client/queryFilter';
+import { QueryOptimizer } from '../../client/queryOptimizer';
 
 export class MemoryCollectionIndex extends BaseCollectionIndex implements CollectionIndex {
   private entries: Map<string, any> = new Map(); // Map from index key to IndexEntry
@@ -98,7 +98,7 @@ export class MemoryCollectionStore<T> implements CollectionStore<T> {
   async findCandidates(query: Record<string, any>, options?: any, sink?: ExplainSink, _loadDocuments?: CandidateLoadDocuments<T>): Promise<WithId<T>[]> {
     this.checkClosure();
     const loadDocuments = _loadDocuments;
-    const analysis = analyzeQuery(query);
+    const analysis = QueryOptimizer.analyze(query);
     const queryForIndex = analysis.indexQuery;
     
     // Try to use an index if available

@@ -22,7 +22,8 @@ import { addContext } from 'clox';
 import type { ExplainSink } from '../../client/explain.js';
 import { getOperator } from '../../client/expr/index.js';
 import { isRegularExpression, matchesRegex } from '../../client/expr/regex.js';
-import { analyzeQuery, matchesDocument } from '../../client/queryFilter.js';
+import { matchesDocument } from '../../client/queryFilter.js';
+import { QueryOptimizer } from '../../client/queryOptimizer.js';
 import { sort } from '../../util/sort.js';
 
 export interface S3CollectionStoreOptions {
@@ -210,17 +211,16 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
 
   public async findCandidates(query: Record<string, any>, options?: FindOptions, sink?: ExplainSink, loadDocuments?: CandidateLoadDocuments<T>): Promise<WithId<T>[]> {
     if (this.closed) throw new MongoClientClosedError('Store is closed');
-    const analysis = analyzeQuery(query);
+    const analysis = QueryOptimizer.analyze(query);
     const queryForIndex = analysis.indexQuery;
-    const idValues = idLookupValues(queryForIndex._id);
-    if (idValues !== undefined) {
-      const keys = [...new Set(idValues.map(value => this.id2key(value)))];
+    if (analysis.idLookup?.kind === 'values') {
+      const keys = [...new Set(analysis.idLookup.values.map(value => this.id2key(value)))];
       sink?.onPlanWinner('ID_LOOKUP');
       sink?.onIndexPredicates({ _id: queryForIndex._id });
       return this.materializeCandidates(keys, 'idLookup', loadDocuments, false);
     }
-    const idRegex = idRegexOperand(queryForIndex._id);
-    if (idRegex !== undefined) {
+    if (analysis.idLookup?.kind === 'regex') {
+      const idRegex = analysis.idLookup.operand;
       const prefix = `${this.collection}/data/`;
       const dataKeys = await this.listObjectKeys(prefix);
       const matchingKeys = dataKeys.filter(key => {
@@ -794,39 +794,6 @@ function supportsLookupValue(value: any): boolean {
     return value.$eq !== undefined || value.$regex !== undefined;
   }
   return true;
-}
-
-function idLookupValues(value: any): any[] | undefined {
-  if (value === undefined || value === null || isRegularExpression(value)) return undefined;
-  if (Array.isArray(value)) return undefined;
-  if (typeof value !== 'object') return [value];
-
-  if (Object.prototype.hasOwnProperty.call(value, '$eq')) {
-    const operand = value.$eq;
-    return operand !== undefined && operand !== null && !isRegularExpression(operand)
-      ? [operand]
-      : undefined;
-  }
-  if (Array.isArray(value.$in) &&
-      value.$in.every((operand: unknown) =>
-        operand !== undefined && operand !== null && !isRegularExpression(operand))) {
-    return value.$in;
-  }
-  if (Object.keys(value).some(key => key.startsWith('$'))) return undefined;
-  return [value];
-}
-
-function idRegexOperand(value: any): any {
-  if (isRegularExpression(value)) return value;
-  if (
-    value !== null &&
-    typeof value === 'object' &&
-    !Array.isArray(value) &&
-    value.$regex !== undefined
-  ) {
-    return { pattern: value.$regex, options: value.$options };
-  }
-  return undefined;
 }
 
 function isRegexLookup(value: any): boolean {
