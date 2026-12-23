@@ -9,6 +9,10 @@ export abstract class BaseOperator {
   abstract compare(actualValue: any, queryValue: any): boolean;
   abstract expression(left: any, right: any, fieldKey?: string): boolean;
 
+  requiresPostLoad(_queryValue: unknown): boolean {
+    return this.canApplyAt === 'postLoad';
+  }
+
   matchFieldPathValues(
     fieldValues: unknown[],
     queryValue: any,

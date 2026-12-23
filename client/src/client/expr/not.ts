@@ -1,9 +1,11 @@
 import { MongoInvalidArgumentError } from '../../errors';
 import { BaseOperator } from './operator';
+import { isRegularExpression, normalizeRegexExpression } from './regex';
 
 type OperatorResolver = (name: string) => BaseOperator | undefined;
 
 export function validateNotExpression(value: unknown): asserts value is Record<string, unknown> {
+  if (isRegularExpression(value)) return;
   if (
     value === null ||
     typeof value !== 'object' ||
@@ -21,7 +23,10 @@ export function matchesNotExpression(
   matches: (operator: BaseOperator, operand: unknown) => boolean,
 ): boolean {
   validateNotExpression(value);
-  return !Object.entries(value).every(([name, operand]) => {
+  const entries = isRegularExpression(value)
+    ? [ ['$regex', value] as [string, unknown] ]
+    : normalizeRegexExpression(value);
+  return !entries.every(([name, operand]) => {
     const operator = name === '$not' ? undefined : resolveOperator(name);
     if (!operator) {
       throw new MongoInvalidArgumentError(`$not does not support operator ${name} in Sengo`);

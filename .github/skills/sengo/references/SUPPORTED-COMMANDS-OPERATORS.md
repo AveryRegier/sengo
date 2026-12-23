@@ -21,7 +21,7 @@ This reference is scoped to code generation for Sengo client users.
 ## Supported Query Operators
 
 - Logical: `$and`, `$or`, `$nor`
-- Comparison/membership: `$eq`, `$ne`, `$gt`, `$gte`, `$lt`, `$lte`, `$in`, `$nin`, `$exists`, `$all`, `$size`, `$elemMatch`, `$type`, `$not`
+- Comparison/membership: `$eq`, `$ne`, `$gt`, `$gte`, `$lt`, `$lte`, `$in`, `$nin`, `$exists`, `$all`, `$size`, `$elemMatch`, `$type`, `$not`, `$regex`, `$options`
 - Document expressions: `$expr` with `$eq`, `$gt`, `$gte`, `$cond`, and `$multiply`
 - Direct equality is supported (for example `{ status: 'active' }`).
 
@@ -37,7 +37,9 @@ predicates alongside it to minimize S3 document fetches.
 - `$elemMatch` requires an object operand and matches when one array element satisfies all scalar or embedded-document criteria. It is evaluated after document load; use indexed companion fields to narrow candidates.
 - `$type` accepts supported type aliases, numeric type codes, or a non-empty array of those values. It matches scalar values and immediate array elements, supports dotted paths and `$not`, and distinguishes null from missing values.
 - `$type` is evaluated after document load. Use indexed companion fields to narrow candidates.
-- `$not` supports other supported field operators, but not regular expressions.
+- `$regex` accepts string patterns or `RegExp` values. `$options` supports `i`, `m`, `s`, and `x`; inline `i` case toggles are supported. Matching applies only to strings and immediate string elements of arrays.
+- `$regex` and direct `RegExp` values are evaluated after document load. Use indexed companion predicates and sort order to reduce S3 document reads.
+- `$not` supports other supported field operators, including `$regex` and direct `RegExp` values.
 
 ## Supported Update Operators
 

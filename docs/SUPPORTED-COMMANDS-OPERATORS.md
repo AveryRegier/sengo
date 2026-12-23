@@ -287,6 +287,15 @@ These fields are the contract the AI skill should use when deciding whether a qu
   - Implementation: NinOperator in [client/src/client/expr/nin.ts](../client/src/client/expr/nin.ts#L3)
   - Registry: [client/src/client/expr/index.ts](../client/src/client/expr/index.ts#L33)
   - Tests: [client/tests/client/find-nin.test.ts](../client/tests/client/find-nin.test.ts) and [client/tests/repository/indexEntry-optimization.test.ts](../client/tests/repository/indexEntry-optimization.test.ts#L254)
+- $regex
+  - Accepts a string pattern or `RegExp` value; direct field-level `RegExp` values are also supported.
+  - Matches strings and immediate string elements of arrays. Non-strings, missing fields, and nested arrays do not match.
+  - `$options` supports `i`, `m`, `s`, and `x`. Inline case toggles support `(?i)` and `(?-i)`.
+  - Invalid flags, invalid patterns, invalid operands, `$options` without `$regex`, and operator objects nested under `$in` or `$nin` throw server errors.
+  - Always evaluated after document load. Indexed companion equality filters and indexed sort order can reduce S3 reads.
+  - Implementation: [RegexOperator](../client/src/client/expr/regex.ts)
+  - Test: [client/tests/client/find-regex.test.ts](../client/tests/client/find-regex.test.ts)
+  - Example: `collection.find({ title: { $regex: '^stone', $options: 'i' } })`
 - $exists
   - Implementation: ExistsOperator in [client/src/client/expr/exists.ts](../client/src/client/expr/exists.ts#L3)
   - Registry: [client/src/client/expr/index.ts](../client/src/client/expr/index.ts#L34)
@@ -328,7 +337,8 @@ These fields are the contract the AI skill should use when deciding whether a qu
   - Test: [client/tests/client/find-not.test.ts](../client/tests/client/find-not.test.ts#L19)
   - Example: `collection.find({ rating: { $not: { $gt: 3 } } })`
   - A safe exact `_id` lookup can optimize `$not: { $ne: value }`; other queries containing `$ne` scan.
-  - Other negated expressions are not rewritten; in particular, negated ranges can match missing fields. Regular-expression expressions are not supported.
+  - `$regex` expressions and direct `RegExp` values are supported.
+  - Other negated expressions are not rewritten; in particular, negated ranges can match missing fields.
 
 ### Direct field equality expression (no operator object)
 

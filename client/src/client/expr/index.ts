@@ -13,6 +13,7 @@ import { AllOperator } from './all';
 import { SizeOperator } from './size';
 import { ElemMatchOperator } from './elemMatch';
 import { TypeOperator } from './type';
+import { RegexOperator } from './regex';
 import { QueryExpressionEvaluator } from './queryExpression';
 
 export {
@@ -31,6 +32,7 @@ export {
   SizeOperator,
   ElemMatchOperator,
   TypeOperator,
+  RegexOperator,
 };
 
 const operatorRegistry: Record<string, BaseOperator> = {
@@ -48,6 +50,7 @@ const operatorRegistry: Record<string, BaseOperator> = {
   $size: new SizeOperator(),
   $elemMatch: new ElemMatchOperator(getOperator),
   $type: new TypeOperator(),
+  $regex: new RegexOperator(),
 };
 
 export function getOperator(op: string): BaseOperator | undefined {

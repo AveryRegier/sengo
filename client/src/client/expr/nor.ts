@@ -1,6 +1,7 @@
 import { MongoInvalidArgumentError, MongoNotImplementedError } from '../../errors';
 import { getOperator } from './index';
 import { getNotIndexPredicate, validateNotExpression } from './not';
+import { validateRegexExpression } from './regex';
 
 type Query = Record<string, any>;
 
@@ -36,17 +37,26 @@ function validateSupportedClause(clause: Query): void {
 }
 
 function validateSupportedOperators(value: Query): void {
+  validateRegexExpression(value);
   for (const [operator, operand] of Object.entries(value)) {
+    if (operator === '$options') continue;
     if (!operator.startsWith('$')) continue;
     if (!getOperator(operator)) {
       throw new MongoNotImplementedError(`Operator ${operator} in $nor is not implemented in Sengo`);
     }
     if (operator === '$not') {
       validateNotExpression(operand);
-      if (Object.prototype.hasOwnProperty.call(operand, '$not')) {
+      if (
+        operand !== null &&
+        typeof operand === 'object' &&
+        !(operand instanceof RegExp) &&
+        Object.prototype.hasOwnProperty.call(operand, '$not')
+      ) {
         throw new MongoInvalidArgumentError('$not does not support operator $not in Sengo');
       }
-      validateSupportedOperators(operand);
+      if (operand !== null && typeof operand === 'object' && !(operand instanceof RegExp)) {
+        validateSupportedOperators(operand);
+      }
     }
   }
 }

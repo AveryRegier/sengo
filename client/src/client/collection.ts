@@ -8,6 +8,7 @@ import { sort, Sort } from '../util/sort.js';
 import { getOperator } from './expr/index';
 import { getNotIndexPredicate } from './expr/not';
 import { norIndexPredicates } from './expr/nor';
+import { isRegularExpression } from './expr/regex';
 import { createExplainSink, ExplainResult, ExplainSink, ExplainVerbosity } from './explain';
 import { applyUpdate, createUpsertDocument, validateUpdate } from './update';
 import { insertBatch, insertDocument, normalizeInsertDocument } from './insert';
@@ -731,8 +732,20 @@ function describeQueryExpressions(field: string, value: any, indexPredicates: Re
     }];
   }
 
+  if (isRegularExpression(value)) {
+    return [{
+      field,
+      operator: '$regex',
+      implemented: true,
+      appliedAt: 'postLoad',
+      note: 'field filtered after load',
+    }];
+  }
+
   if (typeof value === 'object' && !Array.isArray(value) && Object.keys(value).length > 0) {
-    const operatorEntries = Object.entries(value).filter(([op]) => op.startsWith('$'));
+    const operatorEntries = Object.entries(value).filter(
+      ([op]) => op.startsWith('$') && op !== '$options',
+    );
 
     if (operatorEntries.length === 0) {
       return [{

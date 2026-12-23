@@ -1,5 +1,6 @@
 import { getOperator } from './expr/index';
 import { matchesNotExpression } from './expr/not';
+import { isRegularExpression, matchesRegex, normalizeRegexExpression, validateRegexExpression } from './expr/regex';
 import { resolveFieldPath } from '../util/fieldPath';
 
 /**
@@ -24,9 +25,9 @@ export type ComparisonOperators = {
   /** Not equal to */
   $ne?: number | Date | string | null;
   /** In array */
-  $in?: Array<number | Date | string | null>;
+  $in?: Array<number | Date | string | null | RegExp>;
   /** Not in array */
-  $nin?: Array<number | Date | string | null>;
+  $nin?: Array<number | Date | string | null | RegExp>;
   /** Field exists */
   $exists?: boolean;
   /** Negate a supported operator expression */
@@ -39,6 +40,10 @@ export type ComparisonOperators = {
   $elemMatch?: Record<string, unknown>;
   /** BSON-like type alias or numeric type code */
   $type?: string | number | Array<string | number>;
+  /** Match a string or regular expression */
+  $regex?: string | RegExp;
+  /** Options applied to a $regex expression */
+  $options?: string;
 };
 
 /**
@@ -64,14 +69,18 @@ export function getComparisonFn(op: string): (a: any, b: any) => boolean {
  * @returns true if the value matches the query
  */
 export function evaluateComparison(foundValue: any, queryValue: any, fieldKey?: string): boolean {
+  if (isRegularExpression(queryValue)) {
+    return matchesRegex(foundValue, queryValue);
+  }
+
   if (queryValue === undefined || queryValue === null) {
     // Direct comparison for null/undefined
     return foundValue?.toString() === queryValue?.toString();
   }
 
   if (isOperatorObject(queryValue)) {
-    return Object.entries(queryValue)
-      .filter(([key]) => key.startsWith('$'))
+    validateRegexExpression(queryValue);
+    return normalizeRegexExpression(queryValue)
       .every(([op, val]) => {
         const operator = getOperator(op);
         if (!operator) return false;
@@ -99,6 +108,7 @@ export function evaluateFieldPathComparison(
   const candidates = values.length > 0 ? values : [undefined];
 
   if (isOperatorObject(queryValue)) {
+    validateRegexExpression(queryValue);
     const matchesOperator = (op: string, operand: unknown): boolean => {
       const operator = getOperator(op);
       if (!operator) return false;
@@ -116,8 +126,7 @@ export function evaluateFieldPathComparison(
       }
       return operator.matchFieldPathValues(candidates, operand, fieldPath);
     };
-    return Object.entries(queryValue)
-      .filter(([key]) => key.startsWith('$'))
+    return normalizeRegexExpression(queryValue)
       .every(([op, operand]) => matchesOperator(op, operand));
   }
 

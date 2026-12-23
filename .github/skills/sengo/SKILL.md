@@ -46,14 +46,15 @@ Skill versioning and update policy are documented in [VERSION.md](./VERSION.md).
 ## Supported Query Operators
 - Logical: `$and`, `$or`, `$nor`
 - `$nor` takes a non-empty array of query expressions and selects documents that match none of them, including missing fields unless a clause excludes them.
-- Comparison/membership: `$eq`, `$ne`, `$gt`, `$gte`, `$lt`, `$lte`, `$in`, `$nin`, `$exists`, `$all`, `$size`, `$elemMatch`, `$type`, `$not`
+- Comparison/membership: `$eq`, `$ne`, `$gt`, `$gte`, `$lt`, `$lte`, `$in`, `$nin`, `$exists`, `$all`, `$size`, `$elemMatch`, `$type`, `$not`, `$regex`, `$options`
 - `$ne` checks scalar membership in arrays and exact arrays, including nested array elements. Queries containing `$ne` scan unless a safe exact `_id` lookup is available.
 - `$nin` requires an array operand, matches missing fields, checks scalar and array membership without type coercion, and rejects non-array operands.
 - `$all` matches when every array operand matches a field. It supports dotted paths, nested arrays, embedded documents, and `$elemMatch` operands, and is applied after document load.
 - `$size` matches only arrays with the requested non-negative integer length, including arrays reached through dotted paths. It is applied after document load and can be combined with indexed companion filters.
 - `$elemMatch` requires one array element to satisfy all scalar or embedded-document criteria. It is applied after document load and can use indexed companion filters and sort order.
 - `$type` matches supported type aliases, numeric type codes, or arrays of those values. It checks immediate array elements, distinguishes missing from null, supports `$not`, and is applied after document load.
-- `$not` negates a supported operator expression; regex expressions are unsupported.
+- `$regex` accepts string patterns or `RegExp` values and matches strings or immediate string array elements. `$options` supports `i`, `m`, `s`, and `x`; matching runs after document load.
+- `$not` negates a supported operator expression, including `$regex` and direct `RegExp` values.
 - `$expr` compares values or field references from one document after load. Supported expression operators: `$eq`, `$gt`, `$gte`, `$cond`, and `$multiply`. Companion regular predicates can still use indexes to limit S3 document reads.
 - Direct equality (no operator object) is supported.
 
@@ -82,6 +83,9 @@ const measuredBatches = await collection.find({
 }).toArray();
 const typedValues = await collection.find({
   value: { $type: ['string', 'bool'] }
+}).toArray();
+const quickDesserts = await collection.find({
+  title: { $regex: 'cake', $options: 'i' }
 }).toArray();
 const guestFavorites = await collection.find({
   category: 'savory',
