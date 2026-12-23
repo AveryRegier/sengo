@@ -107,6 +107,7 @@ Use this to make count queries fast and low-cost on S3:
 - Add indexes for fields you use in `countDocuments` filters.
 - Keep count filters focused on indexed fields when possible.
 - Prefer equality and `$in` filters on indexed fields for best count performance.
+- `$regex` filters and direct `RegExp` values enumerate matching index entries, then verify candidates when non-unique keys lose their original value types. Unique and type-preserving final-field regex predicates can avoid document loads.
 - Non-unique index keys do not preserve value types. Index-only counts assume indexed values and query operands use consistent types; for example, mixing `1` and `'1'` can produce incorrect counts.
 - If your count filter includes non-indexed fields, Sengo may need to load candidate documents to finish filtering.
 
@@ -136,6 +137,12 @@ How to verify optimization:
 - `$in` support in index key expansion for non-final fields
   - findKeysForQuery handles `$in`: [client/src/repository/collectionIndex.ts](../client/src/repository/collectionIndex.ts#L432)
   - Test: indexed `$in` query behavior in [client/tests/client/find-in.test.ts](../client/tests/client/find-in.test.ts#L86)
+- `$regex` and direct `RegExp` support
+  - Lookup-key fields enumerate only matching S3 or memory index entries.
+  - Compound final fields are filtered from stored sort values before sort/limit document loading.
+  - The natural `_id` path enumerates matching document keys without loading non-matches.
+  - Unindexed regex fields remain post-load residual predicates.
+  - Test: [client/tests/client/find-regex.test.ts](../client/tests/client/find-regex.test.ts)
 - Final-field filtering in index entries uses comparison operator functions
   - comparison dispatch in toArray: [client/src/repository/collectionIndex.ts](../client/src/repository/collectionIndex.ts#L224)
   - comparison function source: [client/src/client/expression.ts](../client/src/client/expression.ts#L39)

@@ -260,4 +260,181 @@ describe('$regex query operator', () => {
     expect(documentGets.length).toBeGreaterThan(0);
     expect(documentGets.length).toBeLessThanOrEqual(3);
   });
+
+  it('uses a single-field index to enumerate matching regular expression keys', async () => {
+    await collection.createIndex({ sku: 1 });
+    s3sim.clearLogs();
+
+    const result = await collection.find(
+      { sku: { $regex: '^ABC', $options: 'i' } },
+      { sort: { _id: 1 }, explain: 'executionStats' },
+    );
+
+    expect(result.result?.map(recipe => recipe._id)).toEqual([
+      'alpha',
+      'bravo',
+      'delta',
+      'golf',
+    ]);
+    expect(result.executionStats?.stage).toBe('INDEX_LOOKUP');
+    expect(result.executionStats?.documentsLoaded).toBe(4);
+    expect(result.executionStats?.expressionStats).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        field: 'sku',
+        operator: '$regex',
+        appliedAt: 'index',
+      }),
+    ]));
+    const logs = s3sim.getLogs();
+    expect(logs.filter(log =>
+      log.command === 'getObject' && log.key.includes('/data/'),
+    )).toHaveLength(4);
+  });
+
+  it('enumerates indexed compound non-final fields for regular expressions', async () => {
+    await collection.createIndex({ category: 1, sku: 1, rank: 1 });
+    s3sim.clearLogs();
+
+    const result = await collection.find(
+      {
+        category: 'bakery',
+        sku: { $regex: '^a', $options: 'i' },
+      },
+      { sort: { _id: 1 }, explain: 'executionStats' },
+    );
+
+    expect(result.result?.map(recipe => recipe._id)).toEqual(['bravo', 'delta']);
+    expect(result.executionStats?.stage).toBe('INDEX_LOOKUP');
+    expect(result.executionStats?.expressionStats).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        field: 'sku',
+        operator: '$regex',
+        appliedAt: 'index',
+      }),
+    ]));
+    const documentGets = s3sim.getLogs().filter(log =>
+      log.command === 'getObject' && log.key.includes('/data/'),
+    );
+    expect(documentGets).toHaveLength(2);
+  });
+
+  it('filters regular expressions against a compound index final field before limit', async () => {
+    await collection.createIndex({ category: 1, sku: 1 });
+    s3sim.clearLogs();
+
+    const result = await collection.find(
+      {
+        category: 'bakery',
+        sku: { $regex: '^a', $options: 'i' },
+      },
+      { sort: { sku: 1 }, limit: 1, explain: 'executionStats' },
+    );
+
+    expect(result.result?.map(recipe => recipe._id)).toEqual(['delta']);
+    expect(result.executionStats?.stage).toBe('INDEX_LOOKUP');
+    expect(result.executionStats?.documentsLoaded).toBe(1);
+    expect(result.executionStats?.expressionStats).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        field: 'sku',
+        operator: '$regex',
+        appliedAt: 'index',
+      }),
+    ]));
+    const documentGets = s3sim.getLogs().filter(log =>
+      log.command === 'getObject' && log.key.includes('/data/'),
+    );
+    expect(documentGets).toHaveLength(1);
+  });
+
+  it('counts indexed regular expression matches without loading documents', async () => {
+    await collection.createIndex({ sku: 1 });
+    s3sim.clearLogs();
+
+    const count = await collection.countDocuments({ sku: /^abc/i });
+
+    expect(count).toBe(4);
+    const documentGets = s3sim.getLogs().filter(log =>
+      log.command === 'getObject' && log.key.includes('/data/'),
+    );
+    expect(documentGets).toHaveLength(4);
+  });
+
+  it('matches regular expressions against encoded unique-index keys', async () => {
+    await collection.createIndex({ category: 1, title: 1, rank: 1 }, { unique: true });
+    s3sim.clearLogs();
+
+    const result = await collection.find(
+      {
+        category: 'other',
+        title: { $regex: '^[amn]', $options: 'i' },
+      },
+      { sort: { _id: 1 } },
+    ).toArray();
+
+    expect(result.map(recipe => recipe._id)).toEqual(['foxtrot', 'golf', 'hotel']);
+    const documentGets = s3sim.getLogs().filter(log =>
+      log.command === 'getObject' && log.key.includes('/data/'),
+    );
+    expect(documentGets).toHaveLength(3);
+
+    s3sim.clearLogs();
+    const count = await collection.countDocuments({
+      category: 'other',
+      title: { $regex: '^[amn]', $options: 'i' },
+    });
+    expect(count).toBe(3);
+    expect(s3sim.getLogs().filter(log =>
+      log.command === 'getObject' && log.key.includes('/data/'),
+    )).toHaveLength(0);
+  });
+
+  it('uses regular expression indexes on memory collections', async () => {
+    const memoryCollection = client.db('memory').collection<Recipe>('regex-memory');
+    await memoryCollection.insertMany([
+      { _id: 'alpha', sku: 'abc123', title: 'Alpha', category: 'one', rank: 3 },
+      { _id: 'bravo', sku: 'xyz123', title: 'Bravo', category: 'one', rank: 1 },
+      { _id: 'charlie', sku: 'Abc789', title: 'Charlie', category: 'two', rank: 2 },
+    ]);
+    await memoryCollection.createIndex({ sku: 1 });
+
+    const result = await memoryCollection.find(
+      { sku: { $regex: '^abc', $options: 'i' } },
+      { sort: { _id: 1 }, explain: 'executionStats' },
+    );
+
+    expect(result.result?.map(recipe => recipe._id)).toEqual(['alpha', 'charlie']);
+    expect(result.executionStats?.stage).toBe('INDEX_LOOKUP');
+    expect(result.executionStats?.expressionStats).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        field: 'sku',
+        operator: '$regex',
+        appliedAt: 'index',
+      }),
+    ]));
+  });
+
+  it('uses natural _id index paths for regular expression lookups and counts', async () => {
+    s3sim.clearLogs();
+
+    const found = await collection.find(
+      { _id: { $regex: '^[ab]' } },
+      { sort: { _id: 1 }, explain: 'executionStats' },
+    );
+    const count = await collection.countDocuments({ _id: /^[ab]/ });
+
+    expect(found.result?.map(recipe => recipe._id)).toEqual(['alpha', 'bravo']);
+    expect(found.executionStats?.stage).toBe('ID_LOOKUP');
+    expect(found.executionStats?.expressionStats).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        field: '_id',
+        operator: '$regex',
+        appliedAt: 'index',
+      }),
+    ]));
+    expect(count).toBe(2);
+    const documentGets = s3sim.getLogs().filter(log =>
+      log.command === 'getObject' && log.key.includes('/data/'),
+    );
+    expect(documentGets).toHaveLength(4);
+  });
 });

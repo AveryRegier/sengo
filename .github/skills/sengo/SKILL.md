@@ -53,7 +53,7 @@ Skill versioning and update policy are documented in [VERSION.md](./VERSION.md).
 - `$size` matches only arrays with the requested non-negative integer length, including arrays reached through dotted paths. It is applied after document load and can be combined with indexed companion filters.
 - `$elemMatch` requires one array element to satisfy all scalar or embedded-document criteria. It is applied after document load and can use indexed companion filters and sort order.
 - `$type` matches supported type aliases, numeric type codes, or arrays of those values. It checks immediate array elements, distinguishes missing from null, supports `$not`, and is applied after document load.
-- `$regex` accepts string patterns or `RegExp` values and matches strings or immediate string array elements. `$options` supports `i`, `m`, `s`, and `x`; matching runs after document load.
+- `$regex` accepts string patterns or `RegExp` values and matches strings or immediate string array elements. `$options` supports `i`, `m`, `s`, and `x`. Matching uses a containing index when the field is in an index position normally eligible for `$eq`; otherwise it runs after document load.
 - `$not` negates a supported operator expression, including `$regex` and direct `RegExp` values.
 - `$expr` compares values or field references from one document after load. Supported expression operators: `$eq`, `$gt`, `$gte`, `$cond`, and `$multiply`. Companion regular predicates can still use indexes to limit S3 document reads.
 - Direct equality (no operator object) is supported.
@@ -278,7 +278,7 @@ await collection.dropIndex(indexName);
 ```
 
 ## Unsupported Request Handling
-If user asks for unsupported features (for example aggregation pipelines, `$regex`, `$push` modifiers, `bulkWrite`, transactions):
+If user asks for unsupported features (for example aggregation pipelines, `$push` modifiers, `bulkWrite`, transactions):
 - Say that feature is not in current Sengo support surface.
 - Provide nearest supported rewrite using available commands/operators.
 - Keep generated code executable with existing Sengo APIs.

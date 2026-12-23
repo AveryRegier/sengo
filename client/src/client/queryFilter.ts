@@ -4,7 +4,7 @@ import { evaluateFieldPathComparison } from './expression';
 import { getOperator, matchesQueryExpression, validateQueryExpression } from './expr';
 import { getNotIndexPredicate, validateNotExpression } from './expr/not';
 import { matchesNor, norIndexPredicates, validateNor } from './expr/nor';
-import { isRegularExpression, validateRegexExpression } from './expr/regex';
+import { validateRegexExpression } from './expr/regex';
 
 export function matchesDocument(doc: Record<string, any>, filter: Record<string, any>): boolean {
   return Object.entries(filter).every(([key, value]) => match(doc, key, value));
@@ -164,7 +164,6 @@ function validateFieldExpression(value: unknown): void {
 }
 
 function indexableOperatorValue(value: unknown): unknown {
-  if (isRegularExpression(value)) return undefined;
   if (!isOperatorRecord(value)) return value;
 
   const entries = Object.entries(value).filter(([operatorName]) =>
@@ -178,9 +177,11 @@ function indexableOperatorValue(value: unknown): unknown {
 function operatorRequiresPostLoad(name: string, operand: unknown): boolean {
   const operator = getOperator(name);
   if (operator?.requiresPostLoad(operand)) return true;
-  if (name !== '$not' || !isOperatorRecord(operand)) return false;
+  if (name !== '$not') return false;
+  if (operand instanceof RegExp) return true;
+  if (!isOperatorRecord(operand)) return false;
   return Object.entries(operand).some(([nestedName, nestedOperand]) =>
-    operatorRequiresPostLoad(nestedName, nestedOperand),
+    nestedName === '$regex' || operatorRequiresPostLoad(nestedName, nestedOperand),
   );
 }
 

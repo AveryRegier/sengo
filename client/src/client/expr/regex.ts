@@ -44,7 +44,7 @@ export function matchesRegex(value: unknown, operand: unknown): boolean {
 
 export class RegexOperator extends BaseOperator {
   readonly name = '$regex';
-  readonly canApplyAt = 'postLoad' as const;
+  readonly canApplyAt = 'index' as const;
 
   validate(queryValue: unknown): void {
     compileRegex(queryValue, undefined);
@@ -54,8 +54,8 @@ export class RegexOperator extends BaseOperator {
     return matchesRegex(fieldValue, queryValue);
   }
 
-  compare(): boolean {
-    return this.notImplemented('index comparison');
+  compare(actualValue: unknown, queryValue: unknown): boolean {
+    return this.match(actualValue, queryValue);
   }
 
   expression(fieldValue: unknown, queryValue: unknown): boolean {

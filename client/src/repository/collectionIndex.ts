@@ -9,6 +9,7 @@ import type { ExplainSink } from '../client/explain';
 import logger from "../client/logger";
 import { addContext, addContexts, MetaDataValue } from "clox";
 import { expandFieldPathArrays, getFieldPathValues, resolveFieldPath, type FieldPathValue } from '../util/fieldPath';
+import { isRegularExpression, matchesRegex } from '../client/expr/regex';
 
 function areIndexValuesEqual(left: unknown, right: unknown): boolean {
   return encodeUniqueIndexValue(left) === encodeUniqueIndexValue(right);
@@ -336,7 +337,7 @@ export class IndexEntry {
             if (typeof opts === 'object' && opts !== null && !Array.isArray(opts)) {
               return res.filter(id => {
                 return (this.sortValues.get(id) ?? [undefined]).some(sortValue =>
-                  Object.entries(opts as ComparisonOperators).every(([op, val]) => {
+                  Object.entries(this.normalizeRegexOptions(opts as ComparisonOperators)).every(([op, val]) => {
                     const compareFn = getComparisonFn(op);
                     return compareFn(sortValue, val);
                   })
@@ -358,6 +359,17 @@ export class IndexEntry {
       }
     }
     return workingIds;
+  }
+
+  private normalizeRegexOptions(options: ComparisonOperators): Record<string, unknown> {
+    if (!Object.prototype.hasOwnProperty.call(options, '$regex')) {
+      return options as Record<string, unknown>;
+    }
+    const { $options, $regex, ...remaining } = options as Record<string, unknown>;
+    return {
+      ...remaining,
+      $regex: { pattern: $regex, options: $options },
+    };
   }
 
   private deserialize(serialized: string) {
@@ -549,6 +561,14 @@ export abstract class BaseCollectionIndex implements CollectionIndex {
       if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
         if (Array.isArray(value.$in)) predicates[field] = { $in: value.$in };
         else if (value.$eq !== undefined) predicates[field] = { $eq: value.$eq };
+        else if (value.$regex !== undefined) {
+          predicates[field] = {
+            $regex: value.$regex,
+            ...(value.$options !== undefined ? { $options: value.$options } : {}),
+          };
+        }
+      } else if (isRegularExpression(value)) {
+        predicates[field] = value;
       } else {
         predicates[field] = value;
       }
@@ -934,8 +954,10 @@ export abstract class BaseCollectionIndex implements CollectionIndex {
   protected requiresIndexKeyEnumeration(value: unknown): boolean {
     return value !== null &&
       typeof value === 'object' &&
-      !Array.isArray(value) &&
-      (value as Record<string, unknown>).$exists === true;
+      (!Array.isArray(value) &&
+        ((value as Record<string, unknown>).$exists === true ||
+          Object.prototype.hasOwnProperty.call(value, '$regex') ||
+          isRegularExpression(value)));
   }
 
   protected entryKeyMatchesQuery(key: string, query: Record<string, any>): boolean {
@@ -943,20 +965,45 @@ export abstract class BaseCollectionIndex implements CollectionIndex {
     const values = key.split('|');
     return lookupKeys.every(({ field }, index) => {
       const operand = query[field];
+      const indexedValue = this.decodedIndexKeyValue(values[index]);
+      if (isRegularExpression(operand)) {
+        return matchesRegex(indexedValue, operand);
+      }
       if (operand === null || typeof operand !== 'object' || Array.isArray(operand)) {
-        return values[index] === this.indexLookupValue(operand);
+        return this.indexKeyValuesEqual(values[index], operand);
       }
       if (operand.$exists !== undefined && operand.$exists !== true) return false;
       if (operand.$eq !== undefined) {
-        return values[index] === this.indexLookupValue(operand.$eq);
+        return this.indexKeyValuesEqual(values[index], operand.$eq);
       }
       if (Array.isArray(operand.$in)) {
         return operand.$in.some((value: unknown) =>
-          values[index] === this.indexLookupValue(value),
-        );
+          this.indexKeyValuesEqual(values[index], value));
+      }
+      if (operand.$regex !== undefined) {
+        return matchesRegex(indexedValue, {
+          pattern: operand.$regex,
+          options: operand.$options,
+        });
       }
       return operand.$exists === true;
     });
+  }
+
+  private decodedIndexKeyValue(value: string): unknown {
+    if (!this.unique) return value;
+    const decoded = decodeURIComponent(value);
+    if (!decoded.startsWith('string:')) return decoded;
+    try {
+      return JSON.parse(decoded.slice('string:'.length));
+    } catch {
+      return decoded;
+    }
+  }
+
+  private indexKeyValuesEqual(indexValue: string, queryValue: unknown): boolean {
+    return decodeURIComponent(indexValue) ===
+      decodeURIComponent(this.indexLookupValue(queryValue));
   }
 
   private indexLookupValue(value: unknown): string {

@@ -110,7 +110,7 @@ describe('explain mode', () => {
     );
   });
 
-  it('reports $regex as implemented post-load', async () => {
+  it('reports $regex as implemented at the matching index', async () => {
     const result = await collection.find({ status: { $regex: '^a' } }, { explain: 'executionStats' }) as any;
 
     expect(result.ok).toBe(1);
@@ -121,7 +121,7 @@ describe('explain mode', () => {
           field: 'status',
           operator: '$regex',
           implemented: true,
-          appliedAt: 'postLoad',
+          appliedAt: 'index',
         }),
       ]),
     );
@@ -142,7 +142,7 @@ describe('explain mode', () => {
           field: 'status',
           operator: '$regex',
           implemented: true,
-          appliedAt: 'postLoad',
+          appliedAt: 'index',
         }),
         expect.objectContaining({
           field: 'priority',

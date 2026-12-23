@@ -292,7 +292,7 @@ These fields are the contract the AI skill should use when deciding whether a qu
   - Matches strings and immediate string elements of arrays. Non-strings, missing fields, and nested arrays do not match.
   - `$options` supports `i`, `m`, `s`, and `x`. Inline case toggles support `(?i)` and `(?-i)`.
   - Invalid flags, invalid patterns, invalid operands, `$options` without `$regex`, and operator objects nested under `$in` or `$nin` throw server errors.
-  - Always evaluated after document load. Indexed companion equality filters and indexed sort order can reduce S3 reads.
+  - Uses an index when the field occupies an index position where an `$eq` predicate is eligible, including `_id` data paths, single-field keys, compound lookup-key fields, and compound final fields. Other regex predicates are evaluated after document load.
   - Implementation: [RegexOperator](../client/src/client/expr/regex.ts)
   - Test: [client/tests/client/find-regex.test.ts](../client/tests/client/find-regex.test.ts)
   - Example: `collection.find({ title: { $regex: '^stone', $options: 'i' } })`

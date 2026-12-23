@@ -737,8 +737,8 @@ function describeQueryExpressions(field: string, value: any, indexPredicates: Re
       field,
       operator: '$regex',
       implemented: true,
-      appliedAt: 'postLoad',
-      note: 'field filtered after load',
+      appliedAt: fieldIsIndexed ? 'index' : 'postLoad',
+      note: fieldIsIndexed ? 'field matched index key' : 'field filtered after load',
     }];
   }
 

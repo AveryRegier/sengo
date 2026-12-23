@@ -38,7 +38,7 @@ predicates alongside it to minimize S3 document fetches.
 - `$type` accepts supported type aliases, numeric type codes, or a non-empty array of those values. It matches scalar values and immediate array elements, supports dotted paths and `$not`, and distinguishes null from missing values.
 - `$type` is evaluated after document load. Use indexed companion fields to narrow candidates.
 - `$regex` accepts string patterns or `RegExp` values. `$options` supports `i`, `m`, `s`, and `x`; inline `i` case toggles are supported. Matching applies only to strings and immediate string elements of arrays.
-- `$regex` and direct `RegExp` values are evaluated after document load. Use indexed companion predicates and sort order to reduce S3 document reads.
+- `$regex` and direct `RegExp` values can use matching single-field, compound lookup-key, and compound final-field indexes. Unindexed regex predicates are evaluated after document load.
 - `$not` supports other supported field operators, including `$regex` and direct `RegExp` values.
 
 ## Supported Update Operators

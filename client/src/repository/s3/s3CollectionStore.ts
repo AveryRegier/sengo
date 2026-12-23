@@ -22,6 +22,7 @@ import { addContext } from 'clox';
 import type { ExplainSink } from '../../client/explain.js';
 import { getOperator } from '../../client/expr/index.js';
 import { getNotIndexPredicate } from '../../client/expr/not.js';
+import { isRegularExpression, matchesRegex } from '../../client/expr/regex.js';
 import { analyzeQuery, matchesDocument } from '../../client/queryFilter.js';
 import { sort } from '../../util/sort.js';
 
@@ -221,6 +222,23 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
     const safeIndexedId = (typeof indexedId === 'string' && indexedId.length > 0) ||
       (typeof indexedId === 'number' && Number.isFinite(indexedId)) ? indexedId : undefined;
     const rewrittenId = negatedId ? getNotIndexPredicate(query._id)?.$eq : safeIndexedId;
+    const idRegex = idRegexOperand(query._id);
+    if (idRegex !== undefined) {
+      const prefix = `${this.collection}/data/`;
+      const dataKeys = await this.listObjectKeys(prefix);
+      const matchingKeys = dataKeys.filter(key => {
+        const id = key.slice(prefix.length, -'.json'.length);
+        return matchesRegex(id, idRegex);
+      });
+      sink?.onPlanWinner('ID_LOOKUP');
+      sink?.onIndexPredicates({ _id: query._id });
+      return this.materializeCandidates(
+        matchingKeys,
+        'idLookup',
+        loadDocuments,
+        false,
+      );
+    }
     if ((!negatedId && !unequalId && query._id !== undefined && query._id !== null) || rewrittenId !== undefined) {
       const idQuery = negatedId || query._id === undefined ? rewrittenId : query._id;
       const ids: string[] = [];
@@ -396,8 +414,15 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
       if (!supportsLookupValue(value)) {
         return false;
       }
-      if (value !== null && typeof value === 'object' && !Array.isArray(value) &&
-          Object.keys(value).length !== 1) {
+      if (!index.unique && isRegexLookup(value)) {
+        return false;
+      }
+      if (
+        value !== null &&
+        typeof value === 'object' &&
+        !Array.isArray(value) &&
+        !supportsSingleLookupExpression(value)
+      ) {
         return false;
       }
     }
@@ -792,15 +817,53 @@ function supportsLookupValue(value: any): boolean {
     return false;
   }
   if (typeof value === 'object' && !Array.isArray(value)) {
+    if (isRegularExpression(value)) {
+      return true;
+    }
     if (Array.isArray(value.$in)) {
       return true;
     }
-    return value.$eq !== undefined;
+    return value.$eq !== undefined || value.$regex !== undefined;
   }
   return true;
 }
 
+function idRegexOperand(value: any): any {
+  if (isRegularExpression(value)) return value;
+  if (
+    value !== null &&
+    typeof value === 'object' &&
+    !Array.isArray(value) &&
+    value.$regex !== undefined
+  ) {
+    return { pattern: value.$regex, options: value.$options };
+  }
+  return undefined;
+}
+
+function isRegexLookup(value: any): boolean {
+  return isRegularExpression(value) ||
+    (
+      value !== null &&
+      typeof value === 'object' &&
+      !Array.isArray(value) &&
+      Object.prototype.hasOwnProperty.call(value, '$regex')
+    );
+}
+
+function supportsSingleLookupExpression(value: Record<string, any>): boolean {
+  if (isRegularExpression(value)) return true;
+  const keys = Object.keys(value);
+  if (keys.length === 1) return true;
+  return keys.length === 2 &&
+    Object.prototype.hasOwnProperty.call(value, '$regex') &&
+    Object.prototype.hasOwnProperty.call(value, '$options');
+}
+
 function supportsIndexedComparison(value: any): boolean {
+  if (isRegularExpression(value)) {
+    return true;
+  }
   if (value === undefined || value === null) {
     return false;
   }
@@ -811,7 +874,8 @@ function supportsIndexedComparison(value: any): boolean {
     return true;
   }
 
-  const operators = Object.entries(value).filter(([key]) => key.startsWith('$'));
+  const operators = Object.entries(value)
+    .filter(([key]) => key.startsWith('$') && key !== '$options');
   if (operators.length === 0) {
     return true;
   }
