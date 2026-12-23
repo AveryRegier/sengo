@@ -110,23 +110,24 @@ describe('explain mode', () => {
     );
   });
 
-  it('reports unsupported operators explicitly in expressionStats', async () => {
+  it('reports $regex as implemented post-load', async () => {
     const result = await collection.find({ status: { $regex: '^a' } }, { explain: 'executionStats' }) as any;
 
     expect(result.ok).toBe(1);
+    expect(result.result).toHaveLength(2);
     expect(result.executionStats.expressionStats).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
           field: 'status',
           operator: '$regex',
-          implemented: false,
-          appliedAt: 'notApplied',
+          implemented: true,
+          appliedAt: 'postLoad',
         }),
       ]),
     );
   });
 
-  it('reports unsupported operators alongside implemented predicates in the same query', async () => {
+  it('reports $regex alongside other implemented predicates in the same query', async () => {
     await collection.createIndex({ priority: 1 });
 
     const result = await collection.find({
@@ -140,8 +141,8 @@ describe('explain mode', () => {
         expect.objectContaining({
           field: 'status',
           operator: '$regex',
-          implemented: false,
-          appliedAt: 'notApplied',
+          implemented: true,
+          appliedAt: 'postLoad',
         }),
         expect.objectContaining({
           field: 'priority',
@@ -194,8 +195,8 @@ describe('explain mode', () => {
         expect.objectContaining({
           field: 'notes',
           operator: '$regex',
-          implemented: false,
-          appliedAt: 'notApplied',
+          implemented: true,
+          appliedAt: 'postLoad',
         }),
       ]),
     );

@@ -67,11 +67,16 @@ describe('$nor query operator', () => {
     await expect(empty.find({ $nor: [{ rating: { $not: 3 } }] }).toArray()).rejects.toThrow('$not');
   });
 
-  it('rejects unsupported operators inside $nor rather than negating an unsupported match', async () => {
-    await expect(collection.find({ $nor: [{ cuisine: { $regex: '^I' } }] }).toArray())
-      .rejects.toThrow('$regex');
-    await expect(collection.find({ $nor: [{ $or: [{ cuisine: { $not: { $regex: '^I' } } }] }] }).toArray())
-      .rejects.toThrow('$regex');
+  it('evaluates regular expressions inside nested negated clauses', async () => {
+    const excludedItalian = await collection.find({
+      $nor: [{ cuisine: { $regex: '^I' } }],
+    }, { sort: { _id: 1 } }).toArray();
+    const includedItalian = await collection.find({
+      $nor: [{ $or: [{ cuisine: { $not: { $regex: '^I' } } }] }],
+    }, { sort: { _id: 1 } }).toArray();
+
+    expect(excludedItalian.map(doc => doc._id)).toEqual(['salad']);
+    expect(includedItalian.map(doc => doc._id)).toEqual(['pasta', 'rice', 'soup', 'stew']);
   });
 
   it('keeps existing indexed equality, membership, count, sorting and limit fast paths', async () => {
