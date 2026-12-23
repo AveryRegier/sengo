@@ -925,8 +925,8 @@ export abstract class BaseCollectionIndex implements CollectionIndex {
 
   protected hasFirstKey(doc: Record<string, any>): boolean {
     if (this.unique) return true;
-    const value = this.getIndexFieldValues(doc, this.keys[0]?.field ?? '')[0];
-    return value !== undefined && value !== null && value !== '';
+    return this.getIndexFieldValues(doc, this.keys[0]?.field ?? '')
+      .some(value => value !== undefined && value !== null && value !== '');
   }
 
   private getLookupValues(valueToFind: any): string[] | null {

@@ -131,8 +131,8 @@ describe('$not query operator', () => {
       { sort: { rank: 1 }, limit: 1, explain: 'executionStats' },
     );
     expect(finalField.result?.map(doc => doc._id)).toEqual(['b']);
-    expect(finalField.executionStats?.documentsLoaded).toBe(3);
-    expect(s3sim.getLogs().filter(log => log.command === 'getObject' && log.key.includes('/data/'))).toHaveLength(3);
+    expect(finalField.executionStats?.documentsLoaded).toBe(2);
+    expect(s3sim.getLogs().filter(log => log.command === 'getObject' && log.key.includes('/data/'))).toHaveLength(2);
   });
 
   it('optimizes a negated _id inequality and scans for other _id negations', async () => {

@@ -210,7 +210,7 @@ describe('Index optimization: limit and comparison operators (S3)', () => {
   });
 
   describe('$ne operator optimization', () => {
-    it('scans for inequality until array-safe index filtering is available', async () => {
+    it('uses other equality predicates to bound inequality candidates', async () => {
       s3sim.clearLogs();
       
       const found = await collection.find({
@@ -227,7 +227,7 @@ describe('Index optimization: limit and comparison operators (S3)', () => {
       
       const logs = s3sim.getLogs();
       const documentGets = logs.filter(log => log.command === 'getObject' && log.key.includes('/data/'));
-      expect(documentGets.length).toBe(8);
+      expect(documentGets.length).toBe(3);
     });
   });
 

@@ -150,6 +150,28 @@ describe('SengoCollection $and operator support', () => {
     )).toHaveLength(2);
   });
 
+  it('uses an indexed regex branch when another AND clause is negated', async () => {
+    await collection.createIndex({ name: 1 });
+    s3sim.clearLogs();
+
+    const explain = await collection.find({
+      $and: [
+        { name: { $regex: /^R/ } },
+        { cuisine: { $not: { $ne: 'Italian' } } },
+      ],
+    }, { explain: 'executionStats' });
+
+    expect(explain.result?.map(recipe => recipe.name).sort()).toEqual(['Ravioli', 'Risotto']);
+    expect(explain.executionStats?.stage).toBe('INDEX_LOOKUP');
+    expect(explain.executionStats?.expressionStats).toEqual(expect.arrayContaining([
+      expect.objectContaining({ field: 'name', operator: '$regex', appliedAt: 'index' }),
+      expect.objectContaining({ field: 'cuisine', operator: '$not', appliedAt: 'postLoad' }),
+    ]));
+    expect(s3sim.getLogs().filter(log =>
+      log.command === 'getObject' && log.key.includes('/data/'),
+    )).toHaveLength(2);
+  });
+
   it('keeps an AND inside OR as a residual while traversing index order', async () => {
     await collection.createIndex({ cuisine: 1, rating: 1 });
     s3sim.clearLogs();
