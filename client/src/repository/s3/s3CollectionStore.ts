@@ -21,7 +21,6 @@ import { FindOptions } from '../../index.js';
 import { addContext } from 'clox';
 import type { ExplainSink } from '../../client/explain.js';
 import { getOperator } from '../../client/expr/index.js';
-import { getNotIndexPredicate } from '../../client/expr/not.js';
 import { isRegularExpression, matchesRegex } from '../../client/expr/regex.js';
 import { analyzeQuery, matchesDocument } from '../../client/queryFilter.js';
 import { sort } from '../../util/sort.js';
@@ -212,17 +211,15 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
   public async findCandidates(query: Record<string, any>, options?: FindOptions, sink?: ExplainSink, loadDocuments?: CandidateLoadDocuments<T>): Promise<WithId<T>[]> {
     if (this.closed) throw new MongoClientClosedError('Store is closed');
     const analysis = analyzeQuery(query);
-    let queryForIndex = analysis.indexQuery;
-    const negatedId = query._id !== null && typeof query._id === 'object' &&
-      Object.prototype.hasOwnProperty.call(query._id, '$not');
-    const unequalId = query._id !== null && typeof query._id === 'object' &&
-      Object.prototype.hasOwnProperty.call(query._id, '$ne');
-    const indexedId = query._id === undefined && queryForIndex._id !== null &&
-      typeof queryForIndex._id === 'object' ? queryForIndex._id.$eq : undefined;
-    const safeIndexedId = (typeof indexedId === 'string' && indexedId.length > 0) ||
-      (typeof indexedId === 'number' && Number.isFinite(indexedId)) ? indexedId : undefined;
-    const rewrittenId = negatedId ? getNotIndexPredicate(query._id)?.$eq : safeIndexedId;
-    const idRegex = idRegexOperand(query._id);
+    const queryForIndex = analysis.indexQuery;
+    const idValues = idLookupValues(queryForIndex._id);
+    if (idValues !== undefined) {
+      const keys = [...new Set(idValues.map(value => this.id2key(value)))];
+      sink?.onPlanWinner('ID_LOOKUP');
+      sink?.onIndexPredicates({ _id: queryForIndex._id });
+      return this.materializeCandidates(keys, 'idLookup', loadDocuments, false);
+    }
+    const idRegex = idRegexOperand(queryForIndex._id);
     if (idRegex !== undefined) {
       const prefix = `${this.collection}/data/`;
       const dataKeys = await this.listObjectKeys(prefix);
@@ -231,7 +228,7 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
         return matchesRegex(id, idRegex);
       });
       sink?.onPlanWinner('ID_LOOKUP');
-      sink?.onIndexPredicates({ _id: query._id });
+      sink?.onIndexPredicates({ _id: queryForIndex._id });
       return this.materializeCandidates(
         matchingKeys,
         'idLookup',
@@ -239,21 +236,8 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
         false,
       );
     }
-    if ((!negatedId && !unequalId && query._id !== undefined && query._id !== null) || rewrittenId !== undefined) {
-      const idQuery = negatedId || query._id === undefined ? rewrittenId : query._id;
-      const ids: string[] = [];
-      if (idQuery.$in) {
-        idQuery.$in.forEach((v: string) => ids.push(v));
-      } else {
-        ids.push(idQuery);
-      }
-      const keys = ids.map(this.id2key.bind(this));
-      sink?.onPlanWinner('ID_LOOKUP');
-      return this.materializeCandidates(keys, 'idLookup', loadDocuments, false);
-    }
     
     await this.ensureIndexesLoaded();
-    queryForIndex = combineOrConditions(queryForIndex);
     const indexLookupStartedAtMs = Date.now();
     const index = this.findBestIndex(queryForIndex, options, sink);
     addContext("index", index ? index.name : "none");
@@ -308,7 +292,7 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
           set.map(this.id2key.bind(this)),
           'indexLookup',
           loadDocuments,
-          this.canUseKeysAsResult(index, queryForIndex, analysis.hasResidual || query.$and !== undefined ||
+          this.canUseKeysAsResult(index, queryForIndex, analysis.hasResidual ||
             (index.keys.length > 1 && queryForIndex[index.keys[index.keys.length - 1].field] !== undefined && !prepared.finalFieldFiltered)),
           index.name,
         );
@@ -785,22 +769,6 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
   }
 }
 
-function combineOrConditions(query: Record<string, any>) {
-  const clauses = query.$or;
-  if (!Array.isArray(clauses) || clauses.length === 0 ||
-      clauses.some(clause => !clause || typeof clause !== 'object' || Array.isArray(clause))) return query;
-  const fields = Object.keys(clauses[0]).filter(field => !field.startsWith('$'));
-  const result = { ...query };
-  for (const field of fields) {
-    if (Object.prototype.hasOwnProperty.call(result, field)) continue;
-    const values = clauses.map(clause => clause[field]);
-    if (values.every(value => value !== undefined && value !== null && typeof value !== 'object')) {
-      result[field] = { $in: values };
-    }
-  }
-  return result;
-}
-
 async function getBodyAsString(result: GetObjectCommandOutput): Promise<string> {
   const stream = result.Body as Readable;
   const data = await new Promise<string>((resolve, reject) => {
@@ -826,6 +794,26 @@ function supportsLookupValue(value: any): boolean {
     return value.$eq !== undefined || value.$regex !== undefined;
   }
   return true;
+}
+
+function idLookupValues(value: any): any[] | undefined {
+  if (value === undefined || value === null || isRegularExpression(value)) return undefined;
+  if (Array.isArray(value)) return undefined;
+  if (typeof value !== 'object') return [value];
+
+  if (Object.prototype.hasOwnProperty.call(value, '$eq')) {
+    const operand = value.$eq;
+    return operand !== undefined && operand !== null && !isRegularExpression(operand)
+      ? [operand]
+      : undefined;
+  }
+  if (Array.isArray(value.$in) &&
+      value.$in.every((operand: unknown) =>
+        operand !== undefined && operand !== null && !isRegularExpression(operand))) {
+    return value.$in;
+  }
+  if (Object.keys(value).some(key => key.startsWith('$'))) return undefined;
+  return [value];
 }
 
 function idRegexOperand(value: any): any {

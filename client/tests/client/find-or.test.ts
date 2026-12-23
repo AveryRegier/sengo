@@ -62,4 +62,45 @@ describe('SengoCollection $or operator support', () => {
         expect(s3sim.getIndexAccessLog().filter(log => log.indexOf(indexName) !== -1).length).toBe(3);
     });
 
+    it('indexes common equality fields inside OR operator expressions', async () => {
+        await collection.insertOne({ _id: 'or-eq', name: 'or-eq-name', age: 20, email: 'eq@example.com' });
+        await collection.insertOne({ _id: 'or-in', name: 'or-in-name', age: 21, email: 'in@example.com' });
+        await collection.createIndex({ name: 1 });
+        s3sim.clearLogs();
+
+        const found = await collection.find({
+          $and: [
+            { $or: [
+              { name: { $eq: 'or-eq-name' } },
+              { name: { $in: ['or-in-name'] } },
+            ] },
+            { age: { $gte: 20 } },
+          ],
+        }).toArray();
+
+        expect(found.map(doc => doc._id).sort()).toEqual(['or-eq', 'or-in']);
+        expect(s3sim.getDocumentAccessLog()).toHaveLength(2);
+        expect(s3sim.getIndexAccessLog()).toHaveLength(2);
+    });
+
+    it('counts a fully indexable OR without loading documents', async () => {
+        await collection.insertOne({ _id: 'count-or-a', name: 'count-or-a', age: 20, email: 'a@example.com' });
+        await collection.insertOne({ _id: 'count-or-b', name: 'count-or-b', age: 21, email: 'b@example.com' });
+        await collection.createIndex({ name: 1 });
+        s3sim.clearLogs();
+
+        const explain = await collection.countDocuments({
+          $or: [
+            { name: { $eq: 'count-or-a' } },
+            { name: { $in: ['count-or-b'] } },
+          ],
+        }, { explain: 'executionStats' });
+
+        expect(explain.result).toBe(2);
+        expect(explain.executionStats?.documentsLoaded).toBe(0);
+        expect(explain.executionStats?.expressionStats).toEqual(expect.arrayContaining([
+          expect.objectContaining({ field: '$or', appliedAt: 'index' }),
+        ]));
+        expect(s3sim.getDocumentAccessLog()).toHaveLength(0);
+    });
 });

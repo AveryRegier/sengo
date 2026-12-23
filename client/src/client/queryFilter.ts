@@ -61,7 +61,12 @@ export function analyzeQuery(query: Record<string, any>): QueryAnalysis {
           }
         }
       } else if (field === '$or') {
-        hasResidual = true;
+        if (getFullyIndexableOrPredicate(value) === undefined) {
+          hasResidual = true;
+        }
+        for (const [candidateField, predicate] of orIndexPredicates(value)) {
+          addField(candidateField, predicate);
+        }
       } else if (field === '$nor') {
         hasResidual = true;
         for (const [candidateField, predicate] of norIndexPredicates(value)) {
@@ -93,9 +98,6 @@ export function analyzeQuery(query: Record<string, any>): QueryAnalysis {
   };
 
   addMandatoryFields(query);
-  if (Object.prototype.hasOwnProperty.call(query, '$or')) {
-    queryForIndex.$or = query.$or;
-  }
   return { original: query, indexQuery: queryForIndex, hasResidual };
 }
 
@@ -154,6 +156,71 @@ function indexableOperatorValue(value: unknown): unknown {
   if (entries.length === Object.keys(value).length) return value;
   if (entries.length === 0) return undefined;
   return Object.fromEntries(entries);
+}
+
+function orIndexPredicates(value: unknown): Array<[string, { $in: unknown[] }]> {
+  if (!Array.isArray(value) || value.length === 0 ||
+      value.some(clause => !isQueryObject(clause))) {
+    return [];
+  }
+
+  const clauses = value as Record<string, any>[];
+  const commonFields = Object.keys(clauses[0]).filter(field =>
+    !field.startsWith('$') &&
+    clauses.every(clause => Object.prototype.hasOwnProperty.call(clause, field)),
+  );
+
+  return commonFields.flatMap(field => {
+    const valuesByClause = clauses.map(clause => equalityIndexValues(clause[field]));
+    if (valuesByClause.some(values => values === undefined)) return [];
+    const values = [...new Set(valuesByClause.flat() as unknown[])];
+    return values.length > 0 ? [[field, { $in: values }] as [string, { $in: unknown[] }]] : [];
+  });
+}
+
+export function getFullyIndexableOrPredicate(
+  value: unknown,
+): [string, { $in: unknown[] }] | undefined {
+  if (!Array.isArray(value) || value.length === 0 ||
+      value.some(clause => !isQueryObject(clause))) {
+    return undefined;
+  }
+
+  const clauses = value as Record<string, any>[];
+  const firstKeys = Object.keys(clauses[0]);
+  if (firstKeys.length !== 1) return undefined;
+  const field = firstKeys[0];
+  if (field.startsWith('$')) return undefined;
+
+  const valuesByClause = clauses.map(clause => {
+    const keys = Object.keys(clause);
+    return keys.length === 1 && keys[0] === field
+      ? equalityIndexValues(clause[field])
+      : undefined;
+  });
+  if (valuesByClause.some(values => values === undefined)) return undefined;
+  const values = [...new Set(valuesByClause.flat() as unknown[])];
+  return values.length > 0 ? [field, { $in: values }] : undefined;
+}
+
+function equalityIndexValues(value: unknown): unknown[] | undefined {
+  if (isIndexableEqualityValue(value)) return [value];
+  if (!isOperatorRecord(value)) return undefined;
+  if (Object.prototype.hasOwnProperty.call(value, '$eq') &&
+      isIndexableEqualityValue(value.$eq)) {
+    return [value.$eq];
+  }
+  if (Array.isArray(value.$in) &&
+      value.$in.length > 0 &&
+      value.$in.every(isIndexableEqualityValue)) {
+    return value.$in;
+  }
+  return undefined;
+}
+
+function isIndexableEqualityValue(value: unknown): boolean {
+  if (value === undefined || value === null || value === '') return false;
+  return typeof value !== 'object' && !Array.isArray(value);
 }
 
 function operatorRequiresPostLoad(name: string, operand: unknown): boolean {

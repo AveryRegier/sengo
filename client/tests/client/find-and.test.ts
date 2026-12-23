@@ -64,6 +64,40 @@ describe('SengoCollection $and operator support', () => {
     expect(results.map(recipe => recipe.name)).toEqual(['Pasta']);
   });
 
+  it('uses natural ID lookups for scalar AND predicates and $eq expressions', async () => {
+    await collection.insertOne({
+      _id: 'id-indexed',
+      name: 'Indexed',
+      cuisine: 'Italian',
+      rating: 5,
+    });
+
+    for (const query of [
+      { _id: { $eq: 'id-indexed' } },
+      { $and: [{ _id: 'id-indexed' }, { name: { $not: { $ne: 'Indexed' } } }] },
+    ]) {
+      s3sim.clearLogs();
+      const explain = await collection.find(query, { explain: 'executionStats' });
+      expect(explain.result?.map(recipe => recipe._id)).toEqual(['id-indexed']);
+      expect(explain.executionStats?.stage).toBe('ID_LOOKUP');
+      expect(s3sim.getDocumentAccessLog()).toHaveLength(1);
+    }
+  });
+
+  it('counts a fully indexed AND expression without loading documents', async () => {
+    await collection.createIndex({ cuisine: 1 });
+    s3sim.clearLogs();
+
+    const explain = await collection.countDocuments(
+      { $and: [{ cuisine: 'Italian' }] },
+      { explain: 'executionStats' },
+    );
+
+    expect(explain.result).toBe(3);
+    expect(explain.executionStats?.documentsLoaded).toBe(0);
+    expect(s3sim.getDocumentAccessLog()).toHaveLength(0);
+  });
+
   it('merges indexed $in partitions before loading the global top result', async () => {
     await collection.createIndex({ cuisine: 1, rating: 1 });
     s3sim.clearLogs();
