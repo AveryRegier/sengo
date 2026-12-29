@@ -48,11 +48,12 @@ Skill versioning and update policy are documented in [VERSION.md](./VERSION.md).
 ## Supported Query Operators
 - Logical: `$and`, `$or`, `$nor`
 - `$nor` takes a non-empty array of query expressions and selects documents that match none of them, including missing fields unless a clause excludes them.
-- Comparison/membership: `$eq`, `$ne`, `$gt`, `$gte`, `$lt`, `$lte`, `$in`, `$nin`, `$exists`, `$all`, `$size`, `$elemMatch`, `$type`, `$not`, `$regex`, `$options`
+- Comparison/membership: `$eq`, `$ne`, `$gt`, `$gte`, `$lt`, `$lte`, `$in`, `$nin`, `$exists`, `$mod`, `$all`, `$size`, `$elemMatch`, `$type`, `$not`, `$regex`, `$options`
 - `$ne` checks scalar membership in arrays and exact arrays, including nested array elements. Queries containing `$ne` scan unless a safe exact `_id` lookup is available.
 - `$nin` requires an array operand, matches missing fields, checks scalar and array membership without type coercion, and rejects non-array operands.
 - `$all` matches when every array operand matches a field. It supports dotted paths, nested arrays, embedded documents, and `$elemMatch` operands, and is applied after document load.
 - `$size` matches only arrays with the requested non-negative integer length, including arrays reached through dotted paths. It is applied after document load and can be combined with indexed companion filters.
+- `$mod` accepts `[divisor, remainder]`, truncates numeric operands and field values toward zero, and matches numeric scalars or immediate array elements. A compound index filters it before load only when the target is its complete final field; otherwise it runs after load and can use indexed companion filters.
 - `$elemMatch` requires one array element to satisfy all scalar or embedded-document criteria. It is applied after document load and can use indexed companion filters and sort order.
 - `$type` matches supported type aliases, numeric type codes, or arrays of those values. It checks immediate array elements, distinguishes missing from null, supports `$not`, and is applied after document load.
 - `$regex` accepts string patterns or `RegExp` values and matches strings or immediate string array elements. `$options` supports `i`, `m`, `s`, and `x`. Matching uses a containing index when the field is in an index position normally eligible for `$eq`; otherwise it runs after document load.
@@ -76,6 +77,9 @@ const nonArchivedRecipes = await collection.find({
 }).toArray();
 const twoIngredientRecipes = await collection.find({
   ingredients: { $size: 2 }
+}).toArray();
+const remainderBatches = await collection.find({
+  quantity: { $mod: [4, 1] }
 }).toArray();
 const pantryRecipes = await collection.find({
   ingredients: { $all: ['tomato', 'basil'] }

@@ -43,6 +43,8 @@ export type ComparisonOperators = {
   $regex?: string | RegExp;
   /** Options applied to a $regex expression */
   $options?: string;
+  /** Remainder after integer division */
+  $mod?: [number, number];
 };
 
 /**

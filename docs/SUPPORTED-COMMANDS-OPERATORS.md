@@ -326,6 +326,14 @@ These fields are the contract the AI skill should use when deciding whether a qu
   - Implementation: ExistsOperator in [client/src/client/search/expr/exists.ts](../client/src/client/search/expr/exists.ts#L3)
   - Registry: [client/src/client/search/expr/index.ts](../client/src/client/search/expr/index.ts#L34)
   - Test: $exists query in [client/tests/repository/indexEntry-optimization.test.ts](../client/tests/repository/indexEntry-optimization.test.ts#L305)
+- $mod
+  - Accepts exactly two finite numeric operands: a non-zero divisor and expected remainder. Numeric operands and field values are truncated toward zero before remainder evaluation.
+  - Matches numeric scalar values and immediate numeric elements of arrays. Non-numeric, infinite, `NaN`, and missing values do not match.
+  - A compound index can filter `$mod` before document load when the target is its final field and complete final-field values are stored. Other `$mod` queries evaluate after load; indexed companion filters and sort order can still reduce fetches.
+  - Invalid operand shapes, types, or values throw a server error with code `2`.
+  - Implementation: [ModOperator](../client/src/client/search/expr/mod.ts)
+  - Test: [client/tests/client/search/find/find-mod.test.ts](../client/tests/client/search/find/find-mod.test.ts)
+  - Example: `collection.find({ quantity: { $mod: [4, 1] } })`
 - $all
   - Requires an array operand and matches when every operand matches the field, including scalar, array, nested-array, null, missing, and embedded-document values.
   - Supports `$elemMatch` operands, dotted paths through arrays, and indexed companion filters or indexed sort order.

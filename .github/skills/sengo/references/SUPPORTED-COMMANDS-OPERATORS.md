@@ -23,7 +23,7 @@ This reference is scoped to code generation for Sengo client users.
 ## Supported Query Operators
 
 - Logical: `$and`, `$or`, `$nor`
-- Comparison/membership: `$eq`, `$ne`, `$gt`, `$gte`, `$lt`, `$lte`, `$in`, `$nin`, `$exists`, `$all`, `$size`, `$elemMatch`, `$type`, `$not`, `$regex`, `$options`
+- Comparison/membership: `$eq`, `$ne`, `$gt`, `$gte`, `$lt`, `$lte`, `$in`, `$nin`, `$exists`, `$mod`, `$all`, `$size`, `$elemMatch`, `$type`, `$not`, `$regex`, `$options`
 - Document expressions: `$expr` with `$eq`, `$gt`, `$gte`, `$cond`, and `$multiply`
 - Direct equality is supported (for example `{ status: 'active' }`).
 
@@ -36,6 +36,8 @@ predicates alongside it to minimize S3 document fetches.
 - `$all` is evaluated after document load. Indexed companion fields can narrow candidates and indexed sort order can reduce loads with `limit`.
 - `$size` matches arrays by exact length. Its operand must be a non-negative integer; it supports dotted paths and `$not`, but scalar, null, object, and missing values do not match.
 - `$size` is evaluated after document load. Use indexed companion fields to narrow candidates.
+- `$mod` accepts exactly `[divisor, remainder]` with finite numbers and a non-zero divisor. It truncates numeric operands and field values toward zero, matches numeric scalars and immediate numeric array elements, and ignores other values.
+- Compound indexes can apply `$mod` to complete final-field values before document load. Otherwise `$mod` is evaluated after document load; use indexed companion fields to narrow candidates.
 - `$elemMatch` requires an object operand and matches when one array element satisfies all scalar or embedded-document criteria. It is evaluated after document load; use indexed companion fields to narrow candidates.
 - `$type` accepts supported type aliases, numeric type codes, or a non-empty array of those values. It matches scalar values and immediate array elements, supports dotted paths and `$not`, and distinguishes null from missing values.
 - `$type` is evaluated after document load. Use indexed companion fields to narrow candidates.

@@ -64,7 +64,9 @@ type UniqueIndexMembership = {
 type IndexCandidate = {
   id: string;
   sortValue: unknown;
+  sortValues: unknown[];
   hasSortValue: boolean;
+  hasCompleteSortValues: boolean;
 };
 
 export interface CollectionIndex {
@@ -123,6 +125,7 @@ export class IndexEntry {
   removed: Set<string> | undefined = undefined;
   private keys: NormalizedIndexKeyRecord[];  // Index definition
   private sortValues: Map<string, any[]> = new Map();
+  private hasCompleteSortValues = true;
   private mutations: IndexEntryMutation[] = [];
   private nextMutationSequence = 0;
 
@@ -149,7 +152,8 @@ export class IndexEntry {
 
     const hasSortKey = this.keys.length > 1;
     if (existingIndex !== -1) {
-      if (!this.unique || !hasSortKey) return false;
+      if (!hasSortKey) return false;
+      if (!this.unique && sortValue === undefined) return false;
       const values = this.sortValues.get(id) ?? [];
       if (values.some(value => areIndexValuesEqual(value, sortValue))) return false;
       values.push(sortValue);
@@ -290,7 +294,9 @@ export class IndexEntry {
     return this.ids.map(id => ({
       id,
       sortValue: this.sortValues.get(id)?.[0],
+      sortValues: this.sortValues.get(id) ?? [],
       hasSortValue: this.sortValues.has(id),
+      hasCompleteSortValues: this.hasCompleteSortValues,
     }));
   }
 
@@ -387,9 +393,13 @@ export class IndexEntry {
     const parsed = JSON.parse(serialized);
     this.ids = [];
     this.sortValues.clear();
+    this.hasCompleteSortValues = serialized === '[]';
 
     const hasSecondaryKey = this.keys.length > 1;
-    if (parsed && !Array.isArray(parsed) && parsed.version === 1 && Array.isArray(parsed.entries)) {
+    if (parsed && !Array.isArray(parsed) &&
+        (parsed.version === 1 || parsed.version === 2) &&
+        Array.isArray(parsed.entries)) {
+      this.hasCompleteSortValues = parsed.version === 2;
       for (const [id, sortValues] of parsed.entries) {
         this.ids.push(id);
         if (hasSecondaryKey && Array.isArray(sortValues)) this.sortValues.set(id, sortValues);
@@ -399,10 +409,16 @@ export class IndexEntry {
     // Handle both formats: old format ["id1", "id2"] and new format [["id1", sortVal1], ["id2", sortVal2]]
     if (parsed.length > 0 && Array.isArray(parsed[0])) {
       // New format with sort values - trust the order from storage
-      for (const [id, sortValue] of parsed) {
+      this.hasCompleteSortValues = parsed.every(entry =>
+        Array.isArray(entry) && entry[2] === true);
+      for (const entry of parsed) {
+        const [id, sortValue] = entry;
         this.ids.push(id);
-        if (sortValue !== undefined && hasSecondaryKey) {
-          this.sortValues.set(id, [sortValue]);
+        if (hasSecondaryKey) {
+          const sortValues = this.hasCompleteSortValues
+            ? [sortValue, ...entry.slice(3)]
+            : [sortValue];
+          this.sortValues.set(id, sortValues);
         }
       }
     } else {
@@ -415,12 +431,13 @@ export class IndexEntry {
     // If we have sort values, serialize as tuples: [[id, sortValue], ...]
     // Otherwise, use simple array format: [id, ...]
     // Order is already maintained in this.ids
-    if (this.unique && this.keys.length > 1) {
-      const entries = this.ids.map(id => [id, this.sortValues.get(id) ?? []]);
-      return JSON.stringify({ version: 1, entries });
-    }
     if (this.keys.length > 1 && this.sortValues.size > 0) {
-      const entries = this.ids.map(id => [id, this.sortValues.get(id)?.[0]]);
+      const entries = this.ids.map(id => {
+        const values = this.sortValues.get(id) ?? [];
+        return this.hasCompleteSortValues
+          ? [id, values[0], true, ...values.slice(1)]
+          : [id, values[0]];
+      });
       return JSON.stringify(entries);
     }
     return JSON.stringify(this.ids);
@@ -555,16 +572,27 @@ export abstract class BaseCollectionIndex implements CollectionIndex {
   ): { ids: string[]; ordered: boolean; finalFieldFiltered: boolean; orderedEntries?: string[][] } {
     const candidates = entries.flat();
     const finalField = this.keys[this.keys.length - 1]?.field;
-    const valuesSafe = this.keys.length > 1 && !finalField.includes('.') && !this.finalFieldUnsafe &&
-      candidates.every(candidate => candidate.hasSortValue);
     const finalFieldQuery = query[finalField];
+    const finalFieldUsesMod = finalFieldQuery !== null &&
+      typeof finalFieldQuery === 'object' &&
+      !Array.isArray(finalFieldQuery) &&
+      Object.prototype.hasOwnProperty.call(finalFieldQuery, '$mod');
+    const valuesSafe = this.keys.length > 1 && !finalField.includes('.') && !this.finalFieldUnsafe &&
+      candidates.every(candidate =>
+        candidate.hasSortValue &&
+        (!finalFieldUsesMod || candidate.hasCompleteSortValues));
     const finalFieldUsesNot = finalFieldQuery !== null &&
       typeof finalFieldQuery === 'object' &&
       !Array.isArray(finalFieldQuery) &&
       Object.prototype.hasOwnProperty.call(finalFieldQuery, '$not');
     const finalFieldFiltered = valuesSafe && finalFieldQuery !== undefined && !finalFieldUsesNot;
     const filtered = finalFieldFiltered
-      ? candidates.filter(candidate => matchesDocument({ [finalField]: candidate.sortValue }, { [finalField]: query[finalField] }))
+      ? candidates.filter(candidate =>
+        candidate.sortValues.some(sortValue =>
+          matchesDocument(
+            { [finalField]: sortValue },
+            { [finalField]: query[finalField] },
+          )))
       : candidates;
     const sortFields = Object.keys(options?.sort ?? {});
     const sortById = sortFields.length === 1 && sortFields[0] === '_id';
@@ -676,11 +704,13 @@ export abstract class BaseCollectionIndex implements CollectionIndex {
       return this.changeUniqueIndex(doc, true);
     }
     return await this.changeIndex(doc,  (entry, id, keys) => {
-      // If there are multiple keys, extract the final key's value for sorting
-      const sortValue = keys.length > 1
-        ? this.getIndexFieldValues(doc, keys[keys.length - 1].field)[0]
-        : undefined;
-      return entry.add(id, sortValue);
+      if (keys.length <= 1) return entry.add(id);
+      const sortValues = this.getIndexFieldValues(doc, keys[keys.length - 1].field);
+      if (sortValues.length === 0) return entry.add(id);
+      return sortValues.reduce(
+        (changed, sortValue) => entry.add(id, sortValue) || changed,
+        false,
+      );
     });
   }
   
