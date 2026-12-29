@@ -5,6 +5,7 @@ import { MongoServerError } from '../../errors';
 import { addToSetOperator } from './op/addToSet';
 import { incOperator } from './op/inc';
 import type { UpdateOperator } from './op/operator';
+import { pullOperator } from './op/pull';
 import { pushOperator } from './op/push';
 import { setOperator } from './op/set';
 import { setOnInsertOperator } from './op/setOnInsert';
@@ -19,6 +20,7 @@ const operators: Record<string, UpdateOperator> = {
   $unset: unsetOperator,
   $push: pushOperator,
   $addToSet: addToSetOperator,
+  $pull: pullOperator,
 };
 
 export function validateUpdate(update: Document): void {
@@ -62,6 +64,7 @@ function updatePath(document: Document, path: string, operator: UpdateOperator, 
     const exists = Object.prototype.hasOwnProperty.call(current, segment);
     if (depth === segments.length - 1) {
       const change = operator.apply(current[segment], operand, exists);
+      if (change.unchanged) return current;
       if (change.remove && !exists) return current;
       const copy = Array.isArray(current) ? current.slice() : { ...current };
       if (change.remove) {
@@ -83,8 +86,9 @@ function updatePath(document: Document, path: string, operator: UpdateOperator, 
       if (operator === operators.$unset) return current;
       throw new MongoServerError(`Cannot create field at ${path}`);
     }
-    const next = visit(child === undefined ? {} : child, depth + 1);
-    if (next === child) return current;
+    const childContainer = child === undefined ? {} : child;
+    const next = visit(childContainer, depth + 1);
+    if (next === childContainer) return current;
     const copy = Array.isArray(current) ? current.slice() : { ...current };
     if (Array.isArray(copy)) {
       while (copy.length < Number(segment)) copy.push(null);

@@ -49,6 +49,7 @@ predicates alongside it to minimize S3 document fetches.
 - `$setOnInsert` (applied only when `options.upsert` inserts a document)
 - `$inc`, `$unset`, and `$push` (one appended value; `$push` modifiers are unsupported)
 - `$addToSet` (one unique value or `$each` with multiple unique values)
+- `$pull` (removes all exact values or values matching a supported field-operator condition)
 - Dotted field paths and numeric array positions; positional update operators are unsupported.
 
 ## Supported Options
