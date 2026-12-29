@@ -3,6 +3,7 @@ import { SengoClient } from '../../../../src/client/client';
 import { S3BucketSimulator } from '../../../repository/s3/S3BucketSimulator';
 
 type Recipe = {
+  _id?: string;
   title?: string;
   category?: string;
   tags?: unknown[];
