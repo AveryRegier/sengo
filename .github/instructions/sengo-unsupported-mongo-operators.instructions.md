@@ -19,6 +19,7 @@ For generated Sengo client code, validate operator and command support before fi
 - `$inc`, `$unset`, and `$push` (single value only; no modifiers)
 - `$addToSet`, including `$each`
 - `$pull`, with exact values or supported field-operator conditions
+- `$pop`, with `-1` for the first element or `1` for the last element
 
 ## Allowed Update Options
 - `updateOne(filter, update, { upsert, explain })`

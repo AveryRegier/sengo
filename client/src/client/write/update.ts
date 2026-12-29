@@ -5,6 +5,7 @@ import { MongoServerError } from '../../errors';
 import { addToSetOperator } from './op/addToSet';
 import { incOperator } from './op/inc';
 import type { UpdateOperator } from './op/operator';
+import { popOperator } from './op/pop';
 import { pullOperator } from './op/pull';
 import { pushOperator } from './op/push';
 import { setOperator } from './op/set';
@@ -21,6 +22,7 @@ const operators: Record<string, UpdateOperator> = {
   $push: pushOperator,
   $addToSet: addToSetOperator,
   $pull: pullOperator,
+  $pop: popOperator,
 };
 
 export function validateUpdate(update: Document): void {

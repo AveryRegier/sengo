@@ -116,7 +116,7 @@ const guestFavorites = await collection.find({
   - `options.limit`
   - `options.explain`
 - `updateOne(filter, update, options?)`
-  - update document supports `$set`, `$setOnInsert`, `$inc`, `$unset`, `$push` (single value, no modifiers), `$addToSet` (with optional `$each`), and `$pull` (exact value or supported field-operator condition)
+  - update document supports `$set`, `$setOnInsert`, `$inc`, `$unset`, `$push` (single value, no modifiers), `$addToSet` (with optional `$each`), `$pull` (exact value or supported field-operator condition), and `$pop` (`-1` or `1`)
   - `options.upsert` inserts when no document matches
   - `options.explain` reports write costs
 - `updateMany(filter, update, options?)`
