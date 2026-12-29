@@ -21,7 +21,8 @@
     "sengo": "^1.0.0"
   },
   "devDependencies": {
-    "aws-sdk-client-mock": "^4.1.0"
+    "aws-sdk-client-mock": "^4.1.0",
+    "typescript": "5.8.3"
   },
   "bin": {
     "sengo": "shell/dist/index.js"

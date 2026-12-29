@@ -50,7 +50,7 @@ describe('Cursor contract', () => {
     it('visits every document in order and exhausts the cursor', async () => {
       const cursor = collection.find({});
       const visited: string[] = [];
-      await cursor.forEach(doc => visited.push(doc.name));
+      await cursor.forEach(doc => { visited.push(doc.name); });
 
       expect(visited).toEqual(NATURAL_NAMES);
       expect(await cursor.toArray()).toEqual([]);
@@ -73,7 +73,7 @@ describe('Cursor contract', () => {
     it('passes the full document to the callback', async () => {
       const cursor = collection.find({ name: 'Ramen' });
       const seen: WithId<Recipe>[] = [];
-      await cursor.forEach(doc => seen.push(doc));
+      await cursor.forEach(doc => { seen.push(doc); });
 
       expect(seen.length).toBe(1);
       expect(seen[0].name).toBe('Ramen');
@@ -96,7 +96,7 @@ describe('Cursor contract', () => {
       expect(first?.name).toBe('Risotto');
 
       const visited: string[] = [];
-      await cursor.forEach(doc => visited.push(doc.name));
+      await cursor.forEach(doc => { visited.push(doc.name); });
       expect(visited).toEqual(['Tagine', 'Ramen', 'Paella', 'Gyoza']);
     });
 
@@ -105,7 +105,7 @@ describe('Cursor contract', () => {
       await cursor.close();
 
       const visited: string[] = [];
-      await cursor.forEach(doc => visited.push(doc.name));
+      await cursor.forEach(doc => { visited.push(doc.name); });
       expect(visited).toEqual([]);
     });
   });
