@@ -1,10 +1,10 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import type { ObjectId } from 'bson';
-import { SengoClient } from '../../../src/client/client';
-import { SengoCollection } from '../../../src/client/collection';
+import { SengoClient } from '../../../../src/client/client';
+import { SengoCollection } from '../../../../src/client/collection';
 import Chance from 'chance';
-import { WithId } from '../../../src/types';
-import { S3BucketSimulator } from '../../repository/s3/S3BucketSimulator';
+import { WithId } from '../../../../src/types';
+import { S3BucketSimulator } from '../../../repository/s3/S3BucketSimulator';
 
 type TestDoc = {
   _id?: string | ObjectId;

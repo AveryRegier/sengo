@@ -96,7 +96,7 @@ Accepted order values in index definitions include `1`, `-1`, and `text` by type
   - compound final-field sort optimization: [client/src/repository/collectionIndex.ts](../client/src/repository/collectionIndex.ts#L197)
   - limit application: [client/src/repository/collectionIndex.ts](../client/src/repository/collectionIndex.ts#L236)
 - Tests
-  - find limit minimizing document gets: [client/tests/client/search/find-with-limit.test.ts](../client/tests/client/search/find-with-limit.test.ts#L49)
+  - find limit minimizing document gets: [client/tests/client/search/find/find-with-limit.test.ts](../client/tests/client/search/find/find-with-limit.test.ts#L49)
   - operator + sort + limit optimization: [client/tests/client/search/index-optimization-operators.test.ts](../client/tests/client/search/index-optimization-operators.test.ts#L55)
   - index-entry-level limit/sort cases: [client/tests/repository/indexEntry-optimization.test.ts](../client/tests/repository/indexEntry-optimization.test.ts#L5)
 
@@ -133,16 +133,16 @@ How to verify optimization:
   - For a compatible single-field sort, S3 orders candidates across all matching index entries and loads documents until the limit is met. Residual clauses are checked against the complete original query.
   - Final-field filtering and sorting trust stored values by default. ID-only entries can supply sort order, but final-field filters require document reads. For limited sorts, Sengo merges multiple ordered entries using loaded document values. Administrators can disable these optimizations per index with `finalFieldUnsafe`; dotted final fields fall back automatically.
   - Legacy compound tuples with stored sort values use the fast path without rebuilding.
-  - Test: [client/tests/client/search/find-and.test.ts](../client/tests/client/search/find-and.test.ts)
+  - Test: [client/tests/client/search/find/find-and.test.ts](../client/tests/client/search/find/find-and.test.ts)
 - `$in` support in index key expansion for non-final fields
   - findKeysForQuery handles `$in`: [client/src/repository/collectionIndex.ts](../client/src/repository/collectionIndex.ts#L432)
-  - Test: indexed `$in` query behavior in [client/tests/client/search/find-in.test.ts](../client/tests/client/search/find-in.test.ts#L86)
+  - Test: indexed `$in` query behavior in [client/tests/client/search/find/find-in.test.ts](../client/tests/client/search/find/find-in.test.ts#L86)
 - `$regex` and direct `RegExp` support
   - Lookup-key fields enumerate only matching S3 or memory index entries.
   - Compound final fields are filtered from stored sort values before sort/limit document loading.
   - The natural `_id` path enumerates matching document keys without loading non-matches.
   - Unindexed regex fields remain post-load residual predicates.
-  - Test: [client/tests/client/search/find-regex.test.ts](../client/tests/client/search/find-regex.test.ts)
+  - Test: [client/tests/client/search/find/find-regex.test.ts](../client/tests/client/search/find/find-regex.test.ts)
 - Final-field filtering in index entries uses comparison operator functions
   - comparison dispatch in toArray: [client/src/repository/collectionIndex.ts](../client/src/repository/collectionIndex.ts#L224)
   - comparison function source: [client/src/client/search/expression.ts](../client/src/client/search/expression.ts#L39)

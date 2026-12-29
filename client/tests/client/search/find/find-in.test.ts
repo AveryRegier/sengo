@@ -1,11 +1,11 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { SengoClient } from '../../../src/client/client';
-import { SengoCollection } from '../../../src/client/collection';
+import { SengoClient } from '../../../../src/client/client';
+import { SengoCollection } from '../../../../src/client/collection';
 import Chance from 'chance';
-import { WithId } from '../../../src/types';
+import { WithId } from '../../../../src/types';
 import { S3 } from '@aws-sdk/client-s3';
-import { S3CollectionStore } from '../../../src/repository';
-import { S3BucketSimulator } from '../../repository/s3/S3BucketSimulator';
+import { S3CollectionStore } from '../../../../src/repository';
+import { S3BucketSimulator } from '../../../repository/s3/S3BucketSimulator';
 
 type TestDoc = {
   name: string;

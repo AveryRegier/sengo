@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { SengoClient } from '../../../src/client/client';
-import { S3BucketSimulator } from '../../repository/s3/S3BucketSimulator';
+import { SengoClient } from '../../../../src/client/client';
+import { S3BucketSimulator } from '../../../repository/s3/S3BucketSimulator';
 
 describe.each(['memory', 's3'])('$nin matching (%s)', backend => {
   it('excludes equal scalar and array elements without coercion or type bracketing', async () => {

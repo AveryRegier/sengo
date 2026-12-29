@@ -87,7 +87,7 @@ This section lists options supported by each client command, including commands 
     - sort, skip, and limit handling in [client/src/client/collection.ts](../client/src/client/collection.ts)
   - Tests:
     - sort usage in [client/tests/client/search/compound-index.test.ts](../client/tests/client/search/compound-index.test.ts#L163)
-    - limit usage in [client/tests/client/search/find-with-limit.test.ts](../client/tests/client/search/find-with-limit.test.ts#L53)
+    - limit usage in [client/tests/client/search/find/find-with-limit.test.ts](../client/tests/client/search/find/find-with-limit.test.ts#L53)
     - cursor contract in [client/tests/client/search/cursor.test.ts](../client/tests/client/search/cursor.test.ts)
 - SengoCollection.findOne(query, options?)
   - Supported options/args:
@@ -98,7 +98,7 @@ This section lists options supported by each client command, including commands 
   - Implementation:
     - signature in [client/src/client/collection.ts](../client/src/client/collection.ts#L82)
     - forced limit=1 merge in [client/src/client/collection.ts](../client/src/client/collection.ts#L87)
-  - Test: findOne with sort in [client/tests/client/search/findOne.test.ts](../client/tests/client/search/findOne.test.ts#L45)
+  - Test: findOne with sort in [client/tests/client/search/find/findOne.test.ts](../client/tests/client/search/find/findOne.test.ts#L45)
 - SengoCollection.countDocuments(filter?, options?)
   - Supported options/args:
     - filter optional (defaults to empty filter)
@@ -175,7 +175,7 @@ Important:
   - option type: [client/src/client/collection.ts](../client/src/client/collection.ts#L12)
   - find option handling: [client/src/client/collection.ts](../client/src/client/collection.ts#L76)
   - findOne forced single-result behavior: [client/src/client/collection.ts](../client/src/client/collection.ts#L87)
-  - tests: [client/tests/client/search/find-with-limit.test.ts](../client/tests/client/search/find-with-limit.test.ts#L53), [client/tests/client/search/index-optimization-operators.test.ts](../client/tests/client/search/index-optimization-operators.test.ts#L56)
+  - tests: [client/tests/client/search/find/find-with-limit.test.ts](../client/tests/client/search/find/find-with-limit.test.ts#L53), [client/tests/client/search/index-optimization-operators.test.ts](../client/tests/client/search/index-optimization-operators.test.ts#L56)
 
 ### Explain-guided index advice
 
@@ -220,7 +220,7 @@ These fields are the contract the AI skill should use when deciding whether a qu
 - `$expr` is applied after document loading. Regular companion predicates can still use indexes to reduce candidate documents and S3 reads.
 - Explain reports `$expr` as implemented and applied at `postLoad`.
 - Implementation: [client/src/client/search/expr/queryExpression.ts](../client/src/client/search/expr/queryExpression.ts)
-- Test: [client/tests/client/search/find-expr.test.ts](../client/tests/client/search/find-expr.test.ts)
+- Test: [client/tests/client/search/find/find-expr.test.ts](../client/tests/client/search/find/find-expr.test.ts)
 - Example:
   ```typescript
   collection.find({
@@ -235,7 +235,7 @@ These fields are the contract the AI skill should use when deciding whether a qu
   - Matches when every expression in its non-empty clause array matches.
   - Mandatory clause fields feed the selected index lookup; a compound index can use multiple clause fields, and `$in` values in an indexed prefix expand to multiple index-key lookups. The complete `$and` is still checked after candidate documents are loaded.
   - Implementation: matcher in [client/src/client/search/queryFilter.ts](../client/src/client/search/queryFilter.ts), index query preparation in [client/src/client/search/queryFilter.ts](../client/src/client/search/queryFilter.ts)
-  - Test: [client/tests/client/search/find-and.test.ts](../client/tests/client/search/find-and.test.ts)
+  - Test: [client/tests/client/search/find/find-and.test.ts](../client/tests/client/search/find/find-and.test.ts)
   - Example:
     ```typescript
     collection.find({
@@ -245,12 +245,12 @@ These fields are the contract the AI skill should use when deciding whether a qu
 - $or
   - Implementation: $or handling in match in [client/src/client/collection.ts](../client/src/client/collection.ts#L215)
   - Helper: matchesOrArray in [client/src/client/collection.ts](../client/src/client/collection.ts#L223)
-  - Test: $or query in [client/tests/client/search/find-or.test.ts](../client/tests/client/search/find-or.test.ts#L50)
+  - Test: $or query in [client/tests/client/search/find/find-or.test.ts](../client/tests/client/search/find/find-or.test.ts#L50)
 - $nor
   - Matches when none of the query expressions in its non-empty clause array match, including missing fields unless a clause excludes them.
   - Queries containing `$ne` use a collection scan unless a safe exact `_id` lookup is available.
   - Implementation: [nor.ts](../client/src/client/search/expr/nor.ts), [queryFilter.ts](../client/src/client/search/queryFilter.ts)
-  - Test: [find-nor.test.ts](../client/tests/client/search/find-nor.test.ts)
+  - Test: [find-nor.test.ts](../client/tests/client/search/find/find-nor.test.ts)
   - Example: `collection.find({ $nor: [{ cuisine: 'French' }, { rating: { $lt: 3 } }] })`
 
 ### Comparison and membership operators
@@ -258,7 +258,7 @@ These fields are the contract the AI skill should use when deciding whether a qu
 - $eq
   - Implementation: EqOperator in [client/src/client/search/expr/eq.ts](../client/src/client/search/expr/eq.ts#L3)
   - Registry: [client/src/client/search/expr/index.ts](../client/src/client/search/expr/index.ts#L26)
-  - Test: $eq query in [client/tests/client/search/find-in.test.ts](../client/tests/client/search/find-in.test.ts#L57)
+  - Test: $eq query in [client/tests/client/search/find/find-in.test.ts](../client/tests/client/search/find/find-in.test.ts#L57)
 - $ne
   - A scalar operand excludes arrays containing that value; an array operand excludes matching whole arrays and matching array elements. Comparisons do not coerce strings and numbers.
   - `$ne: null` excludes missing and null values, including arrays containing null. Dotted paths account for missing elements and array traversal.
@@ -266,7 +266,7 @@ These fields are the contract the AI skill should use when deciding whether a qu
   - Queries containing `$ne` use a collection scan unless a safe exact `_id` lookup is available; index entries may omit matching array values.
   - Implementation: NeOperator in [client/src/client/search/expr/ne.ts](../client/src/client/search/expr/ne.ts#L3)
   - Registry: [client/src/client/search/expr/index.ts](../client/src/client/search/expr/index.ts#L27)
-  - Test: [client/tests/client/search/find-ne.test.ts](../client/tests/client/search/find-ne.test.ts)
+  - Test: [client/tests/client/search/find/find-ne.test.ts](../client/tests/client/search/find/find-ne.test.ts)
 - $gt
   - Implementation: GtOperator in [client/src/client/search/expr/gt.ts](../client/src/client/search/expr/gt.ts#L3)
   - Registry: [client/src/client/search/expr/index.ts](../client/src/client/search/expr/index.ts#L28)
@@ -286,14 +286,14 @@ These fields are the contract the AI skill should use when deciding whether a qu
 - $in
   - Implementation: InOperator in [client/src/client/search/expr/in.ts](../client/src/client/search/expr/in.ts#L3)
   - Registry: [client/src/client/search/expr/index.ts](../client/src/client/search/expr/index.ts#L32)
-  - Test: $in query in [client/tests/client/search/find-in.test.ts](../client/tests/client/search/find-in.test.ts#L49)
+  - Test: $in query in [client/tests/client/search/find/find-in.test.ts](../client/tests/client/search/find/find-in.test.ts#L49)
 - $nin
   - Requires an array operand and selects values that do not match any operand, including missing fields.
   - Compares scalar and array elements without coercing types; exact embedded arrays and ordered embedded-document values are supported.
   - Invalid operands throw a server error with code `2`. For indexed final fields, missing values share the low-cost empty/null path so sort and limit remain optimized.
   - Implementation: NinOperator in [client/src/client/search/expr/nin.ts](../client/src/client/search/expr/nin.ts#L3)
   - Registry: [client/src/client/search/expr/index.ts](../client/src/client/search/expr/index.ts#L33)
-  - Tests: [client/tests/client/search/find-nin.test.ts](../client/tests/client/search/find-nin.test.ts) and [client/tests/repository/indexEntry-optimization.test.ts](../client/tests/repository/indexEntry-optimization.test.ts#L254)
+  - Tests: [client/tests/client/search/find/find-nin.test.ts](../client/tests/client/search/find/find-nin.test.ts) and [client/tests/repository/indexEntry-optimization.test.ts](../client/tests/repository/indexEntry-optimization.test.ts#L254)
 - $regex
   - Accepts a string pattern or `RegExp` value; direct field-level `RegExp` values are also supported.
   - Matches strings and immediate string elements of arrays. Non-strings, missing fields, and nested arrays do not match.
@@ -301,7 +301,7 @@ These fields are the contract the AI skill should use when deciding whether a qu
   - Invalid flags, invalid patterns, invalid operands, `$options` without `$regex`, and operator objects nested under `$in` or `$nin` throw server errors.
   - Uses an index when the field occupies an index position where an `$eq` predicate is eligible, including `_id` data paths, single-field keys, compound lookup-key fields, and compound final fields. Other regex predicates are evaluated after document load.
   - Implementation: [RegexOperator](../client/src/client/search/expr/regex.ts)
-  - Test: [client/tests/client/search/find-regex.test.ts](../client/tests/client/search/find-regex.test.ts)
+  - Test: [client/tests/client/search/find/find-regex.test.ts](../client/tests/client/search/find/find-regex.test.ts)
   - Example: `collection.find({ title: { $regex: '^stone', $options: 'i' } })`
 - $exists
   - Implementation: ExistsOperator in [client/src/client/search/expr/exists.ts](../client/src/client/search/expr/exists.ts#L3)
@@ -312,14 +312,14 @@ These fields are the contract the AI skill should use when deciding whether a qu
   - Supports `$elemMatch` operands, dotted paths through arrays, and indexed companion filters or indexed sort order.
   - Evaluated after document load; an empty operand matches no documents and non-array operands throw a server error with code `2`.
   - Implementation: [AllOperator](../client/src/client/search/expr/all.ts)
-  - Test: [client/tests/client/search/find-all.test.ts](../client/tests/client/search/find-all.test.ts)
+  - Test: [client/tests/client/search/find/find-all.test.ts](../client/tests/client/search/find/find-all.test.ts)
   - Example: `collection.find({ ingredients: { $all: ['tomato', 'basil'] } })`
 - $size
   - Matches only array fields whose exact length equals a non-negative integer operand.
   - Supports dotted paths through arrays and `$not`; scalar, null, object, and missing values do not match.
   - Evaluated after document load and never treated as an index-only predicate. Companion equality filters can still narrow candidates by index.
   - Implementation: [SizeOperator](../client/src/client/search/expr/size.ts)
-  - Test: [client/tests/client/search/find-size.test.ts](../client/tests/client/search/find-size.test.ts)
+  - Test: [client/tests/client/search/find/find-size.test.ts](../client/tests/client/search/find/find-size.test.ts)
   - Example: `collection.find({ ingredients: { $size: 2 } })`
 - $elemMatch
   - Requires an array field and selects it only when one element satisfies every scalar or embedded-document criterion.
@@ -327,7 +327,7 @@ These fields are the contract the AI skill should use when deciding whether a qu
   - Evaluated after document load. Indexed companion filters and indexed sort order can reduce document fetches.
   - Invalid non-object operands throw a server error with code `2`.
   - Implementation: [ElemMatchOperator](../client/src/client/search/expr/elemMatch.ts)
-  - Test: [client/tests/client/search/find-elemMatch.test.ts](../client/tests/client/search/find-elemMatch.test.ts)
+  - Test: [client/tests/client/search/find/find-elemMatch.test.ts](../client/tests/client/search/find/find-elemMatch.test.ts)
   - Example: `collection.find({ readings: { $elemMatch: { $gte: 60, $lt: 67 } } })`
 - $type
   - Accepts `number`, `string`, `bool`, `object`, `array`, or `null` aliases, corresponding numeric type codes, and non-empty arrays of those values.
@@ -335,13 +335,13 @@ These fields are the contract the AI skill should use when deciding whether a qu
   - Missing fields do not match, so `$not: { $type: ... }` includes missing values. Evaluated after document load; indexed companion filters and sort order can reduce fetches.
   - Invalid operands throw a server error: unknown or invalid type codes use code `2`, invalid entry shapes use code `14`, and empty arrays use code `9`.
   - Implementation: [TypeOperator](../client/src/client/search/expr/type.ts)
-  - Test: [client/tests/client/search/find-type.test.ts](../client/tests/client/search/find-type.test.ts)
+  - Test: [client/tests/client/search/find/find-type.test.ts](../client/tests/client/search/find/find-type.test.ts)
   - Example: `collection.find({ value: { $type: ['string', 'bool'] } })`
 - $not
   - Negates a non-empty expression built from supported field operators; missing-field behavior depends on the negated expression.
   - Implementation: NotOperator in [client/src/client/search/expr/not.ts](../client/src/client/search/expr/not.ts#L6)
   - Registry: [client/src/client/search/expr/index.ts](../client/src/client/search/expr/index.ts#L37)
-  - Test: [client/tests/client/search/find-not.test.ts](../client/tests/client/search/find-not.test.ts#L19)
+  - Test: [client/tests/client/search/find/find-not.test.ts](../client/tests/client/search/find/find-not.test.ts#L19)
   - Example: `collection.find({ rating: { $not: { $gt: 3 } } })`
   - A safe exact `_id` lookup can optimize `$not: { $ne: value }`; other queries containing `$ne` scan.
   - `$regex` expressions and direct `RegExp` values are supported.
@@ -351,10 +351,10 @@ These fields are the contract the AI skill should use when deciding whether a qu
 
 - Primitive equality matching
   - Implementation: evaluateComparison fallback in [client/src/client/search/expression.ts](../client/src/client/search/expression.ts#L71)
-  - Test: direct equality query in [client/tests/client/search/find-in.test.ts](../client/tests/client/search/find-in.test.ts#L65)
+  - Test: direct equality query in [client/tests/client/search/find/find-in.test.ts](../client/tests/client/search/find/find-in.test.ts#L65)
 - Array membership via direct equality
   - Implementation: array branch in [client/src/client/search/expression.ts](../client/src/client/search/expression.ts#L72)
-  - Test: direct equality against array field in [client/tests/client/search/find-in.test.ts](../client/tests/client/search/find-in.test.ts#L81)
+  - Test: direct equality against array field in [client/tests/client/search/find/find-in.test.ts](../client/tests/client/search/find/find-in.test.ts#L81)
 
 ## Update Operators
 
@@ -382,7 +382,7 @@ Current limitation:
   - Test: [client/tests/client/search/cursor.test.ts](../client/tests/client/search/cursor.test.ts)
 - limit
   - Implementation: limit slicing in _findFilterSort in [client/src/client/collection.ts](../client/src/client/collection.ts#L77)
-  - Test: find with limit in [client/tests/client/search/find-with-limit.test.ts](../client/tests/client/search/find-with-limit.test.ts#L53)
+  - Test: find with limit in [client/tests/client/search/find/find-with-limit.test.ts](../client/tests/client/search/find/find-with-limit.test.ts#L53)
   - Additional test: limit with comparison predicates in [client/tests/client/search/index-optimization-operators.test.ts](../client/tests/client/search/index-optimization-operators.test.ts#L56)
 - countDocuments.skip
   - Implementation: option normalization and skip window in [client/src/client/collection.ts](../client/src/client/collection.ts#L521)
