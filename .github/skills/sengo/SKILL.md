@@ -104,6 +104,9 @@ const guestFavorites = await collection.find({
   - `options.skip`
   - `options.limit`
   - `options.projection`
+    - inclusion/exclusion, nested objects, and dotted fields
+    - `$slice`, `$elemMatch`, and positional `field.$` array projections
+    - positional projection uses matching query predicates
   - `options.batchSize`
   - Cursor methods: `next`, `tryNext`, `toArray`, `hasNext`, `forEach`, `isClosed`, `isExhausted`, `map`, `project`, `count`, `batchSize`, `sort`, `skip`, `limit`, `close`, and async iteration.
   - Cursor query modifiers apply in sort, skip, limit order, regardless of chain order.
@@ -236,6 +239,20 @@ const names = await collection.find({ status: 'active' })
   .limit(25)
   .map(person => person.name)
   .toArray();
+```
+
+### Find with structured projection
+```ts
+const recent = await collection.find(
+  { warehouses: 'east' },
+  {
+    projection: {
+      name: 1,
+      'details.tags': { $slice: 3 },
+      'warehouses.$': 1,
+    },
+  }
+).toArray();
 ```
 
 ### FindOne with sort

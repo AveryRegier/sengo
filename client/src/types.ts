@@ -1,5 +1,6 @@
 import type { ObjectId } from "bson";
 import { SortDirection } from "./util/sort";
+import type { ProjectionSpec } from "./util/projection";
 
 type EnhancedOmit<T, K extends PropertyKey> =
   string extends keyof T
@@ -41,7 +42,7 @@ export type Cursor<T> = {
   isClosed(): Promise<boolean>;
   isExhausted(): Promise<boolean>;
   map<U>(transform: (doc: T) => U): FindCursor<U>;
-  project<U = T>(spec: Record<string, 0 | 1>): FindCursor<U>;
+  project<U = T>(spec: ProjectionSpec): FindCursor<U>;
   count(): Promise<number>;
   batchSize(amount: number): FindCursor<T>;
   sort(spec: unknown): FindCursor<T>;

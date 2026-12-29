@@ -77,6 +77,12 @@ This section lists options supported by each client command, including commands 
     - options.skip supported
     - options.limit supported
     - options.projection supported
+      - supports inclusion/exclusion, nested fields, and dotted paths through objects and arrays
+      - supports array operators `$slice`, `$elemMatch`, and positional `field.$` projection
+      - positional projection uses retained query predicates to select the first matching array element
+      - projection runs after filtering, sorting, and limiting, preserving indexed document-load efficiency
+    - projection implementation: [client/src/util/projection.ts](../client/src/util/projection.ts)
+    - projection compatibility test: [client/tests/client/search/projection-compatibility.test.ts](../client/tests/client/search/projection-compatibility.test.ts)
     - options.batchSize supported as a deferred cursor requirement
     - returned cursor supports `next`, `tryNext`, `toArray`, `hasNext`, async iteration, `forEach`, `isClosed`, `isExhausted`, `map`, `project`, `count`, `batchSize`, `sort`, `skip`, `limit`, and `close`
     - cursor modifiers apply as sort, skip, then limit regardless of chain order

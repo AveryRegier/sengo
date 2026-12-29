@@ -267,7 +267,7 @@ export class CollectionSearch<T> {
     }
     if (options?.projection) {
       promise = promise.then(docs => docs.map(doc =>
-        projectDocument<WithId<T>, WithId<T>>(doc, options.projection!)));
+        projectDocument<WithId<T>, WithId<T>>(doc, options.projection!, query)));
     }
     return promise;
   }

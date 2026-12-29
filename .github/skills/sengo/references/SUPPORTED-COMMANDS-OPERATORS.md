@@ -65,6 +65,9 @@ predicates alongside it to minimize S3 document fetches.
   - `options.skip`
   - `options.limit`
   - `options.projection`
+    - inclusion/exclusion and nested object or dotted paths
+    - dotted paths preserve embedded-document and array shape
+    - array projections: `$slice`, `$elemMatch`, and positional `field.$`
   - `options.batchSize`
   - Cursor methods: `next`, `tryNext`, `toArray`, `hasNext`, `forEach`, `isClosed`, `isExhausted`, `map`, `project`, `count`, `batchSize`, `sort`, `skip`, `limit`, `close`, and async iteration.
   - Cursor query modifiers always apply in sort, skip, limit order.
