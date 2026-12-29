@@ -59,7 +59,7 @@ This section lists options supported by each client command, including commands 
   - Supports `options.explain`.
   - TypeScript infers `insertedId` from the collection's `_id` type, or `ObjectId` when omitted from the schema. Required schema IDs must be supplied.
   - If an optional custom `_id` is omitted, Sengo generates an `ObjectId`; include `ObjectId` in the schema's `_id` union when relying on generated IDs.
-  - Implementation: [client/src/client/collection.ts](../client/src/client/collection.ts#L31)
+  - Implementation: [client/src/client/write/collection.ts](../client/src/client/write/collection.ts)
   - Test: insertOne API in [client/tests/index.test.ts](../client/tests/index.test.ts#L12)
 - SengoCollection.insertMany(documents, options?)
   - `documents` must be a non-empty array
@@ -67,7 +67,7 @@ This section lists options supported by each client command, including commands 
   - `options.explain` supports queryPlanner, executionStats, and allPlansExecution
   - Successful result includes `acknowledged`, `insertedCount`, and `insertedIds` keyed by input index
   - Duplicate-key errors throw `MongoBulkWriteError` with `writeErrors` and partial `result`
-  - Implementation: [client/src/client/collection.ts](../client/src/client/collection.ts)
+  - Implementation: [client/src/client/write/collection.ts](../client/src/client/write/collection.ts)
   - Tests: [client/tests/client/write/insertMany.test.ts](../client/tests/client/write/insertMany.test.ts)
 - SengoCollection.find(query, options?)
   - Supported options/args:
@@ -82,9 +82,9 @@ This section lists options supported by each client command, including commands 
     - option and cursor-method forms remain lazy and use the same index planning and document-load path
     - indexed limits are applied after any filters and sort fields not fully covered by the index; unsorted queries stop loading candidates once enough documents match
   - Implementation:
-    - FindOptions type in [client/src/client/collection.ts](../client/src/client/collection.ts#L10)
+    - FindOptions type in [client/src/client/search/types.ts](../client/src/client/search/types.ts)
     - cursor API and state management in [client/src/client/search/cursor.ts](../client/src/client/search/cursor.ts)
-    - sort, skip, and limit handling in [client/src/client/collection.ts](../client/src/client/collection.ts)
+    - sort, skip, and limit handling in [client/src/client/search/collection.ts](../client/src/client/search/collection.ts)
   - Tests:
     - sort usage in [client/tests/client/search/compound-index.test.ts](../client/tests/client/search/compound-index.test.ts#L163)
     - limit usage in [client/tests/client/search/find/find-with-limit.test.ts](../client/tests/client/search/find/find-with-limit.test.ts#L53)
@@ -96,8 +96,8 @@ This section lists options supported by each client command, including commands 
     - options.limit accepted but internally forced to 1
     - uses the same filter and sort handling as `find`, with an implicit limit of one
   - Implementation:
-    - signature in [client/src/client/collection.ts](../client/src/client/collection.ts#L82)
-    - forced limit=1 merge in [client/src/client/collection.ts](../client/src/client/collection.ts#L87)
+    - public signature in [client/src/client/collection.ts](../client/src/client/collection.ts)
+    - forced limit=1 merge in [client/src/client/search/collection.ts](../client/src/client/search/collection.ts)
   - Test: findOne with sort in [client/tests/client/search/find/findOne.test.ts](../client/tests/client/search/find/findOne.test.ts#L45)
 - SengoCollection.countDocuments(filter?, options?)
   - Supported options/args:
@@ -106,8 +106,8 @@ This section lists options supported by each client command, including commands 
     - options.limit supported
     - options.explain supported (`queryPlanner`, `executionStats`, `allPlansExecution`)
   - Implementation:
-    - CountDocumentsOptions type in [client/src/client/collection.ts](../client/src/client/collection.ts#L18)
-    - method overloads and implementation in [client/src/client/collection.ts](../client/src/client/collection.ts#L233)
+    - CountDocumentsOptions type in [client/src/client/search/types.ts](../client/src/client/search/types.ts)
+    - method overloads and implementation in [client/src/client/search/collection.ts](../client/src/client/search/collection.ts)
     - explain op typing in [client/src/client/explain.ts](../client/src/client/explain.ts#L3)
   - Tests:
     - filter/default count behavior in [client/tests/client/search/countDocuments.test.ts](../client/tests/client/search/countDocuments.test.ts#L24)
@@ -121,8 +121,8 @@ This section lists options supported by each client command, including commands 
     - options.upsert inserts a document when no document matches
     - options.explain supports queryPlanner, executionStats, and allPlansExecution
   - Implementation:
-    - method in [client/src/client/collection.ts](../client/src/client/collection.ts#L409)
-    - upsert option in [client/src/client/collection.ts](../client/src/client/collection.ts#L457)
+    - method in [client/src/client/write/collection.ts](../client/src/client/write/collection.ts)
+    - upsert option in [client/src/client/write/collection.ts](../client/src/client/write/collection.ts)
   - Tests:
     - updateOne by _id in [client/tests/client/write/updateOne-byId.test.ts](../client/tests/client/write/updateOne-byId.test.ts#L16)
     - upsert and $setOnInsert in [client/tests/sengo-test-future-phases/upsert.test.ts](../client/tests/sengo-test-future-phases/upsert.test.ts#L1)
@@ -134,11 +134,11 @@ This section lists options supported by each client command, including commands 
     - options.upsert inserts one document when no document matches; `$setOnInsert` applies only to that insert
     - options.explain supports queryPlanner, executionStats, and allPlansExecution
   - Results include `acknowledged`, `matchedCount`, `modifiedCount`, `upsertedCount`, and `upsertedId`
-  - Implementation: [client/src/client/collection.ts](../client/src/client/collection.ts)
+  - Implementation: [client/src/client/write/collection.ts](../client/src/client/write/collection.ts)
   - Tests: [client/tests/client/write/updateMany.test.ts](../client/tests/client/write/updateMany.test.ts)
 - SengoCollection.deleteOne(filter)
   - Supported options/args: required filter only
-  - Implementation: [client/src/client/collection.ts](../client/src/client/collection.ts#L129)
+  - Implementation: [client/src/client/write/collection.ts](../client/src/client/write/collection.ts)
   - Test: deleteOne by _id in [client/tests/repository/collectionIndex.test.ts](../client/tests/repository/collectionIndex.test.ts#L125)
 - SengoCollection.createIndex(keys)
   - Supported options/args:
@@ -150,7 +150,7 @@ This section lists options supported by each client command, including commands 
     requires paused writes; restart/recreate application clients afterward so
     they load the new index metadata. Online builds are not supported.
   - Implementation:
-    - method signature in [client/src/client/collection.ts](../client/src/client/collection.ts#L155)
+    - method signature in [client/src/client/collection.ts](../client/src/client/collection.ts)
     - normalization in [client/src/repository/collectionIndex.ts](../client/src/repository/collectionIndex.ts#L524)
     - string key normalization in [client/src/repository/collectionIndex.ts](../client/src/repository/collectionIndex.ts#L535)
     - object key normalization in [client/src/repository/collectionIndex.ts](../client/src/repository/collectionIndex.ts#L537)
@@ -160,11 +160,11 @@ This section lists options supported by each client command, including commands 
     - unique insert/update, multikey, and S3 request-budget behavior in [client/tests/client/write/unique-index.test.ts](../client/tests/client/write/unique-index.test.ts)
 - SengoCollection.dropIndex(name)
   - Supported options/args: required name only
-  - Implementation: [client/src/client/collection.ts](../client/src/client/collection.ts#L27)
+  - Implementation: [client/src/client/collection.ts](../client/src/client/collection.ts)
   - Test: dropIndex behavior in [client/tests/repository/s3/s3CollectionStore.index.test.ts](../client/tests/repository/s3/s3CollectionStore.index.test.ts#L37)
 - SengoCollection.listIndexes()
   - Supported options/args: none
-  - Implementation: [client/src/client/collection.ts](../client/src/client/collection.ts#L180)
+  - Implementation: [client/src/client/collection.ts](../client/src/client/collection.ts)
   - Test: listIndexes output in [client/tests/client/listIndexes.test.ts](../client/tests/client/listIndexes.test.ts#L21)
 
 ## Query Expressions and Operators
@@ -172,9 +172,9 @@ This section lists options supported by each client command, including commands 
 Important:
 
 - $limit is supported as a find/findOne option, not as a query expression operator.
-  - option type: [client/src/client/collection.ts](../client/src/client/collection.ts#L12)
-  - find option handling: [client/src/client/collection.ts](../client/src/client/collection.ts#L76)
-  - findOne forced single-result behavior: [client/src/client/collection.ts](../client/src/client/collection.ts#L87)
+  - option type: [client/src/client/search/types.ts](../client/src/client/search/types.ts)
+  - find option handling: [client/src/client/search/collection.ts](../client/src/client/search/collection.ts)
+  - findOne forced single-result behavior: [client/src/client/search/collection.ts](../client/src/client/search/collection.ts)
   - tests: [client/tests/client/search/find/find-with-limit.test.ts](../client/tests/client/search/find/find-with-limit.test.ts#L53), [client/tests/client/search/index-optimization-operators.test.ts](../client/tests/client/search/index-optimization-operators.test.ts#L56)
 
 ### Explain-guided index advice
@@ -208,7 +208,7 @@ These fields are the contract the AI skill should use when deciding whether a qu
 
 ### Expression evaluation path
 
-- Query match entrypoint: match in [client/src/client/collection.ts](../client/src/client/collection.ts#L208)
+- Query match entrypoint: [client/src/client/search/queryFilter.ts](../client/src/client/search/queryFilter.ts)
 - Comparison evaluator: evaluateComparison in [client/src/client/search/expression.ts](../client/src/client/search/expression.ts#L54)
 - Operator registry: operatorRegistry in [client/src/client/search/expr/index.ts](../client/src/client/search/expr/index.ts#L25)
 
@@ -243,8 +243,8 @@ These fields are the contract the AI skill should use when deciding whether a qu
     })
     ```
 - $or
-  - Implementation: $or handling in match in [client/src/client/collection.ts](../client/src/client/collection.ts#L215)
-  - Helper: matchesOrArray in [client/src/client/collection.ts](../client/src/client/collection.ts#L223)
+  - Implementation: logical matcher in [client/src/client/search/queryFilter.ts](../client/src/client/search/queryFilter.ts)
+  - Operator: [client/src/client/search/expr/or.ts](../client/src/client/search/expr/or.ts)
   - Test: $or query in [client/tests/client/search/find/find-or.test.ts](../client/tests/client/search/find/find-or.test.ts#L50)
 - $nor
   - Matches when none of the query expressions in its non-empty clause array match, including missing fields unless a clause excludes them.
@@ -373,22 +373,22 @@ Current limitation:
 ## Query Options
 
 - sort
-  - Implementation: sort application in _findFilterSort in [client/src/client/collection.ts](../client/src/client/collection.ts#L72)
+  - Implementation: sort application in [client/src/client/search/collection.ts](../client/src/client/search/collection.ts)
   - Test: sorted find in [client/tests/client/search/compound-index.test.ts](../client/tests/client/search/compound-index.test.ts#L163)
 - find.skip
   - Applied after sort and before limit. Cursor `skip` and `find(..., { skip })` share this path.
   - Fully indexable queries can skip candidate IDs before loading documents when the selected index also satisfies the requested sort. Residual filters and post-load sorts retain enough candidates to preserve correctness.
-  - Implementation: window handling in [client/src/client/collection.ts](../client/src/client/collection.ts)
+  - Implementation: window handling in [client/src/client/search/collection.ts](../client/src/client/search/collection.ts)
   - Test: [client/tests/client/search/cursor.test.ts](../client/tests/client/search/cursor.test.ts)
 - limit
-  - Implementation: limit slicing in _findFilterSort in [client/src/client/collection.ts](../client/src/client/collection.ts#L77)
+  - Implementation: limit slicing in [client/src/client/search/collection.ts](../client/src/client/search/collection.ts)
   - Test: find with limit in [client/tests/client/search/find/find-with-limit.test.ts](../client/tests/client/search/find/find-with-limit.test.ts#L53)
   - Additional test: limit with comparison predicates in [client/tests/client/search/index-optimization-operators.test.ts](../client/tests/client/search/index-optimization-operators.test.ts#L56)
 - countDocuments.skip
-  - Implementation: option normalization and skip window in [client/src/client/collection.ts](../client/src/client/collection.ts#L521)
+  - Implementation: option normalization and skip window in [client/src/client/search/collection.ts](../client/src/client/search/collection.ts)
   - Test: skip behavior in [client/tests/client/search/countDocuments.test.ts](../client/tests/client/search/countDocuments.test.ts#L61)
 - countDocuments.limit
-  - Implementation: count window limit in [client/src/client/collection.ts](../client/src/client/collection.ts#L528)
+  - Implementation: count window limit in [client/src/client/search/collection.ts](../client/src/client/search/collection.ts)
   - Test: combined skip+limit behavior in [client/tests/client/search/countDocuments.test.ts](../client/tests/client/search/countDocuments.test.ts#L72)
 - explain (find/findOne/countDocuments and write APIs)
   - Implementation: explain sink and verbosity types in [client/src/client/explain.ts](../client/src/client/explain.ts#L1)

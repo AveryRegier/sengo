@@ -1,5 +1,5 @@
 import { MongoInvalidArgumentError } from '../../errors.js';
-import type { FindOptions } from '../collection';
+import type { FindOptions } from './types';
 import type { FindCursor } from '../../types';
 import type { Sort } from '../../util/sort.js';
 import { projectDocument, type ProjectionSpec } from '../../util/projection';

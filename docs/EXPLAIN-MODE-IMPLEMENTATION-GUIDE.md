@@ -16,7 +16,7 @@ The original explain-mode goals were:
 
 ### Achieved
 
-The current implementation in [client/src/client/explain.ts](../client/src/client/explain.ts), [client/src/client/collection.ts](../client/src/client/collection.ts), [client/src/repository/collectionIndex.ts](../client/src/repository/collectionIndex.ts), [client/src/repository/s3/s3CollectionStore.ts](../client/src/repository/s3/s3CollectionStore.ts), and [client/src/repository/memory/memoryCollectionStore.ts](../client/src/repository/memory/memoryCollectionStore.ts) covers the main lifecycle and aggregation flow.
+The current implementation in [client/src/client/explain.ts](../client/src/client/explain.ts), [client/src/client/search/collection.ts](../client/src/client/search/collection.ts), [client/src/client/write/collection.ts](../client/src/client/write/collection.ts), [client/src/repository/collectionIndex.ts](../client/src/repository/collectionIndex.ts), [client/src/repository/s3/s3CollectionStore.ts](../client/src/repository/s3/s3CollectionStore.ts), and [client/src/repository/memory/memoryCollectionStore.ts](../client/src/repository/memory/memoryCollectionStore.ts) covers the main lifecycle and aggregation flow.
 
 It provides:
 

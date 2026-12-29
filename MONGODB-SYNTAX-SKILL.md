@@ -297,7 +297,7 @@ When implementing with this skill, expect to create/modify:
 
 **Often**:
 - `.github/skills/sengo/SKILL.md` (examples)
-- `client/src/client/collection.ts` (if new public API)
+- `client/src/client/search/collection.ts` or `client/src/client/write/collection.ts` plus the public wrapper in `client/src/client/collection.ts` (if new API)
 - `client/src/repository/index.ts` (if index changes)
 
 **Sometimes**:

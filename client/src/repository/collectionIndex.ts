@@ -4,7 +4,7 @@ import type { NormalizedIndexKeyRecord } from "./index.js";
 import { SortDirection } from "../util/sort";
 import { ComparisonOperators, getComparisonFn } from '../client/search/expression.js';
 import { matchesDocument } from '../client/search/queryFilter';
-import type { FindOptions } from '../client/collection';
+import type { FindOptions } from '../client/search/types';
 import type { ExplainSink } from '../client/explain';
 import logger from "../client/logger";
 import { addContext, addContexts, MetaDataValue } from "clox";

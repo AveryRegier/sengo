@@ -86,9 +86,10 @@ Compatibility prerequisite:
 
 ## Instrumentation Points
 
-- `client/src/client/collection.ts`
-  - always create explain sink from `client/src/client/explain.ts` (`NullExplainSink` if explain is disabled).
-  - `_findFilterSort`: post-load filter count, post-load sort/limit usage.
+- `client/src/client/search/collection.ts`
+  - always create read explain sinks from `client/src/client/explain.ts` (`NullExplainSink` if explain is disabled).
+  - `findFilterSort`: post-load filter count, post-load sort/limit usage.
+- `client/src/client/write/collection.ts`
   - `insertOne`, `insertMany`, `updateOne`, `updateMany`, `deleteOne`: write and index-maintenance cost accounting.
 - `client/src/repository/s3/s3CollectionStore.ts`
   - `findCandidates`: winning/rejected plans, key generation, candidate IDs, dedupe, scan fallback reason.

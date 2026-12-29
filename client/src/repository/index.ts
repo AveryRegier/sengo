@@ -1,4 +1,4 @@
-import { FindOptions } from '../client/collection';
+import { FindOptions } from '../client/search/types';
 import { ExplainSink } from '../client/explain';
 import { CreateIndexOptions, FindCursor, Order, WithId } from '../types';
 import { CollectionIndex } from './collectionIndex';

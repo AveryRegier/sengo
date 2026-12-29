@@ -2,8 +2,8 @@ import { ObjectId } from 'bson';
 import { DuplicateKeyError, MongoInvalidArgumentError, MongoServerError, MongoWriteOutcomeUnknownError, type MongoBulkWriteErrorEntry } from '../../errors';
 import type { CollectionIndex, CollectionStore } from '../../repository/index';
 import type { WithId } from '../../types';
-import type { InsertManyResult } from '../collection';
 import { getLogger } from '../logger';
+import type { InsertManyResult } from './types';
 import { serializeStoreWrite } from './write';
 
 type InsertBatchOutcome = {

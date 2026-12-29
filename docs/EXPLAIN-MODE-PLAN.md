@@ -26,7 +26,7 @@ This plan targets the following outcomes:
 - Index suitability/scoring is in `BaseCollectionIndex.canSatisfyQuery` and `scoreForQuery`.
 - Index key generation is in `findKeysForQuery` and only supports direct equality, `$eq`, and `$in` for index-path fields.
 - Final-field filtering and sort/limit optimization happen in `IndexEntry.toArray`.
-- Post-load filtering happens in `SengoCollection._findFilterSort` via `match` and `evaluateComparison`.
+- Post-load filtering happens in `CollectionSearch.findFilterSort` via `queryFilter` and expression evaluation.
 - Unknown operators currently do not fail matching and are effectively treated as no-op in expression evaluation.
 
 ## Proposed Public API
@@ -445,7 +445,7 @@ Collector responsibilities:
 
 Hook points and what to capture:
 
-- `SengoCollection._findFilterSort`
+- `CollectionSearch.findFilterSort`
   - post-load filter count before/after.
   - whether sort and limit are applied after load.
   - always create and pass an `ExplainSink` (`NullExplainSink` when explain is disabled).

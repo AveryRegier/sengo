@@ -1,0 +1,398 @@
+import { isDeepStrictEqual } from 'node:util';
+import {
+  MongoBulkWriteError,
+  MongoClientClosedError,
+  MongoInvalidArgumentError,
+  MongoServerError,
+  PreconditionFailedError,
+} from '../../errors.js';
+import type { CollectionIndex, CollectionStore } from '../../repository/index';
+import type { FindCursor, OptionalUnlessRequiredId, WithId } from '../../types';
+import { createExplainSink, type ExplainResult, type ExplainVerbosity } from '../explain';
+import { getLogger } from '../logger';
+import { matchesDocument } from '../search/queryFilter';
+import { insertBatch, insertDocument, normalizeInsertDocument } from './insert';
+import type {
+  DeleteOptions,
+  DeleteResult,
+  InsertManyOptions,
+  InsertManyResult,
+  InsertOneResult,
+  UpdateOptions,
+  UpdateResult,
+} from './types';
+import { applyUpdate, createUpsertDocument, validateUpdate } from './update';
+import { rollbackUniqueIndexes, serializeStoreWrite } from './write';
+
+type WriteCollection<T> = {
+  readonly name: string;
+  readonly store: CollectionStore<T>;
+  find(filter: Record<string, any>): FindCursor<WithId<T>>;
+  findOne(filter: Record<string, any>): Promise<WithId<T> | null>;
+};
+
+class StaleUpdateSnapshotError extends Error {}
+
+export class CollectionWrite<T> {
+  constructor(private readonly collection: WriteCollection<T>) {}
+
+  insertOne(
+    doc: OptionalUnlessRequiredId<T>,
+    options: { explain: ExplainVerbosity },
+  ): Promise<ExplainResult<InsertOneResult<T>>>;
+  insertOne(
+    doc: OptionalUnlessRequiredId<T>,
+    options?: { explain?: ExplainVerbosity },
+  ): Promise<InsertOneResult<T>>;
+  async insertOne(
+    doc: OptionalUnlessRequiredId<T>,
+    options?: { explain?: ExplainVerbosity },
+  ): Promise<InsertOneResult<T> | ExplainResult<InsertOneResult<T>>> {
+    const sink = createExplainSink({
+      opType: 'insertOne',
+      namespace: this.collection.name,
+      verbosity: options?.explain,
+      hasSort: false,
+      hasLimit: false,
+      collectionName: this.collection.name,
+    });
+    const startMs = Date.now();
+    try {
+      if (this.collection.store.isClosed()) {
+        throw new MongoClientClosedError('Store is closed');
+      }
+      const docWithId = normalizeInsertDocument<T>(doc, 'document');
+      getLogger().debug('Inserting document', { id: String(docWithId._id) });
+
+      const outcome = await insertBatch(this.collection.store, [docWithId], true);
+      if (outcome.writeErrors.length > 0) throw outcome.writeErrors[0].error;
+      const result: InsertOneResult<T> = {
+        acknowledged: true,
+        insertedId: docWithId._id,
+      };
+      sink.onWriteCost(1, 0, outcome.indexEntryUpdatesCount, outcome.indexNames, 0);
+      sink.onOpEnd(true, Date.now() - startMs);
+      return sink.finalize(result) ?? result;
+    } catch (error) {
+      sink.onOpEnd(false, Date.now() - startMs);
+      throw error;
+    }
+  }
+
+  insertMany(
+    documents: Record<string, any>[],
+    options: InsertManyOptions & { explain: ExplainVerbosity },
+  ): Promise<ExplainResult<InsertManyResult>>;
+  insertMany(
+    documents: Record<string, any>[],
+    options?: InsertManyOptions,
+  ): Promise<InsertManyResult>;
+  async insertMany(
+    documents: Record<string, any>[],
+    options?: InsertManyOptions,
+  ): Promise<InsertManyResult | ExplainResult<InsertManyResult>> {
+    const sink = createExplainSink({
+      opType: 'insertMany',
+      namespace: this.collection.name,
+      verbosity: options?.explain,
+      hasSort: false,
+      hasLimit: false,
+      collectionName: this.collection.name,
+    });
+    const startMs = Date.now();
+
+    try {
+      if (this.collection.store.isClosed()) {
+        throw new MongoClientClosedError('Store is closed');
+      }
+      if (!Array.isArray(documents) || documents.length === 0) {
+        throw new MongoInvalidArgumentError('documents must be a non-empty array');
+      }
+
+      const docsWithIds = documents.map((doc, index) =>
+        normalizeInsertDocument<T>(doc, `documents[${index}]`));
+      const { result, writeErrors, indexEntryUpdatesCount, indexNames } =
+        await insertBatch(this.collection.store, docsWithIds, options?.ordered !== false);
+      sink.onWriteCost(
+        result.insertedCount,
+        0,
+        indexEntryUpdatesCount,
+        indexNames,
+        0,
+      );
+      if (writeErrors.length > 0) {
+        throw new MongoBulkWriteError(
+          `${writeErrors.length} document(s) failed to insert`,
+          { cause: writeErrors[0].error },
+          { writeErrors, result },
+        );
+      }
+
+      sink.onOpEnd(true, Date.now() - startMs);
+      return sink.finalize(result) ?? result;
+    } catch (error) {
+      sink.onOpEnd(false, Date.now() - startMs);
+      throw error;
+    }
+  }
+
+  updateOne(
+    filter: Record<string, any>,
+    update: Record<string, any>,
+    options: UpdateOptions & { explain: ExplainVerbosity },
+  ): Promise<ExplainResult<UpdateResult>>;
+  updateOne(
+    filter: Record<string, any>,
+    update: Record<string, any>,
+    options?: UpdateOptions,
+  ): Promise<UpdateResult>;
+  updateOne(
+    filter: Record<string, any>,
+    update: Record<string, any>,
+    options?: UpdateOptions,
+  ): Promise<UpdateResult | ExplainResult<UpdateResult>> {
+    return this.updateDocuments(filter, update, options, false);
+  }
+
+  updateMany(
+    filter: Record<string, any>,
+    update: Record<string, any>,
+    options: UpdateOptions & { explain: ExplainVerbosity },
+  ): Promise<ExplainResult<UpdateResult>>;
+  updateMany(
+    filter: Record<string, any>,
+    update: Record<string, any>,
+    options?: UpdateOptions,
+  ): Promise<UpdateResult>;
+  updateMany(
+    filter: Record<string, any>,
+    update: Record<string, any>,
+    options?: UpdateOptions,
+  ): Promise<UpdateResult | ExplainResult<UpdateResult>> {
+    return this.updateDocuments(filter, update, options, true);
+  }
+
+  deleteOne(
+    filter: Record<string, any>,
+    options: DeleteOptions & { explain: ExplainVerbosity },
+  ): Promise<ExplainResult<DeleteResult>>;
+  deleteOne(filter: Record<string, any>, options?: DeleteOptions): Promise<DeleteResult>;
+  async deleteOne(
+    filter: Record<string, any>,
+    options?: DeleteOptions,
+  ): Promise<DeleteResult | ExplainResult<DeleteResult>> {
+    const sink = createExplainSink({
+      opType: 'deleteOne',
+      namespace: this.collection.name,
+      verbosity: options?.explain,
+      hasSort: false,
+      hasLimit: false,
+      collectionName: this.collection.name,
+    });
+    const startMs = Date.now();
+    try {
+      const logger = getLogger();
+      let outcome: string[] | null;
+      try {
+        outcome = await serializeStoreWrite(this.collection.store, async () => {
+          const found = await this.collection.find(filter).next();
+          if (!found) return null;
+
+          const indexNames: string[] = [];
+          await this.collection.store.deleteOne(found);
+          for (const [name, index] of await this.collection.store.getIndexes()) {
+            indexNames.push(name);
+            logger.debug('Removing doc in index', {
+              name,
+              id: String(found._id),
+            });
+            await index.removeDocument(found);
+          }
+          return indexNames;
+        });
+      } catch (error) {
+        if (error instanceof Error && error.name === 'NoSuchKey') {
+          outcome = null;
+        } else {
+          logger.error(
+            error instanceof Error ? error : new Error(String(error)),
+            'Error deleting document',
+          );
+          throw new MongoServerError('Failed to delete document', {
+            cause: error instanceof Error ? error : new Error(String(error)),
+          });
+        }
+      }
+      if (!outcome) {
+        const result: DeleteResult = { deletedCount: 0 };
+        sink.onWriteCost(0, 0, 0, [], 0);
+        sink.onOpEnd(true, Date.now() - startMs);
+        return sink.finalize(result) ?? result;
+      }
+      const result: DeleteResult = { deletedCount: 1 };
+      sink.onWriteCost(1, 0, outcome.length, outcome, 0);
+      sink.onOpEnd(true, Date.now() - startMs);
+      return sink.finalize(result) ?? result;
+    } catch (error) {
+      sink.onOpEnd(false, Date.now() - startMs);
+      throw error;
+    }
+  }
+
+  private async updateDocuments(
+    filter: Record<string, any>,
+    update: Record<string, any>,
+    options: UpdateOptions | undefined,
+    many: boolean,
+  ): Promise<UpdateResult | ExplainResult<UpdateResult>> {
+    const sink = createExplainSink({
+      opType: many ? 'updateMany' : 'updateOne',
+      namespace: this.collection.name,
+      verbosity: options?.explain,
+      hasSort: false,
+      hasLimit: false,
+      collectionName: this.collection.name,
+    });
+    const startMs = Date.now();
+
+    try {
+      validateUpdate(update);
+      const outcome = await serializeStoreWrite(this.collection.store, async () => {
+        const docs = await this.collection.find(filter).toArray();
+        const result: UpdateResult = {
+          acknowledged: true,
+          matchedCount: 0,
+          modifiedCount: 0,
+          upsertedCount: 0,
+          upsertedId: null,
+        };
+        if (docs.length === 0) {
+          if (!options?.upsert) {
+            return {
+              result,
+              documentWrites: 0,
+              indexNames: [],
+              indexEntryUpdatesCount: 0,
+            };
+          }
+
+          const upsertDocument = createUpsertDocument(filter, update);
+          const indexNames = await insertDocument(
+            this.collection.store,
+            upsertDocument as WithId<T>,
+          );
+          result.upsertedId = upsertDocument._id;
+          result.upsertedCount = 1;
+          return {
+            result,
+            documentWrites: 1,
+            indexNames,
+            indexEntryUpdatesCount: indexNames.length,
+          };
+        }
+
+        const indexes = await this.collection.store.getIndexes();
+        let indexEntryUpdatesCount = 0;
+        const updatedIndexNames = new Set<string>();
+
+        for (const doc of many ? docs : docs.slice(0, 1)) {
+          const status = await this.updateDocument(doc, filter, update, indexes);
+          if (status === 'stale') continue;
+          result.matchedCount += 1;
+          if (status === 'unchanged') continue;
+          result.modifiedCount += 1;
+          for (const name of indexes.keys()) {
+            updatedIndexNames.add(name);
+            indexEntryUpdatesCount += 1;
+          }
+        }
+
+        return {
+          result,
+          documentWrites: result.modifiedCount,
+          indexNames: Array.from(updatedIndexNames),
+          indexEntryUpdatesCount,
+        };
+      });
+
+      sink.onWriteCost(
+        outcome.documentWrites,
+        0,
+        outcome.indexEntryUpdatesCount,
+        outcome.indexNames,
+        0,
+      );
+      sink.onOpEnd(true, Date.now() - startMs);
+      return sink.finalize(outcome.result) ?? outcome.result;
+    } catch (error) {
+      sink.onOpEnd(false, Date.now() - startMs);
+      throw error;
+    }
+  }
+
+  private async updateDocument(
+    doc: WithId<T>,
+    filter: Record<string, any>,
+    update: Record<string, any>,
+    indexes: Map<string, CollectionIndex>,
+    attempt = 0,
+  ): Promise<'modified' | 'unchanged' | 'stale'> {
+    const updatedDoc = applyUpdate(doc, update);
+    if (isDeepStrictEqual(doc, updatedDoc)) return 'unchanged';
+
+    const claimed: CollectionIndex[] = [];
+    try {
+      for (const index of indexes.values()) {
+        if (index.unique && !index.hasSameUniqueKey(doc, updatedDoc)) {
+          await index.addDocument(updatedDoc);
+          claimed.push(index);
+        }
+      }
+      await this.collection.store.updateOne(
+        doc._id,
+        current => {
+          if (!isDeepStrictEqual(current, doc)) {
+            throw new StaleUpdateSnapshotError();
+          }
+          return applyUpdate(current, update);
+        },
+        current => matchesDocument(current, filter),
+      );
+    } catch (error) {
+      const filterChanged =
+        error instanceof Error &&
+        error.message.includes('does not match filter after reload');
+      const snapshotChanged = error instanceof StaleUpdateSnapshotError;
+      const current = filterChanged || snapshotChanged
+        ? await this.collection.findOne({ _id: doc._id })
+        : doc;
+      const cleanupErrors = await rollbackUniqueIndexes(claimed, current, updatedDoc);
+      if (cleanupErrors.length > 0) {
+        throw new MongoServerError(
+          `Update failed and ${cleanupErrors.length} unique index claim(s) could not be rolled back`,
+          {
+            cause: error instanceof Error ? error : new Error(String(error)),
+          },
+        );
+      }
+      if (filterChanged) return 'stale';
+      if (snapshotChanged) {
+        if (attempt >= 2) {
+          throw new PreconditionFailedError('Document changed repeatedly during update');
+        }
+        if (!current || !matchesDocument(current, filter)) return 'stale';
+        return this.updateDocument(current, filter, update, indexes, attempt + 1);
+      }
+      throw error;
+    }
+
+    for (const [name, index] of indexes) {
+      getLogger().debug('Updating doc in index', {
+        name,
+        id: String(updatedDoc._id),
+      });
+      await index.updateIndexOnDocumentUpdate(doc, updatedDoc);
+    }
+    return 'modified';
+  }
+}

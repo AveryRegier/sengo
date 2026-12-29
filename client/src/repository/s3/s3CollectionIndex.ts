@@ -40,7 +40,7 @@ export class S3CollectionIndex extends BaseCollectionIndex {
   public async findKeysForQueryAsync(
     query: Record<string, any>,
     sink?: ExplainSink,
-    options?: import('../../client/collection').FindOptions,
+    options?: import('../../client/search/types').FindOptions,
   ): Promise<string[]> {
     const lookupFields = this.keys.length > 1 ? this.keys.slice(0, -1) : this.keys;
     const sortOnly = this.canSatisfySortOnly(query, options);

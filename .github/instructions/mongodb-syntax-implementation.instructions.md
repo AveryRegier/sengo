@@ -201,7 +201,7 @@ describe('SengoCollection new feature', () => {
 
 - **New operator/feature**: Create a new file `client/src/client/search/expr/<featureName>.ts`
 - **Operator registry**: Update `client/src/client/search/expr/index.ts` to register the new operator
-- **Query/update logic**: Add methods to `client/src/client/collection.ts` if public API is needed
+- **Query/update logic**: Implement in `client/src/client/search/collection.ts` or `client/src/client/write/collection.ts`; add the public wrapper to `client/src/client/collection.ts`
 - **Repository layer**: If feature affects indexing or storage, add to `client/src/repository/`
 - **Tests**: Create corresponding `client/tests/client/search/expr/<featureName>.test.ts` or `client/tests/sengo-test/<featureName>.test.ts`
 

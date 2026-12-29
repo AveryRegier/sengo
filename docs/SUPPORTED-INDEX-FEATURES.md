@@ -5,16 +5,16 @@ This document captures index features that are actually implemented and tested, 
 ## Supported Index API Surface
 
 - Create index
-  - API: SengoCollection.createIndex in [client/src/client/collection.ts](../client/src/client/collection.ts#L155)
+  - API: SengoCollection.createIndex in [client/src/client/collection.ts](../client/src/client/collection.ts)
   - Store implementation (S3): createIndex in [client/src/repository/s3/s3CollectionStore.ts](../client/src/repository/s3/s3CollectionStore.ts#L281)
   - Test: create index usage in [client/tests/repository/collectionIndex.test.ts](../client/tests/repository/collectionIndex.test.ts#L48)
 - Drop index
-  - API: SengoCollection.dropIndex in [client/src/client/collection.ts](../client/src/client/collection.ts#L27)
+  - API: SengoCollection.dropIndex in [client/src/client/collection.ts](../client/src/client/collection.ts)
   - Store implementation (S3): dropIndex in [client/src/repository/s3/s3CollectionStore.ts](../client/src/repository/s3/s3CollectionStore.ts#L69)
   - Test: dropIndex behavior in [client/tests/repository/s3/s3CollectionStore.index.test.ts](../client/tests/repository/s3/s3CollectionStore.index.test.ts#L37)
 - List indexes
-  - API: SengoCollection.listIndexes in [client/src/client/collection.ts](../client/src/client/collection.ts#L180)
-  - Includes default _id index in [client/src/client/collection.ts](../client/src/client/collection.ts#L184)
+  - API: SengoCollection.listIndexes in [client/src/client/collection.ts](../client/src/client/collection.ts)
+  - Includes default _id index in [client/src/client/collection.ts](../client/src/client/collection.ts)
   - Test: listIndexes output in [client/tests/client/listIndexes.test.ts](../client/tests/client/listIndexes.test.ts#L21)
 
 ## Supported Index Definition Forms

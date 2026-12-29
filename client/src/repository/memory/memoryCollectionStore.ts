@@ -6,7 +6,7 @@ import { MongoClientClosedError, MongoInvalidArgumentError, MongoServerError, Du
 import { CreateIndexOptions, WithId } from '../../types';
 import { ExplainSink } from '../../client/explain';
 import { QueryOptimizer } from '../../client/search/queryOptimizer';
-import type { FindOptions } from '../../client/collection';
+import type { FindOptions } from '../../client/search/types';
 
 export class MemoryCollectionIndex extends BaseCollectionIndex implements CollectionIndex {
   private entries: Map<string, any> = new Map(); // Map from index key to IndexEntry
