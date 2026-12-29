@@ -99,7 +99,10 @@ const guestFavorites = await collection.find({
   - `options.explain` reports write costs
 - `find(query, options?)`
   - `options.sort`
+  - `options.skip`
   - `options.limit`
+  - Cursor methods: `next`, `toArray`, `hasNext`, `forEach`, `isClosed`, `isExhausted`, `map`, `count`, `sort`, `skip`, `limit`, `close`, and async iteration.
+  - Cursor query modifiers apply in sort, skip, limit order, regardless of chain order.
 - `findOne(query, options?)`
   - `options.sort`
   - `options.limit` may be passed, but Sengo forces `limit: 1` internally.
@@ -209,6 +212,16 @@ const found = await collection.find(
   { age: { $gte: 18 }, status: { $in: ['active', 'pending'] } },
   { sort: { age: 1 }, limit: 10 }
 ).toArray();
+```
+
+### Consume and transform a cursor
+```ts
+const names = await collection.find({ status: 'active' })
+  .sort({ createdAt: -1 })
+  .skip(10)
+  .limit(25)
+  .map(person => person.name)
+  .toArray();
 ```
 
 ### FindOne with sort

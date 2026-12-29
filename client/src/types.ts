@@ -36,6 +36,14 @@ export type Cursor<T> = {
   toArray(): Promise<T[]>;
   close(): Promise<void>;
   hasNext(): Promise<boolean>;
+  forEach(callback: (doc: T) => void): Promise<void>;
+  isClosed(): Promise<boolean>;
+  isExhausted(): Promise<boolean>;
+  map<U>(transform: (doc: T) => U): FindCursor<U>;
+  count(): Promise<number>;
+  sort(spec: unknown): FindCursor<T>;
+  skip(amount: number): FindCursor<T>;
+  limit(amount: number): FindCursor<T>;
   [Symbol.asyncIterator](): AsyncGenerator<T, void, unknown>;
 }
 

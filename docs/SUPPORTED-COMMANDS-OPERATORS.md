@@ -73,15 +73,19 @@ This section lists options supported by each client command, including commands 
   - Supported options/args:
     - query required
     - options.sort supported
+    - options.skip supported
     - options.limit supported
+    - returned cursor supports `next`, `toArray`, `hasNext`, async iteration, `forEach`, `isClosed`, `isExhausted`, `map`, `count`, `sort`, `skip`, `limit`, and `close`
+    - cursor modifiers apply as sort, skip, then limit regardless of chain order
     - indexed limits are applied after any filters and sort fields not fully covered by the index; unsorted queries stop loading candidates once enough documents match
   - Implementation:
     - FindOptions type in [client/src/client/collection.ts](../client/src/client/collection.ts#L10)
-    - sort handling in [client/src/client/collection.ts](../client/src/client/collection.ts#L71)
-    - limit handling in [client/src/client/collection.ts](../client/src/client/collection.ts#L76)
+    - cursor API and state management in [client/src/client/cursor.ts](../client/src/client/cursor.ts)
+    - sort, skip, and limit handling in [client/src/client/collection.ts](../client/src/client/collection.ts)
   - Tests:
     - sort usage in [client/tests/client/compound-index.test.ts](../client/tests/client/compound-index.test.ts#L163)
     - limit usage in [client/tests/client/find-with-limit.test.ts](../client/tests/client/find-with-limit.test.ts#L53)
+    - cursor contract in [client/tests/client/cursor.test.ts](../client/tests/client/cursor.test.ts)
 - SengoCollection.findOne(query, options?)
   - Supported options/args:
     - query required
@@ -368,6 +372,10 @@ Current limitation:
 - sort
   - Implementation: sort application in _findFilterSort in [client/src/client/collection.ts](../client/src/client/collection.ts#L72)
   - Test: sorted find in [client/tests/client/compound-index.test.ts](../client/tests/client/compound-index.test.ts#L163)
+- find.skip
+  - Applied after sort and before limit. Cursor `skip` and `find(..., { skip })` share this path.
+  - Implementation: window handling in [client/src/client/collection.ts](../client/src/client/collection.ts)
+  - Test: [client/tests/client/cursor.test.ts](../client/tests/client/cursor.test.ts)
 - limit
   - Implementation: limit slicing in _findFilterSort in [client/src/client/collection.ts](../client/src/client/collection.ts#L77)
   - Test: find with limit in [client/tests/client/find-with-limit.test.ts](../client/tests/client/find-with-limit.test.ts#L53)

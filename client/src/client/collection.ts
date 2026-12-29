@@ -11,9 +11,11 @@ import { applyUpdate, createUpsertDocument, validateUpdate } from './update';
 import { insertBatch, insertDocument, normalizeInsertDocument } from './insert';
 import { filterMatchingDocuments, matchesDocument } from './queryFilter';
 import { rollbackUniqueIndexes, serializeStoreWrite } from './write';
+import { LoadCursor } from './cursor.js';
 
 export type FindOptions = {
   sort?: Sort;
+  skip?: number;
   limit?: number;
   explain?: ExplainVerbosity;
 };
@@ -206,11 +208,12 @@ export class SengoCollection<T> {
       collectionName: this.name,
     });
 
-    const loader = () => this.loadFindResults(query, options, sink, 'find');
+    const loader = (cursorOptions: FindOptions) =>
+      this.loadFindResults(query, cursorOptions, sink, 'find');
 
     if (options?.explain) {
       const startMs = Date.now();
-      return loader()
+      return loader(options)
         .then((docs): ExplainResult<WithId<T>[]> => {
           sink.onOpEnd(true, Date.now() - startMs);
           return sink.finalize(docs) ?? ({ ok: 1, namespace: this.name, command: { type: 'find', query, options }, result: docs } as ExplainResult<WithId<T>[]>);
@@ -221,7 +224,11 @@ export class SengoCollection<T> {
         });
     }
 
-    return new LoadCursor<WithId<T>>(loader);
+    return new LoadCursor<WithId<T>>(
+      loader,
+      options,
+      async cursorOptions => (await loader(cursorOptions)).length,
+    );
   }
 
   private async loadFindResults(
@@ -267,7 +274,11 @@ export class SengoCollection<T> {
     loadDocuments?: CandidateLoadDocuments<T>,
     candidatesAlreadyFiltered: boolean = false,
   ): Promise<WithId<T>[]> {
-    let promise = this.store.findCandidates(query, options, sink, loadDocuments).then(async (results) => {
+    const skip = options?.skip ?? 0;
+    const candidateOptions = options?.limit !== undefined && options.limit > 0
+      ? { ...options, limit: options.limit + skip }
+      : options;
+    let promise = this.store.findCandidates(query, candidateOptions, sink, loadDocuments).then(async (results) => {
       if (candidatesAlreadyFiltered) {
         return results;
       }
@@ -277,6 +288,9 @@ export class SengoCollection<T> {
       promise = promise.then(docs => {
         return sort<WithId<T>>(options.sort!)(docs);
       });
+    }
+    if(options?.skip !== undefined && options.skip > 0) {
+      promise = promise.then(docs => docs.slice(options.skip));
     }
     if(options?.limit !== undefined && options.limit > 0) {
       promise = promise.then(docs => docs.slice(0, options.limit));
@@ -673,59 +687,4 @@ function applyCountWindow<T>(docs: T[], skip?: number, limit?: number): T[] {
     return afterSkip.slice(0, limit);
   }
   return afterSkip;
-}
-
-class LoadCursor<T> implements FindCursor<T> {
-  private _docs: T[] | undefined;
-  private _index: number = 0;
-  private _closed: boolean = false;
-  private _loader: () => Promise<T[]>;
-
-  constructor(loader: () => Promise<T[]>) {
-    this._loader = loader;
-  }
-
-  private async ensureLoaded() {
-    if (!this._docs) {
-      const currentDocs = await this._loader();
-      if(!this._docs) {
-        this._docs = currentDocs;
-        this._index = 0;
-      } else if (this._docs !== currentDocs) {
-        logger.warn('LoadCursor: Detected concurrent searching resulting in different document sets.');
-      }
-    }
-  }
-
-  public async next(): Promise<T | null> {
-    await this.ensureLoaded();
-    if (this._docs && this._index < this._docs.length) {
-      return this._docs[this._index++];
-    }
-    return null;
-  }
-
-  public async toArray(): Promise<T[]> {
-    await this.ensureLoaded();
-    if (!this._docs) return [];
-    const remaining = this._docs.slice(this._index);
-    this._index = this._docs.length;
-    return remaining;
-  }
-
-  public async close(): Promise<void> {
-    this._closed = true;
-  }
-
-  public async hasNext(): Promise<boolean> {
-    await this.ensureLoaded();
-    return !this._closed && !!this._docs && this._index < this._docs.length;
-  }
-
-  public async *[Symbol.asyncIterator](): AsyncGenerator<T, void, unknown> {
-    let doc;
-    while ((doc = await this.next()) !== null) {
-      yield doc;
-    }
-  }
 }
