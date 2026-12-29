@@ -127,6 +127,13 @@ This section lists options supported by each client command, including commands 
     - updateOne by _id in [client/tests/client/write/updateOne-byId.test.ts](../client/tests/client/write/updateOne-byId.test.ts#L16)
     - upsert and $setOnInsert in [client/tests/sengo-test-future-phases/upsert.test.ts](../client/tests/sengo-test-future-phases/upsert.test.ts#L1)
   - Returns `acknowledged`, `matchedCount`, `modifiedCount`, `upsertedCount`, and `upsertedId` (`null` when no upsert occurred).
+- SengoCollection.replaceOne(filter, replacement, options?)
+  - Replaces the first matching document while preserving its `_id`.
+  - Rejects update-operator documents and replacement `_id` values that differ from the matched or upsert filter `_id`.
+  - `options.upsert` inserts replacement contents when no document matches and inherits a direct `_id` from the filter when present.
+  - `options.explain` reports write and index-maintenance costs.
+  - Implementation: [client/src/client/write/collection.ts](../client/src/client/write/collection.ts) and [client/src/client/write/replace.ts](../client/src/client/write/replace.ts)
+  - Test: [client/tests/client/write/replaceOne.test.ts](../client/tests/client/write/replaceOne.test.ts)
 - SengoCollection.updateMany(filter, update, options?)
   - Supported options/args:
     - filter required

@@ -18,10 +18,17 @@ import type {
   InsertManyOptions,
   InsertManyResult,
   InsertOneResult,
+  ReplaceOptions,
+  ReplaceResult,
   UpdateOptions,
   UpdateResult,
 } from './types';
 import { applyUpdate, createUpsertDocument, validateUpdate } from './update';
+import {
+  buildReplacement,
+  replacementIdFromFilter,
+  validateReplacement,
+} from './replace';
 import { rollbackUniqueIndexes, serializeStoreWrite } from './write';
 
 type WriteCollection<T> = {
@@ -170,6 +177,107 @@ export class CollectionWrite<T> {
     options?: UpdateOptions,
   ): Promise<UpdateResult | ExplainResult<UpdateResult>> {
     return this.updateDocuments(filter, update, options, true);
+  }
+
+  replaceOne(
+    filter: Record<string, any>,
+    replacement: Record<string, any>,
+    options: ReplaceOptions & { explain: ExplainVerbosity },
+  ): Promise<ExplainResult<ReplaceResult>>;
+  replaceOne(
+    filter: Record<string, any>,
+    replacement: Record<string, any>,
+    options?: ReplaceOptions,
+  ): Promise<ReplaceResult>;
+  async replaceOne(
+    filter: Record<string, any>,
+    replacement: Record<string, any>,
+    options?: ReplaceOptions,
+  ): Promise<ReplaceResult | ExplainResult<ReplaceResult>> {
+    const sink = createExplainSink({
+      opType: 'replaceOne',
+      namespace: this.collection.name,
+      verbosity: options?.explain,
+      hasSort: false,
+      hasLimit: false,
+      collectionName: this.collection.name,
+    });
+    const startMs = Date.now();
+
+    try {
+      validateReplacement(replacement);
+      const outcome = await serializeStoreWrite(this.collection.store, async () => {
+        const result: ReplaceResult = {
+          acknowledged: true,
+          matchedCount: 0,
+          modifiedCount: 0,
+          upsertedCount: 0,
+          upsertedId: null,
+        };
+        const found = await this.collection.find(filter).next();
+        if (!found) {
+          if (!options?.upsert) {
+            return {
+              result,
+              documentWrites: 0,
+              indexNames: [],
+              indexEntryUpdatesCount: 0,
+            };
+          }
+
+          const replacementDocument = buildReplacement<T>(
+            replacement,
+            replacementIdFromFilter(filter),
+          );
+          const indexNames = await insertDocument(
+            this.collection.store,
+            replacementDocument,
+          );
+          result.upsertedId = replacementDocument._id;
+          result.upsertedCount = 1;
+          return {
+            result,
+            documentWrites: 1,
+            indexNames,
+            indexEntryUpdatesCount: indexNames.length,
+          };
+        }
+
+        const replacementDocument = buildReplacement<T>(
+          replacement,
+          found._id,
+        );
+        const indexes = await this.collection.store.getIndexes();
+        await this.modifyDocument({
+          doc: found,
+          filter,
+          indexes,
+          transform: () => replacementDocument,
+          skipUnchanged: false,
+        });
+        result.matchedCount = 1;
+        result.modifiedCount = 1;
+        return {
+          result,
+          documentWrites: 1,
+          indexNames: Array.from(indexes.keys()),
+          indexEntryUpdatesCount: indexes.size * 2,
+        };
+      });
+
+      sink.onWriteCost(
+        outcome.documentWrites,
+        0,
+        outcome.indexEntryUpdatesCount,
+        outcome.indexNames,
+        0,
+      );
+      sink.onOpEnd(true, Date.now() - startMs);
+      return sink.finalize(outcome.result) ?? outcome.result;
+    } catch (error) {
+      sink.onOpEnd(false, Date.now() - startMs);
+      throw error;
+    }
   }
 
   deleteOne(
@@ -337,8 +445,28 @@ export class CollectionWrite<T> {
     indexes: Map<string, CollectionIndex>,
     attempt = 0,
   ): Promise<'modified' | 'unchanged' | 'stale'> {
-    const updatedDoc = applyUpdate(doc, update);
-    if (isDeepStrictEqual(doc, updatedDoc)) return 'unchanged';
+    return this.modifyDocument({
+      doc,
+      filter,
+      indexes,
+      transform: current => applyUpdate(current, update),
+      skipUnchanged: true,
+      attempt,
+    });
+  }
+
+  private async modifyDocument(options: {
+    doc: WithId<T>;
+    filter: Record<string, any>;
+    indexes: Map<string, CollectionIndex>;
+    transform: (current: WithId<T>) => WithId<T>;
+    skipUnchanged: boolean;
+    attempt?: number;
+  }): Promise<'modified' | 'unchanged' | 'stale'> {
+    const { doc, filter, indexes, transform, skipUnchanged } = options;
+    const attempt = options.attempt ?? 0;
+    const updatedDoc = transform(doc);
+    if (skipUnchanged && isDeepStrictEqual(doc, updatedDoc)) return 'unchanged';
 
     const claimed: CollectionIndex[] = [];
     try {
@@ -354,7 +482,7 @@ export class CollectionWrite<T> {
           if (!isDeepStrictEqual(current, doc)) {
             throw new StaleUpdateSnapshotError();
           }
-          return applyUpdate(current, update);
+          return transform(current);
         },
         current => matchesDocument(current, filter),
       );
@@ -381,7 +509,11 @@ export class CollectionWrite<T> {
           throw new PreconditionFailedError('Document changed repeatedly during update');
         }
         if (!current || !matchesDocument(current, filter)) return 'stale';
-        return this.updateDocument(current, filter, update, indexes, attempt + 1);
+        return this.modifyDocument({
+          ...options,
+          doc: current,
+          attempt: attempt + 1,
+        });
       }
       throw error;
     }

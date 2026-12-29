@@ -16,6 +16,7 @@ const collectionMethods: Record<CollectionMethod, true> = {
   insertMany: true,
   insertOne: true,
   listIndexes: true,
+  replaceOne: true,
   updateMany: true,
   updateOne: true,
 };

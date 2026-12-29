@@ -17,6 +17,8 @@ import type {
   InsertManyOptions,
   InsertManyResult,
   InsertOneResult,
+  ReplaceOptions,
+  ReplaceResult,
   UpdateOptions,
   UpdateResult,
 } from './write/types';
@@ -29,6 +31,8 @@ export type {
   InsertManyOptions,
   InsertManyResult,
   InsertOneResult,
+  ReplaceOptions,
+  ReplaceResult,
   UpdateOptions,
   UpdateResult,
 } from './write/types';
@@ -144,6 +148,24 @@ export class SengoCollection<T> {
     options?: UpdateOptions,
   ): Promise<UpdateResult | ExplainResult<UpdateResult>> {
     return this.writes.updateMany(filter, update, options);
+  }
+
+  replaceOne(
+    filter: Record<string, any>,
+    replacement: Record<string, any>,
+    options: ReplaceOptions & { explain: ExplainVerbosity },
+  ): Promise<ExplainResult<ReplaceResult>>;
+  replaceOne(
+    filter: Record<string, any>,
+    replacement: Record<string, any>,
+    options?: ReplaceOptions,
+  ): Promise<ReplaceResult>;
+  replaceOne(
+    filter: Record<string, any>,
+    replacement: Record<string, any>,
+    options?: ReplaceOptions,
+  ): Promise<ReplaceResult | ExplainResult<ReplaceResult>> {
+    return this.writes.replaceOne(filter, replacement, options);
   }
 
   deleteOne(

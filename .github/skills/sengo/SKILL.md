@@ -1,6 +1,6 @@
 ---
 name: sengo
-description: 'Create valid Sengo client code for insertOne/insertMany/find/findOne/countDocuments/updateOne/updateMany/deleteOne/createIndex/dropIndex/listIndexes. Use when generating MongoDB-like queries and updates that must actually work in Sengo (supported operators, sort, limit, count, $set). For explain-plan diagnosis and index tuning, use the sengo-explain-optimizer subskill.'
+description: 'Create valid Sengo client code for insertOne/insertMany/find/findOne/countDocuments/updateOne/updateMany/replaceOne/deleteOne/createIndex/dropIndex/listIndexes. Use when generating MongoDB-like queries and updates that must actually work in Sengo (supported operators, sort, limit, count, $set). For explain-plan diagnosis and index tuning, use the sengo-explain-optimizer subskill.'
 argument-hint: 'What operation do you need (insert, find, update, delete, index), and what schema/fields are involved?'
 ---
 
@@ -37,6 +37,7 @@ Skill versioning and update policy are documented in [VERSION.md](./VERSION.md).
 - `collection.countDocuments(filter?, options?)`
 - `collection.updateOne(filter, update, options?)`
 - `collection.updateMany(filter, update, options?)`
+- `collection.replaceOne(filter, replacement, options?)`
 - `collection.deleteOne(filter)`
 - `collection.createIndex(keys)`
 - `collection.dropIndex(name)`
@@ -122,6 +123,11 @@ const guestFavorites = await collection.find({
   - updates every matching document
   - `options.upsert` inserts one document when no document matches
   - `options.explain` reports write costs
+- `replaceOne(filter, replacement, options?)`
+  - replacement contains complete document fields and must not contain update operators
+  - preserves the matched document `_id`; a different replacement `_id` is rejected
+  - `options.upsert` inserts the replacement when no document matches
+  - `options.explain` reports write costs
 - `createIndex(keys)`
   - `string` key name
   - object key spec, e.g. `{ name: 1 }`
@@ -141,7 +147,7 @@ write cannot be verified, and that S3 claim does not expire automatically.
 4. Use only the supported operators listed above.
 5. Treat `$limit` as an option (`find(..., { limit: n })`), not as a query operator.
 6. For single-document read, prefer `findOne` over `find(..., { limit: 1 })`.
-7. For updates, use supported operators; do not emit replacement-style updates or `$push` modifiers.
+7. For `updateOne` and `updateMany`, use supported operators; do not use replacement-style update documents or `$push` modifiers. Use `replaceOne` for a full replacement.
 8. Keep queries field-accurate to the provided schema.
 9. If a requested MongoDB feature is unsupported, provide the closest supported alternative and state the gap.
 10. Recommend only indexes that are supported and useful in Sengo's S3 index model.
@@ -149,7 +155,7 @@ write cannot be verified, and that S3 claim does not expire automatically.
 
 ## Procedure
 1. Identify intent
-- Classify request as insertOne, insertMany, find, findOne, updateOne, updateMany, deleteOne, index management, or mixed workflow.
+- Classify request as insertOne, insertMany, find, findOne, updateOne, updateMany, replaceOne, deleteOne, index management, or mixed workflow.
 
 2. Validate requested syntax against Sengo support
 - Reject/replace unsupported operators and options.

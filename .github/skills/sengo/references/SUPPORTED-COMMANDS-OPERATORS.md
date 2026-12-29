@@ -12,6 +12,7 @@ This reference is scoped to code generation for Sengo client users.
 - `collection.findOne(query, options?)`
 - `collection.updateOne(filter, update, options?)`
 - `collection.updateMany(filter, update, options?)`
+- `collection.replaceOne(filter, replacement, options?)`
 - `collection.deleteOne(filter)`
 - `collection.createIndex(keys)`
 - `collection.dropIndex(name)`
@@ -73,6 +74,11 @@ predicates alongside it to minimize S3 document fetches.
   - Updates every matching document using the same update operators as `updateOne`.
   - `options.upsert: true` inserts one document when no document matches; `$setOnInsert` applies only to that insert.
   - `options.explain`
+- `replaceOne(filter, replacement, options?)`
+  - Replaces the first matching document and preserves its `_id`.
+  - The replacement must be a document, not an update-operator document.
+  - `options.upsert` inserts the replacement when no document matches.
+  - `options.explain` reports write costs.
 
 Upsert syntax:
 

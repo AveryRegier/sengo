@@ -14,6 +14,9 @@ export type UpdateResult = {
   upsertedId: unknown | null;
 };
 
+export type ReplaceOptions = UpdateOptions;
+export type ReplaceResult = UpdateResult;
+
 export type InsertManyOptions = {
   ordered?: boolean;
   explain?: ExplainVerbosity;

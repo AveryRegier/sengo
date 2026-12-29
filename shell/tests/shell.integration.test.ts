@@ -63,6 +63,7 @@ describe('Sengo Shell exit/quit commands', () => {
       'insertMany',
       'insertOne',
       'listIndexes',
+      'replaceOne',
       'updateMany',
       'updateOne',
     ]);
