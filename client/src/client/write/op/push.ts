@@ -26,7 +26,7 @@ function sortFor(value: unknown): number | Record<string, number> | undefined {
   if (value === 1 || value === -1) return value;
   if (isDocument(value)
       && Object.values(value).every(direction => direction === 1 || direction === -1)) {
-    return value;
+    return value as Record<string, number>;
   }
   throw serverError('$push $sort must be 1, -1, or an object of field directions', 2);
 }
@@ -66,9 +66,11 @@ function sortedValues(values: unknown[], spec: number | Record<string, number>):
     return sortDocuments(spec as Record<string, 1 | -1>)(values);
   }
   return values.sort((left, right) => {
-    if (left === right) return 0;
-    if (left < right) return -spec;
-    if (left > right) return spec;
+    const comparableLeft = left as string | number | bigint;
+    const comparableRight = right as string | number | bigint;
+    if (comparableLeft === comparableRight) return 0;
+    if (comparableLeft < comparableRight) return -spec;
+    if (comparableLeft > comparableRight) return spec;
     return 0;
   });
 }

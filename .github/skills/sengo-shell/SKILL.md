@@ -165,8 +165,13 @@ Update all matching documents using `$set`:
 sengo> updateMany {"status": "pending"} {"$set": {"status": "active"}}
 ```
 
-Both update methods also support `$inc`, `$unset`, and single-value `$push`.
-`$push` modifiers such as `$each` are not supported.
+Both update methods also support `$inc`, `$unset`, and `$push`.
+`$push` supports one value or `$each` with `$position`, `$sort`, and `$slice`.
+Modifiers apply in position, sort, slice order regardless of object key order:
+
+```
+sengo> updateOne {"_id": "12345"} {"$push": {"scores": {"$each": [3, 4], "$position": 0, "$sort": -1, "$slice": 5}}}
+```
 
 Returns:
 ```json

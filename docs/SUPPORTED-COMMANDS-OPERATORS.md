@@ -375,17 +375,18 @@ These fields are the contract the AI skill should use when deciding whether a qu
 - `$inc` increments numeric fields, creating missing fields; nonnumeric fields fail.
 - `$unset` removes fields; missing fields are unchanged.
 - `$push` appends one value to an array or creates an array when missing. Array values are appended as a single element.
+  An operand with `$each` appends multiple values without flattening them. `$position` selects the insertion point, `$sort` orders the resulting array, and `$slice` keeps the requested first or last elements. Modifier processing is always `$position`, `$sort`, then `$slice`; without `$each`, modifier-shaped objects are appended literally.
 - `$addToSet` appends values not already present or creates an array when missing. `$each` accepts multiple values; array and document values are compared without flattening.
 - `$pull` removes every array element matching an exact value or supported field-operator condition. Missing fields are unchanged; non-array targets fail.
 - `$pullAll` removes every array element exactly matching any listed value. Its operand must be an array; missing fields and empty operands are unchanged.
 - `$pop` removes the first (`-1`) or last (`1`) array element. Missing fields and empty arrays are unchanged; non-array targets fail.
-- These operators accept dotted paths and numeric array positions; positional operators and `$push` modifiers such as `$each` are not supported.
+- These operators accept dotted paths and numeric array positions; positional update operators are not supported.
 - Implementation: [update.ts](../client/src/client/write/update.ts).
-- Tests: [write-parity.test.ts](../client/tests/client/write/write-parity.test.ts), [updateMany.test.ts](../client/tests/client/write/updateMany.test.ts), [pull.test.ts](../client/tests/client/write/op/pull.test.ts), [pullAll.test.ts](../client/tests/client/write/op/pullAll.test.ts), [pop.test.ts](../client/tests/client/write/op/pop.test.ts).
+- Tests: [write-parity.test.ts](../client/tests/client/write/write-parity.test.ts), [each.test.ts](../client/tests/client/write/op/each.test.ts), [position.test.ts](../client/tests/client/write/op/position.test.ts), [slice.test.ts](../client/tests/client/write/op/slice.test.ts), [sort.test.ts](../client/tests/client/write/op/sort.test.ts), [pull.test.ts](../client/tests/client/write/op/pull.test.ts), [pullAll.test.ts](../client/tests/client/write/op/pullAll.test.ts), [pop.test.ts](../client/tests/client/write/op/pop.test.ts).
 
 Current limitation:
 
-- Replacement documents, update pipelines, positional update operators, and `$push` modifiers are rejected.
+- Replacement documents, update pipelines, and positional update operators are rejected.
 
 ## Query Options
 

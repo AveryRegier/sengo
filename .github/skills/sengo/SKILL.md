@@ -116,7 +116,7 @@ const guestFavorites = await collection.find({
   - `options.limit`
   - `options.explain`
 - `updateOne(filter, update, options?)`
-  - update document supports `$set`, `$setOnInsert`, `$inc`, `$unset`, `$push` (single value, no modifiers), `$addToSet` (with optional `$each`), `$pull`, `$pullAll`, and `$pop` (`-1` or `1`)
+  - update document supports `$set`, `$setOnInsert`, `$inc`, `$unset`, `$push` (single value or `$each` with `$position`, `$sort`, and `$slice`), `$addToSet` (with optional `$each`), `$pull`, `$pullAll`, and `$pop` (`-1` or `1`)
   - `options.upsert` inserts when no document matches
   - `options.explain` reports write costs
 - `updateMany(filter, update, options?)`
@@ -152,7 +152,7 @@ write cannot be verified, and that S3 claim does not expire automatically.
 4. Use only the supported operators listed above.
 5. Treat `$limit` as an option (`find(..., { limit: n })`), not as a query operator.
 6. For single-document read, prefer `findOne` over `find(..., { limit: 1 })`.
-7. For `updateOne` and `updateMany`, use supported operators; do not use replacement-style update documents or `$push` modifiers. Use `replaceOne` for a full replacement.
+7. For `updateOne` and `updateMany`, use supported operators; do not use replacement-style update documents. `$push` modifiers require `$each`.
 8. Keep queries field-accurate to the provided schema.
 9. If a requested MongoDB feature is unsupported, provide the closest supported alternative and state the gap.
 10. Recommend only indexes that are supported and useful in Sengo's S3 index model.
@@ -280,6 +280,23 @@ await collection.updateMany(
 );
 ```
 
+### Append, sort, and trim array values
+```ts
+await collection.updateOne(
+  { _id: 'queue-1' },
+  {
+    $push: {
+      jobs: {
+        $each: [{ priority: 1 }, { priority: 3 }],
+        $position: 0,
+        $sort: { priority: -1 },
+        $slice: 10
+      }
+    }
+  }
+);
+```
+
 ### UpdateOne with upsert
 ```ts
 const updateResult = await collection.updateOne(
@@ -310,7 +327,7 @@ await collection.dropIndex(indexName);
 ```
 
 ## Unsupported Request Handling
-If user asks for unsupported features (for example aggregation pipelines, `$push` modifiers, `bulkWrite`, transactions):
+If user asks for unsupported features (for example aggregation pipelines, `bulkWrite`, transactions):
 - Say that feature is not in current Sengo support surface.
 - Provide nearest supported rewrite using available commands/operators.
 - Keep generated code executable with existing Sengo APIs.
