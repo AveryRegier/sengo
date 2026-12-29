@@ -23,7 +23,7 @@ import type { ExplainSink } from '../../client/explain.js';
 import { getOperator } from '../../client/search/expr/index.js';
 import { isRegularExpression, matchesRegex } from '../../client/search/expr/regex.js';
 import { matchesDocument } from '../../client/search/queryFilter.js';
-import { EJSON } from 'bson';
+import { Timestamp } from 'bson';
 import { QueryOptimizer } from '../../client/search/queryOptimizer.js';
 import { sort } from '../../util/sort.js';
 
@@ -443,7 +443,7 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
       const result = await this.s3.send(new GetObjectCommand(args));
       if (!result || !result.Body) return null; //throw Object.assign(new MongoServerError('Not found'), { name: 'NoSuchKey' });
       const data = await getBodyAsString(result);
-      return EJSON.parse(data);
+      return parseDocument<WithId<T>>(data);
     } catch (err: any) {
       if (err.name === 'TimeoutError' || err.name === 'NetworkingError' || /network|timeout|etimedout|econnrefused/i.test(err.message)) {
         throw new MongoNetworkError(err.message || 'Network error');
@@ -630,7 +630,7 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
   private async replaceOneInternal(filter: Record<string, any>, doc: Record<string, any>, options?: { ifMatch?: string; ifNoneMatch?: string }): Promise<void> {
     const id = filter._id ?? doc._id;
     const key = this.id2key(id);
-    const body = EJSON.stringify(doc);
+    const body = serializeDocument(doc);
 
     try {
       const args = {
@@ -668,7 +668,7 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
       const result = await this.s3.send(new GetObjectCommand(args));
       if (!result || !result.Body) return null;
       const data = await getBodyAsString(result);
-      const doc = EJSON.parse(data);
+      const doc = parseDocument<WithId<T>>(data);
       const etag = result.ETag || '';
       return { doc, etag };
     } catch (err: any) {
@@ -727,7 +727,7 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
   async insertOne(id: any, doc: WithId<T>): Promise<void> {
     const logger = getLogger();
     const key = this.id2key(id);
-    const body = EJSON.stringify(doc);
+    const body = serializeDocument(doc);
     try {
       logger.debug('Inserting document with duplicate check', { _id: id });
       // Use IfNoneMatch: '*' to ensure the document doesn't already exist
@@ -758,7 +758,7 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
           }
         }
 
-        if (stored && EJSON.stringify(stored) === body) {
+        if (stored && serializeDocument(stored) === body) {
           throw new MongoWriteOutcomeUnknownError(
             `A document matching insert ${id} exists, but it is unknown whether this attempt created it; any unique index claims were retained`,
             {
@@ -792,9 +792,44 @@ async function getBodyAsString(result: GetObjectCommandOutput): Promise<string> 
   return data;
 }
 
+function serializeDocument(document: Record<string, any>): string {
+  return JSON.stringify(document, function (_key, value) {
+    const original = this[_key];
+    if (original instanceof Date) {
+      return { $date: original.toISOString() };
+    }
+    if (original instanceof Timestamp) {
+      return { $timestamp: { t: original.t, i: original.i } };
+    }
+    return value;
+  });
+}
+
+function parseDocument<T>(json: string): T {
+  return JSON.parse(json, (_key, value) => {
+    if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+      return value;
+    }
+    const keys = Object.keys(value);
+    if (keys.length === 1 && keys[0] === '$date' && typeof value.$date === 'string') {
+      return new Date(value.$date);
+    }
+    if (keys.length === 1 && keys[0] === '$timestamp'
+        && value.$timestamp !== null && typeof value.$timestamp === 'object'
+        && typeof value.$timestamp.t === 'number'
+        && typeof value.$timestamp.i === 'number') {
+      return new Timestamp({ t: value.$timestamp.t, i: value.$timestamp.i });
+    }
+    return value;
+  });
+}
+
 function supportsLookupValue(value: any): boolean {
   if (value === undefined || value === null) {
     return false;
+  }
+  if (value instanceof Date) {
+    return true;
   }
   if (typeof value === 'object' && !Array.isArray(value)) {
     if (isRegularExpression(value)) {

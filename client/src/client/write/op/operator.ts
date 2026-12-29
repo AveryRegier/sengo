@@ -9,6 +9,7 @@ export type UpdateOperator = {
     current: unknown,
     operand: unknown,
     exists: boolean,
+    context?: { operationTime: Date },
   ): { value: unknown; remove?: boolean; unchanged?: boolean };
   insertOnly?: boolean;
 };

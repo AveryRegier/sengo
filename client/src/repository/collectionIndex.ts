@@ -409,7 +409,7 @@ export class IndexEntry {
     // Handle both formats: old format ["id1", "id2"] and new format [["id1", sortVal1], ["id2", sortVal2]]
     if (parsed.length > 0 && Array.isArray(parsed[0])) {
       // New format with sort values - trust the order from storage
-      this.hasCompleteSortValues = parsed.every(entry =>
+      this.hasCompleteSortValues = parsed.every((entry: unknown) =>
         Array.isArray(entry) && entry[2] === true);
       for (const entry of parsed) {
         const [id, sortValue] = entry;
@@ -1028,6 +1028,12 @@ export abstract class BaseCollectionIndex implements CollectionIndex {
       return this.unique && valueToFind === null
         ? [encodeUniqueIndexPathComponent(null)]
         : null;
+    }
+
+    if (valueToFind instanceof Date) {
+      return this.unique
+        ? [encodeUniqueIndexPathComponent(valueToFind)]
+        : [`${valueToFind}`];
     }
 
     if (typeof valueToFind === 'object' && !Array.isArray(valueToFind)) {

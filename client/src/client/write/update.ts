@@ -3,6 +3,7 @@ import { literalEqualityValue } from '../search/expr';
 import { ObjectId } from 'bson';
 import { MongoServerError } from '../../errors';
 import { addToSetOperator } from './op/addToSet';
+import { currentDateOperator } from './op/currentDate';
 import { incOperator } from './op/inc';
 import { maxOperator } from './op/max';
 import { minOperator } from './op/min';
@@ -23,6 +24,7 @@ const operators: Record<string, UpdateOperator> = {
   $set: setOperator,
   $setOnInsert: setOnInsertOperator,
   $inc: incOperator,
+  $currentDate: currentDateOperator,
   $max: maxOperator,
   $min: minOperator,
   $mul: mulOperator,
@@ -66,7 +68,13 @@ export function validateUpdate(update: Document): void {
   }
 }
 
-function updatePath(document: Document, path: string, operator: UpdateOperator, operand: unknown): Document {
+function updatePath(
+  document: Document,
+  path: string,
+  operator: UpdateOperator,
+  operand: unknown,
+  operationTime: Date,
+): Document {
   if (!operator.apply) {
     throw new MongoServerError('Update operator requires document-level application');
   }
@@ -79,7 +87,7 @@ function updatePath(document: Document, path: string, operator: UpdateOperator, 
     }
     const exists = Object.prototype.hasOwnProperty.call(current, segment);
     if (depth === segments.length - 1) {
-      const change = apply(current[segment], operand, exists);
+      const change = apply(current[segment], operand, exists, { operationTime });
       if (change.unchanged) return current;
       if (change.remove && !exists) return current;
       const copy = Array.isArray(current) ? current.slice() : { ...current };
@@ -115,7 +123,12 @@ function updatePath(document: Document, path: string, operator: UpdateOperator, 
   return visit(document, 0);
 }
 
-export function applyUpdate<T extends Document>(document: T, update: Document, inserting = false): T {
+export function applyUpdate<T extends Document>(
+  document: T,
+  update: Document,
+  options: { inserting?: boolean; operationTime?: Date } = {},
+): T {
+  const { inserting = false, operationTime = new Date() } = options;
   let result: Document = document;
   for (const [name, fields] of Object.entries(update)) {
     const operator = operators[name];
@@ -123,7 +136,7 @@ export function applyUpdate<T extends Document>(document: T, update: Document, i
     for (const [path, operand] of Object.entries(fields)) {
       result = operator.applyDocument
         ? operator.applyDocument(result, path, operand)
-        : updatePath(result, path, operator, operand);
+        : updatePath(result, path, operator, operand, operationTime);
     }
   }
   if (!inserting && !isDeepStrictEqual(result._id, document._id)) {
@@ -132,7 +145,11 @@ export function applyUpdate<T extends Document>(document: T, update: Document, i
   return result as T;
 }
 
-export function createUpsertDocument(filter: Document, update: Document): Document {
+export function createUpsertDocument(
+  filter: Document,
+  update: Document,
+  options: { operationTime?: Date } = {},
+): Document {
   const equalityFields: Document = Object.create(null);
   for (const [field, value] of Object.entries(filter)) {
     if (field.startsWith('$')) continue;
@@ -140,8 +157,14 @@ export function createUpsertDocument(filter: Document, update: Document): Docume
     if (equality) equalityFields[field] = equality.value;
   }
   validateUpdate({ $set: equalityFields });
-  const upsertDocument = applyUpdate<Document>({}, { $set: equalityFields }, true);
-  const result = applyUpdate(upsertDocument, update, true);
+  const upsertDocument = applyUpdate<Document>({}, { $set: equalityFields }, {
+    inserting: true,
+    operationTime: options.operationTime,
+  });
+  const result = applyUpdate(upsertDocument, update, {
+    inserting: true,
+    operationTime: options.operationTime,
+  });
   if (result._id === undefined) {
     result._id = new ObjectId().toString();
   }

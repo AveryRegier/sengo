@@ -434,6 +434,7 @@ export class CollectionWrite<T> {
 
     try {
       validateUpdate(update);
+      const operationTime = new Date();
       const outcome = await serializeStoreWrite(this.collection.store, async () => {
         const docs = await this.collection.find(filter).toArray();
         const result: UpdateResult = {
@@ -453,7 +454,7 @@ export class CollectionWrite<T> {
             };
           }
 
-          const upsertDocument = createUpsertDocument(filter, update);
+          const upsertDocument = createUpsertDocument(filter, update, { operationTime });
           const indexNames = await insertDocument(
             this.collection.store,
             upsertDocument as WithId<T>,
@@ -473,7 +474,13 @@ export class CollectionWrite<T> {
         const updatedIndexNames = new Set<string>();
 
         for (const doc of many ? docs : docs.slice(0, 1)) {
-          const status = await this.updateDocument(doc, filter, update, indexes);
+          const status = await this.updateDocument(
+            doc,
+            filter,
+            update,
+            indexes,
+            operationTime,
+          );
           if (status === 'stale') continue;
           result.matchedCount += 1;
           if (status === 'unchanged') continue;
@@ -512,13 +519,14 @@ export class CollectionWrite<T> {
     filter: Record<string, any>,
     update: Record<string, any>,
     indexes: Map<string, CollectionIndex>,
+    operationTime: Date,
     attempt = 0,
   ): Promise<'modified' | 'unchanged' | 'stale'> {
     return this.modifyDocument({
       doc,
       filter,
       indexes,
-      transform: current => applyUpdate(current, update),
+      transform: current => applyUpdate(current, update, { operationTime }),
       skipUnchanged: true,
       attempt,
     });
