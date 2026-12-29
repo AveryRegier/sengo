@@ -7,6 +7,7 @@ import { incOperator } from './op/inc';
 import type { UpdateOperator } from './op/operator';
 import { popOperator } from './op/pop';
 import { pullOperator } from './op/pull';
+import { pullAllOperator } from './op/pullAll';
 import { pushOperator } from './op/push';
 import { setOperator } from './op/set';
 import { setOnInsertOperator } from './op/setOnInsert';
@@ -23,6 +24,7 @@ const operators: Record<string, UpdateOperator> = {
   $addToSet: addToSetOperator,
   $pull: pullOperator,
   $pop: popOperator,
+  $pullAll: pullAllOperator,
 };
 
 export function validateUpdate(update: Document): void {

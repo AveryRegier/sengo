@@ -50,6 +50,7 @@ predicates alongside it to minimize S3 document fetches.
 - `$inc`, `$unset`, and `$push` (one appended value; `$push` modifiers are unsupported)
 - `$addToSet` (one unique value or `$each` with multiple unique values)
 - `$pull` (removes all exact values or values matching a supported field-operator condition)
+- `$pullAll` (removes all values exactly matching any value in an array operand)
 - `$pop` (removes the first or last array element using `-1` or `1`)
 - Dotted field paths and numeric array positions; positional update operators are unsupported.
 
