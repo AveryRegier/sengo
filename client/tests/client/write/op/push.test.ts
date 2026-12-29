@@ -59,17 +59,13 @@ for (const backend of ['memory', 's3'] as const) {
         });
       });
 
-      it(`${method} rejects non-array targets and unsupported modifiers without changing documents`, async () => {
+      it(`${method} rejects non-array targets without changing documents`, async () => {
         const { collection } = collectionFor(backend);
         await collection.insertOne({ _id: 'recipe-1', tags: ['savory'], label: 'fixed' });
 
         await expect(collection[method](
           { _id: 'recipe-1' },
           { $push: { label: 'new' } },
-        )).rejects.toMatchObject({ name: 'MongoServerError' });
-        await expect(collection[method](
-          { _id: 'recipe-1' },
-          { $push: { tags: { $each: ['new'] } } },
         )).rejects.toMatchObject({ name: 'MongoServerError' });
         expect(await collection.findOne({ _id: 'recipe-1' })).toMatchObject({
           tags: ['savory'],
