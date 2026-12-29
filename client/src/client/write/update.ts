@@ -3,16 +3,13 @@ import { literalEqualityValue } from '../search/expr';
 import { ObjectId } from 'bson';
 import { MongoServerError } from '../../errors';
 import { addToSetOperator } from './addToSet';
+import type { UpdateOperator } from './op/operator';
+import { setOperator } from './op/set';
 
 type Document = Record<string, any>;
-type UpdateOperator = {
-  validate?(operand: unknown): void;
-  apply(current: unknown, operand: unknown, exists: boolean): { value: unknown; remove?: boolean };
-  insertOnly?: boolean;
-};
 
 const operators: Record<string, UpdateOperator> = {
-  $set: { apply: (_current, operand) => ({ value: operand }) },
+  $set: setOperator,
   $setOnInsert: { insertOnly: true, apply: (_current, operand) => ({ value: operand }) },
   $inc: {
     validate: (operand) => {
