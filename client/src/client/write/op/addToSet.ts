@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
-import { MongoServerError } from '../../errors';
+import { MongoServerError } from '../../../errors';
+import type { UpdateOperator } from './operator';
 
 function serverError(message: string, code: number): MongoServerError {
   const error = new MongoServerError(message);
@@ -41,7 +42,7 @@ function orderedDeepEqual(left: unknown, right: unknown): boolean {
   return isDeepStrictEqual(left, right);
 }
 
-export const addToSetOperator = {
+export const addToSetOperator: UpdateOperator = {
   validate(operand: unknown): void {
     valuesFor(operand);
   },

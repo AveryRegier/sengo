@@ -2,7 +2,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { literalEqualityValue } from '../search/expr';
 import { ObjectId } from 'bson';
 import { MongoServerError } from '../../errors';
-import { addToSetOperator } from './addToSet';
+import { addToSetOperator } from './op/addToSet';
 import { incOperator } from './op/inc';
 import type { UpdateOperator } from './op/operator';
 import { pushOperator } from './op/push';
