@@ -13,23 +13,44 @@ function isDocument(value: unknown): value is Record<string, unknown> {
     && !Array.isArray(value);
 }
 
-function valuesFor(operand: unknown): unknown[] {
+type PushArguments = {
+  values: unknown[];
+  position?: number;
+};
+
+function argumentsFor(operand: unknown): PushArguments {
   if (!isDocument(operand)
       || !Object.prototype.hasOwnProperty.call(operand, '$each')) {
-    return [operand];
+    return { values: [operand] };
   }
   if (!Array.isArray(operand.$each)) {
     throw serverError('$push $each requires an array', 2);
   }
-  return operand.$each;
+  if (operand.$position !== undefined
+      && (!Number.isInteger(operand.$position) || typeof operand.$position !== 'number')) {
+    throw serverError('$push $position requires an integer', 2);
+  }
+  return {
+    values: operand.$each,
+    position: operand.$position as number | undefined,
+  };
+}
+
+function insertionIndex(length: number, position: number | undefined): number {
+  if (position === undefined) return length;
+  if (position < 0) return Math.max(0, length + position);
+  return Math.min(length, position);
 }
 
 export const pushOperator: UpdateOperator = {
-  validate: valuesFor,
+  validate: argumentsFor,
   apply: (current, operand, exists) => {
     if (exists && !Array.isArray(current)) {
       throw serverError('$push requires an array field', 2);
     }
-    return { value: [...(exists ? current as unknown[] : []), ...valuesFor(operand)] };
+    const args = argumentsFor(operand);
+    const result = [...(exists ? current as unknown[] : [])];
+    result.splice(insertionIndex(result.length, args.position), 0, ...args.values);
+    return { value: result };
   },
 };
