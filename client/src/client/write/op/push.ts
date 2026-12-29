@@ -16,6 +16,7 @@ function isDocument(value: unknown): value is Record<string, unknown> {
 type PushArguments = {
   values: unknown[];
   position?: number;
+  slice?: number;
 };
 
 function argumentsFor(operand: unknown): PushArguments {
@@ -30,9 +31,14 @@ function argumentsFor(operand: unknown): PushArguments {
       && (!Number.isInteger(operand.$position) || typeof operand.$position !== 'number')) {
     throw serverError('$push $position requires an integer', 2);
   }
+  if (operand.$slice !== undefined
+      && (!Number.isInteger(operand.$slice) || typeof operand.$slice !== 'number')) {
+    throw serverError('$push $slice requires an integer', 2);
+  }
   return {
     values: operand.$each,
     position: operand.$position as number | undefined,
+    slice: operand.$slice as number | undefined,
   };
 }
 
@@ -49,8 +55,13 @@ export const pushOperator: UpdateOperator = {
       throw serverError('$push requires an array field', 2);
     }
     const args = argumentsFor(operand);
-    const result = [...(exists ? current as unknown[] : [])];
+    let result = [...(exists ? current as unknown[] : [])];
     result.splice(insertionIndex(result.length, args.position), 0, ...args.values);
+    if (args.slice !== undefined) {
+      result = args.slice >= 0
+        ? result.slice(0, args.slice)
+        : result.slice(args.slice);
+    }
     return { value: result };
   },
 };
