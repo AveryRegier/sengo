@@ -51,14 +51,19 @@ export class S3CollectionIndex extends BaseCollectionIndex {
     }
   }
 
+  public usesKeyEnumeration(query: Record<string, any>): boolean {
+    const lookupFields = this.keys.length > 1 ? this.keys.slice(0, -1) : this.keys;
+    return lookupFields.some(({ field }) =>
+      this.requiresIndexKeyEnumeration(query[field]));
+  }
+
   public async findKeysForQueryAsync(
     query: Record<string, any>,
     sink?: ExplainSink,
     options?: import('../../client/search/types').FindOptions,
   ): Promise<string[]> {
-    const lookupFields = this.keys.length > 1 ? this.keys.slice(0, -1) : this.keys;
     const sortOnly = this.canSatisfySortOnly(query, options);
-    if (!sortOnly && !lookupFields.some(({ field }) => this.requiresIndexKeyEnumeration(query[field]))) {
+    if (!sortOnly && !this.usesKeyEnumeration(query)) {
       return this.findKeysForQuery(query, sink);
     }
 

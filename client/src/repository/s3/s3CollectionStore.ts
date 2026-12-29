@@ -244,6 +244,12 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
     addContext("index", index ? index.name : "none");
     if (index) {
       const indexKeyValues = await index.findKeysForQueryAsync(queryForIndex, sink, options);
+      if (indexKeyValues.length === 0 && index.usesKeyEnumeration(queryForIndex)) {
+        sink?.onIndexKeys(index.name, 0);
+        sink?.onIndexEntriesRead(index.name, 0, 0, 0);
+        sink?.onPlanWinner('INDEX_LOOKUP', index.name);
+        return [];
+      }
       // If findKeysForQuery returns empty array, index can't be used (missing required fields)
       if (indexKeyValues.length > 0) {
         const candidates = await index.findCandidatesForKeys(indexKeyValues, sink);
@@ -838,7 +844,10 @@ function supportsLookupValue(value: any): boolean {
     if (Array.isArray(value.$in)) {
       return true;
     }
-    return value.$eq !== undefined || value.$regex !== undefined;
+    return value.$eq !== undefined ||
+      value.$regex !== undefined ||
+      ['$gt', '$gte', '$lt', '$lte'].some(operator =>
+        Object.prototype.hasOwnProperty.call(value, operator));
   }
   return true;
 }
@@ -857,6 +866,8 @@ function supportsSingleLookupExpression(value: Record<string, any>): boolean {
   if (isRegularExpression(value)) return true;
   const keys = Object.keys(value);
   if (keys.length === 1) return true;
+  if (keys.length > 0 && keys.every(key =>
+    ['$eq', '$gt', '$gte', '$lt', '$lte'].includes(key))) return true;
   return keys.length === 2 &&
     Object.prototype.hasOwnProperty.call(value, '$regex') &&
     Object.prototype.hasOwnProperty.call(value, '$options');

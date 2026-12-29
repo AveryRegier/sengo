@@ -87,6 +87,7 @@ export interface CollectionIndex {
    * This method should be idempotent and safe to call for any update.
    */
   updateIndexOnDocumentUpdate(oldDoc: Record<string, any>, newDoc: Record<string, any>): Promise<void>;
+  getIndexMap(): Map<string, IndexEntry>;
   isBusy?(): boolean;
   getStatus?(): { pendingInserts: number; runningTasks: number; avgPersistMs: number; estTimeToClearMs: number };
   flush(): Promise<void>;
@@ -641,6 +642,11 @@ export abstract class BaseCollectionIndex implements CollectionIndex {
             $regex: value.$regex,
             ...(value.$options !== undefined ? { $options: value.$options } : {}),
           };
+        } else if (
+          ['$gt', '$gte', '$lt', '$lte'].some(operator =>
+            Object.prototype.hasOwnProperty.call(value, operator))
+        ) {
+          predicates[field] = value;
         }
       } else if (isRegularExpression(value)) {
         predicates[field] = value;
@@ -1052,12 +1058,12 @@ export abstract class BaseCollectionIndex implements CollectionIndex {
   }
 
   protected requiresIndexKeyEnumeration(value: unknown): boolean {
-    return value !== null &&
-      typeof value === 'object' &&
-      (!Array.isArray(value) &&
-        ((value as Record<string, unknown>).$exists === true ||
-          Object.prototype.hasOwnProperty.call(value, '$regex') ||
-          isRegularExpression(value)));
+    if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
+      return isRegularExpression(value) ||
+        ['$exists', '$regex', '$gt', '$gte', '$lt', '$lte']
+          .some(operator => Object.prototype.hasOwnProperty.call(value, operator));
+    }
+    return isRegularExpression(value);
   }
 
   protected entryKeyMatchesQuery(key: string, query: Record<string, any>): boolean {
@@ -1086,19 +1092,29 @@ export abstract class BaseCollectionIndex implements CollectionIndex {
           options: operand.$options,
         });
       }
-      return operand.$exists === true;
+      if (operand.$exists !== undefined) return operand.$exists === true;
+      return matchesDocument(
+        { [field]: indexedValue },
+        { [field]: operand },
+      );
     });
   }
 
   private decodedIndexKeyValue(value: string): unknown {
-    if (!this.unique) return value;
     const decoded = decodeURIComponent(value);
-    if (!decoded.startsWith('string:')) return decoded;
-    try {
-      return JSON.parse(decoded.slice('string:'.length));
-    } catch {
-      return decoded;
+    if (!this.unique) return decoded;
+    if (decoded === 'null') return null;
+    if (decoded.startsWith('number:')) return Number(decoded.slice('number:'.length));
+    if (decoded.startsWith('boolean:')) return decoded === 'boolean:true';
+    if (decoded.startsWith('date:')) return new Date(decoded.slice('date:'.length));
+    if (decoded.startsWith('string:')) {
+      try {
+        return JSON.parse(decoded.slice('string:'.length));
+      } catch {
+        return decoded;
+      }
     }
+    return decoded;
   }
 
   private indexKeyValuesEqual(indexValue: string, queryValue: unknown): boolean {
