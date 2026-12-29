@@ -6,6 +6,7 @@ import { addToSetOperator } from './op/addToSet';
 import { incOperator } from './op/inc';
 import { maxOperator } from './op/max';
 import { minOperator } from './op/min';
+import { mulOperator } from './op/mul';
 import type { UpdateOperator } from './op/operator';
 import { popOperator } from './op/pop';
 import { pullOperator } from './op/pull';
@@ -23,6 +24,7 @@ const operators: Record<string, UpdateOperator> = {
   $inc: incOperator,
   $max: maxOperator,
   $min: minOperator,
+  $mul: mulOperator,
   $unset: unsetOperator,
   $push: pushOperator,
   $addToSet: addToSetOperator,
