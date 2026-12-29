@@ -1,4 +1,5 @@
 import { MongoServerError } from '../../../errors';
+import { sort as sortDocuments } from '../../../util/sort';
 import type { UpdateOperator } from './operator';
 
 function serverError(message: string, code: number): MongoServerError {
@@ -16,8 +17,19 @@ function isDocument(value: unknown): value is Record<string, unknown> {
 type PushArguments = {
   values: unknown[];
   position?: number;
+  sort?: number | Record<string, number>;
   slice?: number;
 };
+
+function sortFor(value: unknown): number | Record<string, number> | undefined {
+  if (value === undefined) return undefined;
+  if (value === 1 || value === -1) return value;
+  if (isDocument(value)
+      && Object.values(value).every(direction => direction === 1 || direction === -1)) {
+    return value;
+  }
+  throw serverError('$push $sort must be 1, -1, or an object of field directions', 2);
+}
 
 function argumentsFor(operand: unknown): PushArguments {
   if (!isDocument(operand)
@@ -38,6 +50,7 @@ function argumentsFor(operand: unknown): PushArguments {
   return {
     values: operand.$each,
     position: operand.$position as number | undefined,
+    sort: sortFor(operand.$sort),
     slice: operand.$slice as number | undefined,
   };
 }
@@ -46,6 +59,18 @@ function insertionIndex(length: number, position: number | undefined): number {
   if (position === undefined) return length;
   if (position < 0) return Math.max(0, length + position);
   return Math.min(length, position);
+}
+
+function sortedValues(values: unknown[], spec: number | Record<string, number>): unknown[] {
+  if (typeof spec !== 'number') {
+    return sortDocuments(spec as Record<string, 1 | -1>)(values);
+  }
+  return values.sort((left, right) => {
+    if (left === right) return 0;
+    if (left < right) return -spec;
+    if (left > right) return spec;
+    return 0;
+  });
 }
 
 export const pushOperator: UpdateOperator = {
@@ -57,6 +82,7 @@ export const pushOperator: UpdateOperator = {
     const args = argumentsFor(operand);
     let result = [...(exists ? current as unknown[] : [])];
     result.splice(insertionIndex(result.length, args.position), 0, ...args.values);
+    if (args.sort !== undefined) result = sortedValues(result, args.sort);
     if (args.slice !== undefined) {
       result = args.slice >= 0
         ? result.slice(0, args.slice)
