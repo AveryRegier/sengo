@@ -118,7 +118,7 @@ This section lists options supported by each client command, including commands 
   - Supported options/args:
     - filter required
     - update required
-    - supported update operators: `$set`, `$setOnInsert`, `$inc`, `$unset`, and `$push`
+    - supported update operators: `$set`, `$setOnInsert`, `$inc`, `$unset`, `$push`, and `$addToSet`
     - options.upsert inserts a document when no document matches
     - options.explain supports queryPlanner, executionStats, and allPlansExecution
   - Implementation:
@@ -375,6 +375,7 @@ These fields are the contract the AI skill should use when deciding whether a qu
 - `$inc` increments numeric fields, creating missing fields; nonnumeric fields fail.
 - `$unset` removes fields; missing fields are unchanged.
 - `$push` appends one value to an array or creates an array when missing. Array values are appended as a single element.
+- `$addToSet` appends values not already present or creates an array when missing. `$each` accepts multiple values; array and document values are compared without flattening.
 - These operators accept dotted paths and numeric array positions; positional operators and `$push` modifiers such as `$each` are not supported.
 - Implementation: [update.ts](../client/src/client/write/update.ts).
 - Tests: [write-parity.test.ts](../client/tests/client/write/write-parity.test.ts), [updateMany.test.ts](../client/tests/client/write/updateMany.test.ts).

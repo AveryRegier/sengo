@@ -2,9 +2,11 @@ import { isDeepStrictEqual } from 'node:util';
 import { literalEqualityValue } from '../search/expr';
 import { ObjectId } from 'bson';
 import { MongoServerError } from '../../errors';
+import { addToSetOperator } from './addToSet';
 
 type Document = Record<string, any>;
 type UpdateOperator = {
+  validate?(operand: unknown): void;
   apply(current: unknown, operand: unknown, exists: boolean): { value: unknown; remove?: boolean };
   insertOnly?: boolean;
 };
@@ -13,6 +15,11 @@ const operators: Record<string, UpdateOperator> = {
   $set: { apply: (_current, operand) => ({ value: operand }) },
   $setOnInsert: { insertOnly: true, apply: (_current, operand) => ({ value: operand }) },
   $inc: {
+    validate: (operand) => {
+      if (typeof operand !== 'number') {
+        throw new MongoServerError('$inc requires numeric values');
+      }
+    },
     apply: (current, operand, exists) => {
       if (typeof operand !== 'number' || (exists && typeof current !== 'number')) {
         throw new MongoServerError('$inc requires numeric values');
@@ -22,6 +29,12 @@ const operators: Record<string, UpdateOperator> = {
   },
   $unset: { apply: () => ({ value: undefined, remove: true }) },
   $push: {
+    validate: (operand) => {
+      if (operand !== null && typeof operand === 'object'
+          && !Array.isArray(operand) && Object.keys(operand).some(key => key.startsWith('$'))) {
+        throw new MongoServerError('$push modifiers are not supported');
+      }
+    },
     apply: (current, operand, exists) => {
       if (exists && !Array.isArray(current)) {
         throw new MongoServerError('$push requires an array field');
@@ -33,6 +46,7 @@ const operators: Record<string, UpdateOperator> = {
       return { value: [...(exists ? current as unknown[] : []), operand] };
     },
   },
+  $addToSet: addToSetOperator,
 };
 
 export function validateUpdate(update: Document): void {
@@ -61,13 +75,7 @@ export function validateUpdate(update: Document): void {
         throw new MongoServerError(`Conflicting update path: ${path}`);
       }
       paths.push(path);
-      if (operator === '$inc' && typeof operand !== 'number') {
-        throw new MongoServerError('$inc requires numeric values');
-      }
-      if (operator === '$push' && operand !== null && typeof operand === 'object'
-          && !Array.isArray(operand) && Object.keys(operand).some(key => key.startsWith('$'))) {
-        throw new MongoServerError('$push modifiers are not supported');
-      }
+      operators[operator].validate?.(operand);
     }
   }
 }

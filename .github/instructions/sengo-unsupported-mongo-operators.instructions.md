@@ -17,6 +17,7 @@ For generated Sengo client code, validate operator and command support before fi
 - `$set`
 - `$setOnInsert` with `updateOne(..., { upsert: true })` or `updateMany(..., { upsert: true })`
 - `$inc`, `$unset`, and `$push` (single value only; no modifiers)
+- `$addToSet`, including `$each`
 
 ## Allowed Update Options
 - `updateOne(filter, update, { upsert, explain })`
@@ -39,7 +40,7 @@ For generated Sengo client code, validate operator and command support before fi
 ## Common Unsupported Features to Flag
 - Aggregation pipeline stages (`$match`, `$group`, `$project`, `$lookup`, etc.)
 - Unsupported logical/query operators not listed above
-- Unsupported update operators and modifiers (`$pull`, `$addToSet`, `$push` with `$each`, etc.)
+- Unsupported update operators and modifiers (`$pull`, `$push` with `$each`, etc.)
 - `bulkWrite` and transactions
 
 ## Source References
