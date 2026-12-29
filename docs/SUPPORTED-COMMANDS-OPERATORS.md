@@ -124,7 +124,7 @@ This section lists options supported by each client command, including commands 
   - Supported options/args:
     - filter required
     - update required
-    - supported update operators: `$set`, `$setOnInsert`, `$inc`, `$unset`, `$push`, `$addToSet`, `$pull`, `$pullAll`, and `$pop`
+    - supported update operators: `$set`, `$setOnInsert`, `$inc`, `$min`, `$unset`, `$push`, `$addToSet`, `$pull`, `$pullAll`, and `$pop`
     - options.upsert inserts a document when no document matches
     - options.explain supports queryPlanner, executionStats, and allPlansExecution
   - Implementation:
@@ -387,6 +387,7 @@ These fields are the contract the AI skill should use when deciding whether a qu
 
 - `$set` and `$setOnInsert` (the latter only when upserting).
 - `$inc` increments numeric fields, creating missing fields; nonnumeric fields fail.
+- `$min` assigns missing fields or replaces existing values only when the operand is smaller.
 - `$unset` removes fields; missing fields are unchanged.
 - `$push` appends one value to an array or creates an array when missing. Array values are appended as a single element.
   An operand with `$each` appends multiple values without flattening them. `$position` selects the insertion point, `$sort` orders the resulting array, and `$slice` keeps the requested first or last elements. Modifier processing is always `$position`, `$sort`, then `$slice`; without `$each`, modifier-shaped objects are appended literally.

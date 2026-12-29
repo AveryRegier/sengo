@@ -37,6 +37,20 @@ export class S3CollectionIndex extends BaseCollectionIndex {
     return this.indexEntryCache;
   }
 
+  public override async updateIndexOnDocumentUpdate(
+    oldDoc: Record<string, any>,
+    newDoc: Record<string, any>,
+  ): Promise<void> {
+    await super.updateIndexOnDocumentUpdate(oldDoc, newDoc);
+    for (const key of new Set([
+      ...this.makeAllIndexEntryKeys(oldDoc),
+      ...this.makeAllIndexEntryKeys(newDoc),
+    ])) {
+      this.indexEntryCache.delete(key);
+      this.entryStates.delete(key);
+    }
+  }
+
   public async findKeysForQueryAsync(
     query: Record<string, any>,
     sink?: ExplainSink,

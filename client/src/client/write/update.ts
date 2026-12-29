@@ -4,6 +4,7 @@ import { ObjectId } from 'bson';
 import { MongoServerError } from '../../errors';
 import { addToSetOperator } from './op/addToSet';
 import { incOperator } from './op/inc';
+import { minOperator } from './op/min';
 import type { UpdateOperator } from './op/operator';
 import { popOperator } from './op/pop';
 import { pullOperator } from './op/pull';
@@ -19,6 +20,7 @@ const operators: Record<string, UpdateOperator> = {
   $set: setOperator,
   $setOnInsert: setOnInsertOperator,
   $inc: incOperator,
+  $min: minOperator,
   $unset: unsetOperator,
   $push: pushOperator,
   $addToSet: addToSetOperator,

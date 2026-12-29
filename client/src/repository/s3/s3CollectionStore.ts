@@ -23,6 +23,7 @@ import type { ExplainSink } from '../../client/explain.js';
 import { getOperator } from '../../client/search/expr/index.js';
 import { isRegularExpression, matchesRegex } from '../../client/search/expr/regex.js';
 import { matchesDocument } from '../../client/search/queryFilter.js';
+import { EJSON } from 'bson';
 import { QueryOptimizer } from '../../client/search/queryOptimizer.js';
 import { sort } from '../../util/sort.js';
 
@@ -442,7 +443,7 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
       const result = await this.s3.send(new GetObjectCommand(args));
       if (!result || !result.Body) return null; //throw Object.assign(new MongoServerError('Not found'), { name: 'NoSuchKey' });
       const data = await getBodyAsString(result);
-      return JSON.parse(data);
+      return EJSON.parse(data);
     } catch (err: any) {
       if (err.name === 'TimeoutError' || err.name === 'NetworkingError' || /network|timeout|etimedout|econnrefused/i.test(err.message)) {
         throw new MongoNetworkError(err.message || 'Network error');
@@ -629,7 +630,7 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
   private async replaceOneInternal(filter: Record<string, any>, doc: Record<string, any>, options?: { ifMatch?: string; ifNoneMatch?: string }): Promise<void> {
     const id = filter._id ?? doc._id;
     const key = this.id2key(id);
-    const body = JSON.stringify(doc);
+    const body = EJSON.stringify(doc);
 
     try {
       const args = {
@@ -667,7 +668,7 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
       const result = await this.s3.send(new GetObjectCommand(args));
       if (!result || !result.Body) return null;
       const data = await getBodyAsString(result);
-      const doc = JSON.parse(data);
+      const doc = EJSON.parse(data);
       const etag = result.ETag || '';
       return { doc, etag };
     } catch (err: any) {
@@ -726,7 +727,7 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
   async insertOne(id: any, doc: WithId<T>): Promise<void> {
     const logger = getLogger();
     const key = this.id2key(id);
-    const body = JSON.stringify(doc);
+    const body = EJSON.stringify(doc);
     try {
       logger.debug('Inserting document with duplicate check', { _id: id });
       // Use IfNoneMatch: '*' to ensure the document doesn't already exist
@@ -757,7 +758,7 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
           }
         }
 
-        if (stored && JSON.stringify(stored) === body) {
+        if (stored && EJSON.stringify(stored) === body) {
           throw new MongoWriteOutcomeUnknownError(
             `A document matching insert ${id} exists, but it is unknown whether this attempt created it; any unique index claims were retained`,
             {
