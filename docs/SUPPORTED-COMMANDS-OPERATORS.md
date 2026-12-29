@@ -31,6 +31,9 @@ Supported operations with explain:
 - `insertMany(documents, { explain: '...' })`
 - `updateOne(filter, update, { explain: '...' })`
 - `updateMany(filter, update, { explain: '...' })`
+- `findOneAndUpdate(filter, update, { explain: '...' })`
+- `findOneAndReplace(filter, replacement, { explain: '...' })`
+- `findOneAndDelete(filter, { explain: '...' })`
 - `deleteOne(filter, { explain: '...' })`
 - `deleteMany(filter, { explain: '...' })`
 
@@ -141,6 +144,21 @@ This section lists options supported by each client command, including commands 
     - updateOne by _id in [client/tests/client/write/updateOne-byId.test.ts](../client/tests/client/write/updateOne-byId.test.ts#L16)
     - upsert and $setOnInsert in [client/tests/sengo-test-future-phases/upsert.test.ts](../client/tests/sengo-test-future-phases/upsert.test.ts#L1)
   - Returns `acknowledged`, `matchedCount`, `modifiedCount`, `upsertedCount`, and `upsertedId` (`null` when no upsert occurred).
+- SengoCollection.findOneAndUpdate(filter, update, options?)
+  - Selects one matching document, optionally using `options.sort`.
+  - Returns the selected document before the update by default; `returnDocument: 'after'` returns the updated snapshot.
+  - `options.projection` applies to the returned document only.
+  - `options.upsert` inserts from equality fields in the filter and the update when no document matches. Upsert returns `null` for `before` mode and the inserted document for `after` mode.
+  - `options.explain` reports the indexed selection plan and write cost.
+  - Implementation: [client/src/client/write/collection.ts](../client/src/client/write/collection.ts)
+  - Tests: [client/tests/client/write/findOneAndUpdate.test.ts](../client/tests/client/write/findOneAndUpdate.test.ts)
+- SengoCollection.findOneAndReplace(filter, replacement, options?)
+  - Selects one matching document with optional `options.sort` and replaces it while preserving `_id`.
+  - Returns the original document by default; `returnDocument: 'after'` returns the replacement.
+  - Supports `options.projection`, `options.upsert`, and `options.explain`.
+  - Upsert behavior matches `findOneAndUpdate`.
+  - Implementation: [client/src/client/write/collection.ts](../client/src/client/write/collection.ts)
+  - Test: [client/tests/client/write/findOneAndReplace.test.ts](../client/tests/client/write/findOneAndReplace.test.ts)
 - SengoCollection.replaceOne(filter, replacement, options?)
   - Replaces the first matching document while preserving its `_id`.
   - Rejects update-operator documents and replacement `_id` values that differ from the matched or upsert filter `_id`.
@@ -161,6 +179,12 @@ This section lists options supported by each client command, including commands 
   - Supported options/args: required filter only
   - Implementation: [client/src/client/write/collection.ts](../client/src/client/write/collection.ts)
   - Test: deleteOne by _id in [client/tests/repository/collectionIndex.test.ts](../client/tests/repository/collectionIndex.test.ts#L125)
+- SengoCollection.findOneAndDelete(filter, options?)
+  - Selects one matching document with optional `options.sort`, deletes it, and returns its snapshot.
+  - Supports `options.projection` and `options.explain`.
+  - Returns `null` without deleting when no document matches.
+  - Implementation: [client/src/client/write/collection.ts](../client/src/client/write/collection.ts)
+  - Test: [client/tests/client/write/findOneAndDelete.test.ts](../client/tests/client/write/findOneAndDelete.test.ts)
 - SengoCollection.deleteMany(filter, options?)
   - Deletes every document matching the required filter and returns `acknowledged` with `deletedCount`.
   - `options.explain` reports document and index-entry write costs.

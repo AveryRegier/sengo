@@ -8,8 +8,11 @@ import {
 } from '../../errors.js';
 import type { CollectionIndex, CollectionStore } from '../../repository/index';
 import type { FindCursor, OptionalUnlessRequiredId, WithId } from '../../types';
+import { projectDocument } from '../../util/projection';
 import { createExplainSink, type ExplainResult, type ExplainVerbosity } from '../explain';
 import { getLogger } from '../logger';
+import type { CollectionSearch } from '../search/collection';
+import type { FindOptions } from '../search/types';
 import { matchesDocument } from '../search/queryFilter';
 import { BulkWriteExecutor } from './bulk';
 import { insertBatch, insertDocument, normalizeInsertDocument } from './insert';
@@ -20,6 +23,9 @@ import type {
   DeleteManyResult,
   DeleteOptions,
   DeleteResult,
+  FindOneAndDeleteOptions,
+  FindOneAndReplaceOptions,
+  FindOneAndUpdateOptions,
   InsertManyOptions,
   InsertManyResult,
   InsertOneResult,
@@ -52,7 +58,10 @@ function validateDeleteFilter(filter: Record<string, any>): void {
 }
 
 export class CollectionWrite<T> {
-  constructor(private readonly collection: WriteCollection<T>) {}
+  constructor(
+    private readonly collection: WriteCollection<T>,
+    private readonly search: CollectionSearch<T>,
+  ) {}
 
   async bulkWrite(
     operations: BulkWriteOperation<T>[],
@@ -200,6 +209,88 @@ export class CollectionWrite<T> {
     return this.updateDocuments(filter, update, options, true);
   }
 
+  findOneAndUpdate(
+    filter: Record<string, any>,
+    update: Record<string, any>,
+    options: FindOneAndUpdateOptions & { explain: ExplainVerbosity },
+  ): Promise<ExplainResult<WithId<T> | null>>;
+  findOneAndUpdate(
+    filter: Record<string, any>,
+    update: Record<string, any>,
+    options?: FindOneAndUpdateOptions,
+  ): Promise<WithId<T> | null>;
+  async findOneAndUpdate(
+    filter: Record<string, any>,
+    update: Record<string, any>,
+    options: FindOneAndUpdateOptions = {},
+  ): Promise<WithId<T> | null | ExplainResult<WithId<T> | null>> {
+    validateDocumentFilter(filter);
+    validateOperatorUpdate(update);
+    const sink = createExplainSink({
+      opType: 'findOneAndUpdate',
+      namespace: this.collection.name,
+      verbosity: options.explain,
+      hasSort: !!options.sort,
+      hasLimit: true,
+      collectionName: this.collection.name,
+    });
+    const startMs = Date.now();
+    try {
+      const operationTime = new Date();
+      const outcome = await serializeStoreWrite(this.collection.store, async () => {
+        const found = await this.findOneForWrite(filter, options, sink, 'findOneAndUpdate');
+        if (!found) {
+          if (!options.upsert) {
+            return { result: null, documentWrites: 0, indexNames: [], indexEntryUpdatesCount: 0 };
+          }
+          const inserted = createUpsertDocument(filter, update, { operationTime }) as WithId<T>;
+          const indexNames = await insertDocument(this.collection.store, inserted);
+          return {
+            result: options.returnDocument === 'after'
+              ? this.returnSnapshot(inserted, filter, options)
+              : null,
+            documentWrites: 1,
+            indexNames,
+            indexEntryUpdatesCount: indexNames.length,
+          };
+        }
+
+        const updated = applyUpdate(found, update, { operationTime });
+        const indexes = await this.collection.store.getIndexes();
+        const status = await this.updateDocument(
+          found,
+          filter,
+          update,
+          indexes,
+          operationTime,
+        );
+        const modified = status === 'modified';
+        return {
+          result: this.returnSnapshot(
+            options.returnDocument === 'after' ? updated : found,
+            filter,
+            options,
+          ),
+          documentWrites: modified ? 1 : 0,
+          indexNames: modified ? Array.from(indexes.keys()) : [],
+          indexEntryUpdatesCount: modified ? indexes.size : 0,
+        };
+      });
+      sink.onWriteCost(
+        outcome.documentWrites,
+        0,
+        outcome.indexEntryUpdatesCount,
+        outcome.indexNames,
+        0,
+      );
+      sink.onOpEnd(true, Date.now() - startMs);
+      return sink.finalize(outcome.result) ?? outcome.result;
+    } catch (error) {
+      sink.onOpEnd(false, Date.now() - startMs);
+      throw error;
+    }
+  }
+
   replaceOne(
     filter: Record<string, any>,
     replacement: Record<string, any>,
@@ -301,6 +392,89 @@ export class CollectionWrite<T> {
     }
   }
 
+  findOneAndReplace(
+    filter: Record<string, any>,
+    replacement: Record<string, any>,
+    options: FindOneAndReplaceOptions & { explain: ExplainVerbosity },
+  ): Promise<ExplainResult<WithId<T> | null>>;
+  findOneAndReplace(
+    filter: Record<string, any>,
+    replacement: Record<string, any>,
+    options?: FindOneAndReplaceOptions,
+  ): Promise<WithId<T> | null>;
+  async findOneAndReplace(
+    filter: Record<string, any>,
+    replacement: Record<string, any>,
+    options: FindOneAndReplaceOptions = {},
+  ): Promise<WithId<T> | null | ExplainResult<WithId<T> | null>> {
+    validateDocumentFilter(filter);
+    validateReplacement(replacement);
+    const sink = createExplainSink({
+      opType: 'findOneAndReplace',
+      namespace: this.collection.name,
+      verbosity: options.explain,
+      hasSort: !!options.sort,
+      hasLimit: true,
+      collectionName: this.collection.name,
+    });
+    const startMs = Date.now();
+    try {
+      const outcome = await serializeStoreWrite(this.collection.store, async () => {
+        const found = await this.findOneForWrite(filter, options, sink, 'findOneAndReplace');
+        if (!found) {
+          if (!options.upsert) {
+            return { result: null, documentWrites: 0, indexNames: [], indexEntryUpdatesCount: 0 };
+          }
+          const inserted = buildReplacement<T>(
+            replacement,
+            replacementIdFromFilter(filter),
+          );
+          const indexNames = await insertDocument(this.collection.store, inserted);
+          return {
+            result: options.returnDocument === 'after'
+              ? this.returnSnapshot(inserted, filter, options)
+              : null,
+            documentWrites: 1,
+            indexNames,
+            indexEntryUpdatesCount: indexNames.length,
+          };
+        }
+
+        const replaced = buildReplacement<T>(replacement, found._id);
+        const indexes = await this.collection.store.getIndexes();
+        await this.modifyDocument({
+          doc: found,
+          filter,
+          indexes,
+          transform: () => replaced,
+          skipUnchanged: false,
+        });
+        return {
+          result: this.returnSnapshot(
+            options.returnDocument === 'after' ? replaced : found,
+            filter,
+            options,
+          ),
+          documentWrites: 1,
+          indexNames: Array.from(indexes.keys()),
+          indexEntryUpdatesCount: indexes.size * 2,
+        };
+      });
+      sink.onWriteCost(
+        outcome.documentWrites,
+        0,
+        outcome.indexEntryUpdatesCount,
+        outcome.indexNames,
+        0,
+      );
+      sink.onOpEnd(true, Date.now() - startMs);
+      return sink.finalize(outcome.result) ?? outcome.result;
+    } catch (error) {
+      sink.onOpEnd(false, Date.now() - startMs);
+      throw error;
+    }
+  }
+
   deleteOne(
     filter: Record<string, any>,
     options: DeleteOptions & { explain: ExplainVerbosity },
@@ -326,6 +500,61 @@ export class CollectionWrite<T> {
     options?: DeleteOptions,
   ): Promise<DeleteManyResult | ExplainResult<DeleteManyResult>> {
     return this.deleteDocuments(filter, options, true);
+  }
+
+  findOneAndDelete(
+    filter: Record<string, any>,
+    options: FindOneAndDeleteOptions & { explain: ExplainVerbosity },
+  ): Promise<ExplainResult<WithId<T> | null>>;
+  findOneAndDelete(
+    filter: Record<string, any>,
+    options?: FindOneAndDeleteOptions,
+  ): Promise<WithId<T> | null>;
+  async findOneAndDelete(
+    filter: Record<string, any>,
+    options: FindOneAndDeleteOptions = {},
+  ): Promise<WithId<T> | null | ExplainResult<WithId<T> | null>> {
+    validateDocumentFilter(filter);
+    const sink = createExplainSink({
+      opType: 'findOneAndDelete',
+      namespace: this.collection.name,
+      verbosity: options.explain,
+      hasSort: !!options.sort,
+      hasLimit: true,
+      collectionName: this.collection.name,
+    });
+    const startMs = Date.now();
+    try {
+      const outcome = await serializeStoreWrite(this.collection.store, async () => {
+        const found = await this.findOneForWrite(filter, options, sink, 'findOneAndDelete');
+        if (!found) {
+          return { result: null, documentWrites: 0, indexNames: [], indexEntryUpdatesCount: 0 };
+        }
+        const indexes = await this.collection.store.getIndexes();
+        await this.collection.store.deleteOne(found);
+        for (const index of indexes.values()) {
+          await index.removeDocument(found);
+        }
+        return {
+          result: this.returnSnapshot(found, filter, options),
+          documentWrites: 1,
+          indexNames: Array.from(indexes.keys()),
+          indexEntryUpdatesCount: indexes.size,
+        };
+      });
+      sink.onWriteCost(
+        outcome.documentWrites,
+        0,
+        outcome.indexEntryUpdatesCount,
+        outcome.indexNames,
+        0,
+      );
+      sink.onOpEnd(true, Date.now() - startMs);
+      return sink.finalize(outcome.result) ?? outcome.result;
+    } catch (error) {
+      sink.onOpEnd(false, Date.now() - startMs);
+      throw error;
+    }
   }
 
   private async deleteDocuments(
@@ -528,6 +757,39 @@ export class CollectionWrite<T> {
     }
   }
 
+  private async findOneForWrite(
+    filter: Record<string, any>,
+    options: {
+      sort?: FindOptions['sort'];
+      projection?: FindOptions['projection'];
+      explain?: ExplainVerbosity;
+    },
+    sink: Parameters<CollectionSearch<T>['findOneForWrite']>[2],
+    operation: 'findOneAndUpdate' | 'findOneAndReplace' | 'findOneAndDelete',
+  ): Promise<WithId<T> | null> {
+    return this.search.findOneForWrite(
+      filter,
+      {
+        sort: options.sort,
+        explain: options.explain,
+      },
+      sink,
+      operation,
+    );
+  }
+
+  private returnSnapshot(
+    document: WithId<T>,
+    filter: Record<string, any>,
+    options: {
+      projection?: FindOptions['projection'];
+    },
+  ): WithId<T> {
+    return options.projection
+      ? projectDocument<WithId<T>, WithId<T>>(document, options.projection, filter)
+      : document;
+  }
+
   private async updateDocument(
     doc: WithId<T>,
     filter: Record<string, any>,
@@ -567,6 +829,7 @@ export class CollectionWrite<T> {
           claimed.push(index);
         }
       }
+
       await this.collection.store.updateOne(
         doc._id,
         current => {
@@ -618,4 +881,25 @@ export class CollectionWrite<T> {
     }
     return 'modified';
   }
+}
+
+function validateDocumentFilter(filter: Record<string, any>): void {
+  if (filter === null || typeof filter !== 'object' || Array.isArray(filter)) {
+    throw new MongoInvalidArgumentError('filter must be a document');
+  }
+}
+
+function validateOperatorUpdate(update: Record<string, any>): void {
+  if (
+    update === null ||
+    typeof update !== 'object' ||
+    Array.isArray(update) ||
+    Object.keys(update).length === 0 ||
+    Object.keys(update).some(key => !key.startsWith('$'))
+  ) {
+    throw new MongoInvalidArgumentError(
+      'update must be a document containing update operators',
+    );
+  }
+  validateUpdate(update);
 }

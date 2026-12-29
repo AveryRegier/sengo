@@ -13,6 +13,9 @@ This reference is scoped to code generation for Sengo client users.
 - `collection.findOne(query, options?)`
 - `collection.updateOne(filter, update, options?)`
 - `collection.updateMany(filter, update, options?)`
+- `collection.findOneAndUpdate(filter, update, options?)`
+- `collection.findOneAndReplace(filter, replacement, options?)`
+- `collection.findOneAndDelete(filter, options?)`
 - `collection.replaceOne(filter, replacement, options?)`
 - `collection.deleteOne(filter)`
 - `collection.deleteMany(filter, options?)`
@@ -91,6 +94,18 @@ predicates alongside it to minimize S3 document fetches.
   - Updates every matching document using the same update operators as `updateOne`.
   - `options.upsert: true` inserts one document when no document matches; `$setOnInsert` applies only to that insert.
   - `options.explain`
+- `findOneAndUpdate(filter, update, options?)`
+  - Selects one match with optional `sort`, updates it, and returns it.
+  - `returnDocument` is `before` by default or `after`.
+  - Supports `projection`, `upsert`, and `explain`.
+  - An upsert returns `null` before insertion in default `before` mode, or the inserted document in `after` mode.
+- `findOneAndReplace(filter, replacement, options?)`
+  - Selects one match with optional `sort`, replaces it while preserving `_id`, and returns it.
+  - Supports `projection`, `returnDocument`, `upsert`, and `explain`.
+  - Upsert return behavior matches `findOneAndUpdate`.
+- `findOneAndDelete(filter, options?)`
+  - Selects one match with optional `sort`, deletes it, and returns the deleted snapshot.
+  - Supports `projection` and `explain`.
 - `replaceOne(filter, replacement, options?)`
   - Replaces the first matching document and preserves its `_id`.
   - The replacement must be a document, not an update-operator document.

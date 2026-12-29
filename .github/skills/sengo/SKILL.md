@@ -1,6 +1,6 @@
 ---
 name: sengo
-description: 'Create valid Sengo client code for insertOne/insertMany/bulkWrite/find/findOne/countDocuments/updateOne/updateMany/replaceOne/deleteOne/deleteMany/createIndex/dropIndex/listIndexes. Use when generating MongoDB-like queries and updates that must actually work in Sengo (supported operators, sort, limit, count, $set). For explain-plan diagnosis and index tuning, use the sengo-explain-optimizer subskill.'
+description: 'Create valid Sengo client code for insertOne/insertMany/bulkWrite/find/findOne/countDocuments/updateOne/updateMany/findOneAndUpdate/findOneAndReplace/findOneAndDelete/replaceOne/deleteOne/deleteMany/createIndex/dropIndex/listIndexes. Use when generating MongoDB-like queries and updates that must actually work in Sengo (supported operators, sort, limit, count, $set). For explain-plan diagnosis and index tuning, use the sengo-explain-optimizer subskill.'
 argument-hint: 'What operation do you need (insert, find, update, delete, index), and what schema/fields are involved?'
 ---
 
@@ -38,6 +38,9 @@ Skill versioning and update policy are documented in [VERSION.md](./VERSION.md).
 - `collection.countDocuments(filter?, options?)`
 - `collection.updateOne(filter, update, options?)`
 - `collection.updateMany(filter, update, options?)`
+- `collection.findOneAndUpdate(filter, update, options?)`
+- `collection.findOneAndReplace(filter, replacement, options?)`
+- `collection.findOneAndDelete(filter, options?)`
 - `collection.replaceOne(filter, replacement, options?)`
 - `collection.deleteOne(filter)`
 - `collection.deleteMany(filter, options?)`

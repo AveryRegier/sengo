@@ -140,7 +140,9 @@ export function applyUpdate<T extends Document>(
     }
   }
   if (!inserting && !isDeepStrictEqual(result._id, document._id)) {
-    throw new MongoServerError('The _id field is immutable');
+    const error = new MongoServerError('The _id field is immutable');
+    error.code = 66;
+    throw error;
   }
   return result as T;
 }

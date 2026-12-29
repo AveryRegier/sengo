@@ -1,4 +1,6 @@
 import type { InferIdType, OptionalUnlessRequiredId } from '../../types';
+import type { Sort } from '../../util/sort.js';
+import type { ProjectionSpec } from '../../util/projection';
 import type { ExplainVerbosity } from '../explain';
 
 export type UpdateOptions = {
@@ -43,6 +45,22 @@ export type DeleteResult = {
 
 export type DeleteManyResult = DeleteResult & {
   acknowledged: true;
+};
+
+export type FindOneAndUpdateOptions = {
+  sort?: Sort;
+  projection?: ProjectionSpec;
+  returnDocument?: 'before' | 'after';
+  upsert?: boolean;
+  explain?: ExplainVerbosity;
+};
+
+export type FindOneAndReplaceOptions = FindOneAndUpdateOptions;
+
+export type FindOneAndDeleteOptions = {
+  sort?: Sort;
+  projection?: ProjectionSpec;
+  explain?: ExplainVerbosity;
 };
 
 export type BulkWriteOperation<T = Record<string, any>> =

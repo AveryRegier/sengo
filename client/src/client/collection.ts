@@ -18,6 +18,9 @@ import type {
   DeleteManyResult,
   DeleteOptions,
   DeleteResult,
+  FindOneAndDeleteOptions,
+  FindOneAndReplaceOptions,
+  FindOneAndUpdateOptions,
   InsertManyOptions,
   InsertManyResult,
   InsertOneResult,
@@ -36,6 +39,9 @@ export type {
   DeleteManyResult,
   DeleteOptions,
   DeleteResult,
+  FindOneAndDeleteOptions,
+  FindOneAndReplaceOptions,
+  FindOneAndUpdateOptions,
   InsertManyOptions,
   InsertManyResult,
   InsertOneResult,
@@ -56,7 +62,7 @@ export class SengoCollection<T> {
     this.name = name;
     this.store = store;
     this.search = new CollectionSearch(this);
-    this.writes = new CollectionWrite(this);
+    this.writes = new CollectionWrite(this, this.search);
   }
 
   bulkWrite(
@@ -165,6 +171,24 @@ export class SengoCollection<T> {
     return this.writes.updateMany(filter, update, options);
   }
 
+  findOneAndUpdate(
+    filter: Record<string, any>,
+    update: Record<string, any>,
+    options: FindOneAndUpdateOptions & { explain: ExplainVerbosity },
+  ): Promise<ExplainResult<WithId<T> | null>>;
+  findOneAndUpdate(
+    filter: Record<string, any>,
+    update: Record<string, any>,
+    options?: FindOneAndUpdateOptions,
+  ): Promise<WithId<T> | null>;
+  findOneAndUpdate(
+    filter: Record<string, any>,
+    update: Record<string, any>,
+    options?: FindOneAndUpdateOptions,
+  ): Promise<WithId<T> | null | ExplainResult<WithId<T> | null>> {
+    return this.writes.findOneAndUpdate(filter, update, options);
+  }
+
   replaceOne(
     filter: Record<string, any>,
     replacement: Record<string, any>,
@@ -183,6 +207,24 @@ export class SengoCollection<T> {
     return this.writes.replaceOne(filter, replacement, options);
   }
 
+  findOneAndReplace(
+    filter: Record<string, any>,
+    replacement: Record<string, any>,
+    options: FindOneAndReplaceOptions & { explain: ExplainVerbosity },
+  ): Promise<ExplainResult<WithId<T> | null>>;
+  findOneAndReplace(
+    filter: Record<string, any>,
+    replacement: Record<string, any>,
+    options?: FindOneAndReplaceOptions,
+  ): Promise<WithId<T> | null>;
+  findOneAndReplace(
+    filter: Record<string, any>,
+    replacement: Record<string, any>,
+    options?: FindOneAndReplaceOptions,
+  ): Promise<WithId<T> | null | ExplainResult<WithId<T> | null>> {
+    return this.writes.findOneAndReplace(filter, replacement, options);
+  }
+
   deleteOne(
     filter: Record<string, any>,
     options: DeleteOptions & { explain: ExplainVerbosity },
@@ -196,6 +238,21 @@ export class SengoCollection<T> {
     options?: DeleteOptions,
   ): Promise<DeleteResult | ExplainResult<DeleteResult>> {
     return this.writes.deleteOne(filter, options);
+  }
+
+  findOneAndDelete(
+    filter: Record<string, any>,
+    options: FindOneAndDeleteOptions & { explain: ExplainVerbosity },
+  ): Promise<ExplainResult<WithId<T> | null>>;
+  findOneAndDelete(
+    filter: Record<string, any>,
+    options?: FindOneAndDeleteOptions,
+  ): Promise<WithId<T> | null>;
+  findOneAndDelete(
+    filter: Record<string, any>,
+    options?: FindOneAndDeleteOptions,
+  ): Promise<WithId<T> | null | ExplainResult<WithId<T> | null>> {
+    return this.writes.findOneAndDelete(filter, options);
   }
 
   deleteMany(

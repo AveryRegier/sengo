@@ -3,7 +3,13 @@ import type { CandidateLoadDocuments, CollectionStore } from '../../repository/i
 import type { FindCursor, WithId } from '../../types';
 import { projectDocument, validateProjection } from '../../util/projection';
 import { sort } from '../../util/sort.js';
-import { createExplainSink, type ExplainResult, type ExplainSink, type ExplainVerbosity } from '../explain';
+import {
+  createExplainSink,
+  type ExplainOperationType,
+  type ExplainResult,
+  type ExplainSink,
+  type ExplainVerbosity,
+} from '../explain';
 import { getLogger } from '../logger';
 import { LoadCursor } from './cursor.js';
 import { describeQueryExpressions } from './expr/explain';
@@ -190,11 +196,26 @@ export class CollectionSearch<T> {
     return loader();
   }
 
+  async findOneForWrite(
+    query: Record<string, any>,
+    options: FindOptions,
+    sink: ExplainSink,
+    operation: 'findOneAndUpdate' | 'findOneAndReplace' | 'findOneAndDelete',
+  ): Promise<WithId<T> | null> {
+    const docs = await this.loadFindResults(
+      query,
+      { ...options, limit: 1 },
+      sink,
+      operation,
+    );
+    return docs[0] ?? null;
+  }
+
   private async loadFindResults(
     query: Record<string, any>,
     options: FindOptions | undefined,
     sink: ExplainSink,
-    operation: 'find' | 'findOne',
+    operation: ExplainOperationType,
   ): Promise<WithId<T>[]> {
     const logger = getLogger();
     const follower = new Follower(logger);
