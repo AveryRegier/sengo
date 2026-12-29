@@ -315,7 +315,7 @@ Output includes:
 - `docsExamined` vs. `docsReturned` shows filtering efficiency.
 - Queries with `docsExamined >> docsReturned` benefit from better indexes or tighter filters.
 
-**Write Cost** (for insertOne, insertMany, updateOne, updateMany, deleteOne with explain)
+**Write Cost** (for insertOne, insertMany, updateOne, updateMany, deleteOne, deleteMany with explain)
 - `writeStats` shows how many index entry files were updated.
 - More indexes = higher write cost; balance against read benefits.
 

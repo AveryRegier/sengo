@@ -14,6 +14,7 @@ This reference is scoped to code generation for Sengo client users.
 - `collection.updateMany(filter, update, options?)`
 - `collection.replaceOne(filter, replacement, options?)`
 - `collection.deleteOne(filter)`
+- `collection.deleteMany(filter, options?)`
 - `collection.createIndex(keys)`
 - `collection.dropIndex(name)`
 - `collection.listIndexes()`
@@ -78,6 +79,10 @@ predicates alongside it to minimize S3 document fetches.
   - Replaces the first matching document and preserves its `_id`.
   - The replacement must be a document, not an update-operator document.
   - `options.upsert` inserts the replacement when no document matches.
+  - `options.explain` reports write costs.
+- `deleteMany(filter, options?)`
+  - Deletes every matching document.
+  - Returns `acknowledged` and `deletedCount`.
   - `options.explain` reports write costs.
 
 Upsert syntax:

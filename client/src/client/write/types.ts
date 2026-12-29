@@ -40,3 +40,7 @@ export type DeleteOptions = {
 export type DeleteResult = {
   deletedCount: number;
 };
+
+export type DeleteManyResult = DeleteResult & {
+  acknowledged: true;
+};

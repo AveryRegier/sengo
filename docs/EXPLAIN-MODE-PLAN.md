@@ -126,7 +126,7 @@ type ExplainResult<T = unknown> = {
   ok: 1;
   namespace: string;
   command: {
-    type: 'find' | 'findOne' | 'insertOne' | 'insertMany' | 'updateOne' | 'updateMany' | 'deleteOne';
+    type: 'find' | 'findOne' | 'insertOne' | 'insertMany' | 'updateOne' | 'updateMany' | 'deleteOne' | 'deleteMany';
     query?: Record<string, unknown>;
     options?: Record<string, unknown>;
   };
@@ -198,7 +198,7 @@ The collector schema should optimize for low overhead and deterministic aggregat
 ### Step Event Types
 
 ```ts
-type ExplainOperationType = 'find' | 'findOne' | 'insertOne' | 'insertMany' | 'updateOne' | 'updateMany' | 'deleteOne';
+type ExplainOperationType = 'find' | 'findOne' | 'insertOne' | 'insertMany' | 'updateOne' | 'updateMany' | 'deleteOne' | 'deleteMany';
 
 type ExplainStage = 'ID_LOOKUP' | 'INDEX_LOOKUP' | 'COLLECTION_SCAN';
 
@@ -668,7 +668,7 @@ Phase 1:
 
 Phase 2:
 
-- Add write explain for insertOne/insertMany/updateOne/updateMany/deleteOne.
+- Add write explain for insertOne/insertMany/updateOne/updateMany/deleteOne/deleteMany.
 - Add index file touch reporting from S3 index persistence.
 
 Phase 3:

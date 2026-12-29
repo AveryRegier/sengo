@@ -12,6 +12,7 @@ import { CollectionSearch } from './search/collection';
 import type { CountDocumentsOptions, FindOptions } from './search/types';
 import { CollectionWrite } from './write/collection';
 import type {
+  DeleteManyResult,
   DeleteOptions,
   DeleteResult,
   InsertManyOptions,
@@ -26,6 +27,7 @@ import { serializeStoreWrite } from './write/write';
 
 export type { CountDocumentsOptions, FindOptions } from './search/types';
 export type {
+  DeleteManyResult,
   DeleteOptions,
   DeleteResult,
   InsertManyOptions,
@@ -181,6 +183,21 @@ export class SengoCollection<T> {
     options?: DeleteOptions,
   ): Promise<DeleteResult | ExplainResult<DeleteResult>> {
     return this.writes.deleteOne(filter, options);
+  }
+
+  deleteMany(
+    filter: Record<string, any>,
+    options: DeleteOptions & { explain: ExplainVerbosity },
+  ): Promise<ExplainResult<DeleteManyResult>>;
+  deleteMany(
+    filter: Record<string, any>,
+    options?: DeleteOptions,
+  ): Promise<DeleteManyResult>;
+  deleteMany(
+    filter: Record<string, any>,
+    options?: DeleteOptions,
+  ): Promise<DeleteManyResult | ExplainResult<DeleteManyResult>> {
+    return this.writes.deleteMany(filter, options);
   }
 
   async dropIndex(name: string): Promise<void> {

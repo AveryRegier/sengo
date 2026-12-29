@@ -13,6 +13,7 @@ import { getLogger } from '../logger';
 import { matchesDocument } from '../search/queryFilter';
 import { insertBatch, insertDocument, normalizeInsertDocument } from './insert';
 import type {
+  DeleteManyResult,
   DeleteOptions,
   DeleteResult,
   InsertManyOptions,
@@ -39,6 +40,12 @@ type WriteCollection<T> = {
 };
 
 class StaleUpdateSnapshotError extends Error {}
+
+function validateDeleteFilter(filter: Record<string, any>): void {
+  if (filter === null || typeof filter !== 'object' || Array.isArray(filter)) {
+    throw new MongoInvalidArgumentError('filter must be a document');
+  }
+}
 
 export class CollectionWrite<T> {
   constructor(private readonly collection: WriteCollection<T>) {}
@@ -289,8 +296,41 @@ export class CollectionWrite<T> {
     filter: Record<string, any>,
     options?: DeleteOptions,
   ): Promise<DeleteResult | ExplainResult<DeleteResult>> {
+    return this.deleteDocuments(filter, options, false);
+  }
+
+  deleteMany(
+    filter: Record<string, any>,
+    options: DeleteOptions & { explain: ExplainVerbosity },
+  ): Promise<ExplainResult<DeleteManyResult>>;
+  deleteMany(
+    filter: Record<string, any>,
+    options?: DeleteOptions,
+  ): Promise<DeleteManyResult>;
+  async deleteMany(
+    filter: Record<string, any>,
+    options?: DeleteOptions,
+  ): Promise<DeleteManyResult | ExplainResult<DeleteManyResult>> {
+    return this.deleteDocuments(filter, options, true);
+  }
+
+  private async deleteDocuments(
+    filter: Record<string, any>,
+    options: DeleteOptions | undefined,
+    many: true,
+  ): Promise<DeleteManyResult | ExplainResult<DeleteManyResult>>;
+  private async deleteDocuments(
+    filter: Record<string, any>,
+    options: DeleteOptions | undefined,
+    many: false,
+  ): Promise<DeleteResult | ExplainResult<DeleteResult>>;
+  private async deleteDocuments(
+    filter: Record<string, any>,
+    options: DeleteOptions | undefined,
+    many: boolean,
+  ): Promise<DeleteResult | DeleteManyResult | ExplainResult<DeleteResult | DeleteManyResult>> {
     const sink = createExplainSink({
-      opType: 'deleteOne',
+      opType: many ? 'deleteMany' : 'deleteOne',
       namespace: this.collection.name,
       verbosity: options?.explain,
       hasSort: false,
@@ -300,45 +340,74 @@ export class CollectionWrite<T> {
     const startMs = Date.now();
     try {
       const logger = getLogger();
-      let outcome: string[] | null;
+      validateDeleteFilter(filter);
+      let outcome: {
+        deletedCount: number;
+        indexNames: string[];
+        indexEntryUpdatesCount: number;
+      };
       try {
         outcome = await serializeStoreWrite(this.collection.store, async () => {
-          const found = await this.collection.find(filter).next();
-          if (!found) return null;
-
-          const indexNames: string[] = [];
-          await this.collection.store.deleteOne(found);
-          for (const [name, index] of await this.collection.store.getIndexes()) {
-            indexNames.push(name);
-            logger.debug('Removing doc in index', {
-              name,
-              id: String(found._id),
-            });
-            await index.removeDocument(found);
+          const documents = many
+            ? await this.collection.find(filter).toArray()
+            : await this.collection.find(filter).next().then(found => found ? [found] : []);
+          if (documents.length === 0) {
+            return {
+              deletedCount: 0,
+              indexNames: [],
+              indexEntryUpdatesCount: 0,
+            };
           }
-          return indexNames;
+
+          const indexes = await this.collection.store.getIndexes();
+          const indexNames = new Set<string>();
+          let indexEntryUpdatesCount = 0;
+          for (const document of documents) {
+            await this.collection.store.deleteOne(document);
+            for (const [name, index] of indexes) {
+              logger.debug('Removing doc in index', {
+                name,
+                id: String(document._id),
+              });
+              await index.removeDocument(document);
+              indexNames.add(name);
+              indexEntryUpdatesCount += 1;
+            }
+          }
+          return {
+            deletedCount: documents.length,
+            indexNames: Array.from(indexNames),
+            indexEntryUpdatesCount,
+          };
         });
       } catch (error) {
-        if (error instanceof Error && error.name === 'NoSuchKey') {
-          outcome = null;
-        } else {
-          logger.error(
-            error instanceof Error ? error : new Error(String(error)),
-            'Error deleting document',
-          );
-          throw new MongoServerError('Failed to delete document', {
-            cause: error instanceof Error ? error : new Error(String(error)),
-          });
+        if (!many && error instanceof Error && error.name === 'NoSuchKey') {
+          const result: DeleteResult = { deletedCount: 0 };
+          sink.onWriteCost(0, 0, 0, [], 0);
+          sink.onOpEnd(true, Date.now() - startMs);
+          return sink.finalize(result) ?? result;
         }
+        logger.error(
+          error instanceof Error ? error : new Error(String(error)),
+          'Error deleting document',
+        );
+        throw new MongoServerError(
+          many ? 'Failed to delete documents' : 'Failed to delete document',
+          {
+            cause: error instanceof Error ? error : new Error(String(error)),
+          },
+        );
       }
-      if (!outcome) {
-        const result: DeleteResult = { deletedCount: 0 };
-        sink.onWriteCost(0, 0, 0, [], 0);
-        sink.onOpEnd(true, Date.now() - startMs);
-        return sink.finalize(result) ?? result;
-      }
-      const result: DeleteResult = { deletedCount: 1 };
-      sink.onWriteCost(1, 0, outcome.length, outcome, 0);
+      const result: DeleteResult | DeleteManyResult = many
+        ? { acknowledged: true, deletedCount: outcome.deletedCount }
+        : { deletedCount: outcome.deletedCount };
+      sink.onWriteCost(
+        outcome.deletedCount,
+        0,
+        outcome.indexEntryUpdatesCount,
+        outcome.indexNames,
+        0,
+      );
       sink.onOpEnd(true, Date.now() - startMs);
       return sink.finalize(result) ?? result;
     } catch (error) {

@@ -1,6 +1,6 @@
 ---
 name: sengo
-description: 'Create valid Sengo client code for insertOne/insertMany/find/findOne/countDocuments/updateOne/updateMany/replaceOne/deleteOne/createIndex/dropIndex/listIndexes. Use when generating MongoDB-like queries and updates that must actually work in Sengo (supported operators, sort, limit, count, $set). For explain-plan diagnosis and index tuning, use the sengo-explain-optimizer subskill.'
+description: 'Create valid Sengo client code for insertOne/insertMany/find/findOne/countDocuments/updateOne/updateMany/replaceOne/deleteOne/deleteMany/createIndex/dropIndex/listIndexes. Use when generating MongoDB-like queries and updates that must actually work in Sengo (supported operators, sort, limit, count, $set). For explain-plan diagnosis and index tuning, use the sengo-explain-optimizer subskill.'
 argument-hint: 'What operation do you need (insert, find, update, delete, index), and what schema/fields are involved?'
 ---
 
@@ -39,6 +39,7 @@ Skill versioning and update policy are documented in [VERSION.md](./VERSION.md).
 - `collection.updateMany(filter, update, options?)`
 - `collection.replaceOne(filter, replacement, options?)`
 - `collection.deleteOne(filter)`
+- `collection.deleteMany(filter, options?)`
 - `collection.createIndex(keys)`
 - `collection.dropIndex(name)`
 - `collection.listIndexes()`
@@ -128,6 +129,10 @@ const guestFavorites = await collection.find({
   - preserves the matched document `_id`; a different replacement `_id` is rejected
   - `options.upsert` inserts the replacement when no document matches
   - `options.explain` reports write costs
+- `deleteMany(filter, options?)`
+  - deletes every matching document
+  - returns `acknowledged` and `deletedCount`
+  - `options.explain` reports write costs
 - `createIndex(keys)`
   - `string` key name
   - object key spec, e.g. `{ name: 1 }`
@@ -155,7 +160,7 @@ write cannot be verified, and that S3 claim does not expire automatically.
 
 ## Procedure
 1. Identify intent
-- Classify request as insertOne, insertMany, find, findOne, updateOne, updateMany, replaceOne, deleteOne, index management, or mixed workflow.
+- Classify request as insertOne, insertMany, find, findOne, updateOne, updateMany, replaceOne, deleteOne, deleteMany, index management, or mixed workflow.
 
 2. Validate requested syntax against Sengo support
 - Reject/replace unsupported operators and options.
@@ -290,6 +295,11 @@ const updateResult = await collection.updateOne(
 ### DeleteOne
 ```ts
 const deleteResult = await collection.deleteOne({ _id: 'abc123' });
+```
+
+### DeleteMany
+```ts
+const deleteResult = await collection.deleteMany({ status: 'archived' });
 ```
 
 ### Index management

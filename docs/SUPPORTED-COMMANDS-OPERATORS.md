@@ -32,6 +32,7 @@ Supported operations with explain:
 - `updateOne(filter, update, { explain: '...' })`
 - `updateMany(filter, update, { explain: '...' })`
 - `deleteOne(filter, { explain: '...' })`
+- `deleteMany(filter, { explain: '...' })`
 
 The explain result is shaped as a MongoDB-like object with `queryPlanner`, `executionStats`, and `writeStats` sections when applicable.
 
@@ -147,6 +148,11 @@ This section lists options supported by each client command, including commands 
   - Supported options/args: required filter only
   - Implementation: [client/src/client/write/collection.ts](../client/src/client/write/collection.ts)
   - Test: deleteOne by _id in [client/tests/repository/collectionIndex.test.ts](../client/tests/repository/collectionIndex.test.ts#L125)
+- SengoCollection.deleteMany(filter, options?)
+  - Deletes every document matching the required filter and returns `acknowledged` with `deletedCount`.
+  - `options.explain` reports document and index-entry write costs.
+  - Implementation: [client/src/client/write/collection.ts](../client/src/client/write/collection.ts)
+  - Test: [client/tests/client/write/deleteMany.test.ts](../client/tests/client/write/deleteMany.test.ts)
 - SengoCollection.createIndex(keys)
   - Supported options/args:
     - single key string

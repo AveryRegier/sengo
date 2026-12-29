@@ -93,6 +93,7 @@ What you can do today:
 - Update a single document with `updateOne` using `$set`
 - Update all matching documents with `updateMany` using `$set`
 - Delete a single document with `deleteOne`
+- Delete all matching documents with `deleteMany`
 - Create, list, and drop indexes with `createIndex`, `listIndexes`, and `dropIndex`
 - Sort and limit query results using query options
 
@@ -183,6 +184,9 @@ await orders.updateMany(
 
 // Delete one
 await orders.deleteOne({ customerId: 'cust-123', status: 'shipped' });
+
+// Delete all matching documents
+await orders.deleteMany({ status: 'cancelled' });
 
 await client.close();
 ```

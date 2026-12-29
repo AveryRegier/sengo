@@ -9,6 +9,7 @@ type CollectionMethod = {
 const collectionMethods: Record<CollectionMethod, true> = {
   countDocuments: true,
   createIndex: true,
+  deleteMany: true,
   deleteOne: true,
   dropIndex: true,
   find: true,
