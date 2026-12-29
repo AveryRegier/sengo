@@ -103,12 +103,13 @@ for (const backend of ['memory', 's3'] as const) {
         expect(await collection.findOne({ _id: 'one' })).toMatchObject({ tags: [{ score: 4 }, null] });
       });
 
-      it(`${method} rejects $push to a non-array and unsupported modifiers`, async () => {
+      it(`${method} rejects $push to a non-array and supports $each`, async () => {
         const { collection } = collectionFor(backend);
         await collection.insertOne({ _id: 'one', group: 'ready' });
         await expect(collection[method]({ _id: 'one' }, { $push: { group: 'new' } })).rejects.toThrow();
-        await expect(collection[method]({ _id: 'one' }, { $push: { tags: { $each: ['new'] } } })).rejects.toThrow();
+        await collection[method]({ _id: 'one' }, { $push: { tags: { $each: ['new'] } } });
         expect(await collection.findOne({ _id: 'one' })).toMatchObject({ group: 'ready' });
+        expect(await collection.findOne({ _id: 'one' })).toMatchObject({ tags: ['new'] });
       });
 
       for (const [operator, update] of [
