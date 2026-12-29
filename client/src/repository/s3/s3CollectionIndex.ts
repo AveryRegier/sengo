@@ -40,9 +40,11 @@ export class S3CollectionIndex extends BaseCollectionIndex {
   public async findKeysForQueryAsync(
     query: Record<string, any>,
     sink?: ExplainSink,
+    options?: import('../../client/collection').FindOptions,
   ): Promise<string[]> {
     const lookupFields = this.keys.length > 1 ? this.keys.slice(0, -1) : this.keys;
-    if (!lookupFields.some(({ field }) => this.requiresIndexKeyEnumeration(query[field]))) {
+    const sortOnly = this.canSatisfySortOnly(query, options);
+    if (!sortOnly && !lookupFields.some(({ field }) => this.requiresIndexKeyEnumeration(query[field]))) {
       return this.findKeysForQuery(query, sink);
     }
 
@@ -63,13 +65,16 @@ export class S3CollectionIndex extends BaseCollectionIndex {
         if (!objectKey?.startsWith(prefix) || !objectKey.endsWith('.json')) continue;
         const encodedEntryKey = objectKey.slice(prefix.length, -'.json'.length);
         const entryKey = encodedEntryKey.split('|').map(value => decodeURIComponent(value)).join('|');
-        if (this.entryKeyMatchesQuery(entryKey, query)) keys.push(entryKey);
+        if (sortOnly || this.entryKeyMatchesQuery(entryKey, query)) keys.push(entryKey);
       }
       continuationToken = response.IsTruncated ? response.NextContinuationToken : undefined;
     } while (continuationToken);
 
-    sink?.onIndexKeys(this.name, keys.length);
-    return keys;
+    const ordered = sortOnly
+      ? this.sortEntryKeys(keys, options!.sort![this.keys[0].field]).slice(0, options!.limit)
+      : keys;
+    sink?.onIndexKeys(this.name, ordered.length);
+    return ordered;
   }
 
   protected async fetch(key: string, sink?: ExplainSink): Promise<IndexEntry> {

@@ -44,6 +44,30 @@ function normalizeWindowAmount(value: number, label: string): number {
   return Math.floor(value);
 }
 
+function projectDocument<T, U>(doc: T, spec: Record<string, 0 | 1>): U {
+  const source = doc as Record<string, unknown>;
+  const includes = Object.values(spec).some(value => value === 1);
+  const result: Record<string, unknown> = {};
+
+  if (includes) {
+    for (const [field, value] of Object.entries(spec)) {
+      if (value === 1 && Object.prototype.hasOwnProperty.call(source, field)) {
+        result[field] = source[field];
+      }
+    }
+    if (spec._id !== 0 && Object.prototype.hasOwnProperty.call(source, '_id')) {
+      result._id = source._id;
+    }
+  } else {
+    Object.assign(result, source);
+    for (const [field, value] of Object.entries(spec)) {
+      if (value === 0) delete result[field];
+    }
+  }
+
+  return result as U;
+}
+
 export class LoadCursor<T> implements FindCursor<T> {
   private _docs: T[] | undefined;
   private _index = 0;
@@ -120,10 +144,14 @@ export class LoadCursor<T> implements FindCursor<T> {
     return result;
   }
 
-  public async forEach(callback: (doc: T) => void): Promise<void> {
+  public async tryNext(): Promise<T | null> {
+    return this.next();
+  }
+
+  public async forEach(callback: (doc: T) => boolean | void): Promise<void> {
     let doc: T | null;
     while ((doc = await this.next()) !== null) {
-      callback(doc);
+      if (callback(doc) === false) return;
     }
   }
 
@@ -137,6 +165,14 @@ export class LoadCursor<T> implements FindCursor<T> {
 
   public map<U>(transform: (doc: T) => U): FindCursor<U> {
     return new MappedCursor(this, transform);
+  }
+
+  public project<U = T>(spec: Record<string, 0 | 1>): FindCursor<U> {
+    return new MappedCursor<T, U>(this, doc => projectDocument<T, U>(doc, spec));
+  }
+
+  public batchSize(_amount: number): this {
+    return this;
   }
 
   public async count(): Promise<number> {
@@ -233,7 +269,11 @@ class MappedCursor<T, U> implements FindCursor<U> {
     return this._source.hasNext();
   }
 
-  async forEach(callback: (doc: U) => void): Promise<void> {
+  async tryNext(): Promise<U | null> {
+    return this.next();
+  }
+
+  async forEach(callback: (doc: U) => boolean | void): Promise<void> {
     await this._source.forEach(doc => callback(this._transform(doc)));
   }
 
@@ -247,6 +287,15 @@ class MappedCursor<T, U> implements FindCursor<U> {
 
   map<V>(transform: (doc: U) => V): FindCursor<V> {
     return new MappedCursor(this, transform);
+  }
+
+  project<V = U>(spec: Record<string, 0 | 1>): FindCursor<V> {
+    return new MappedCursor<U, V>(this, doc => projectDocument<U, V>(doc, spec));
+  }
+
+  batchSize(amount: number): this {
+    this._source.batchSize(amount);
+    return this;
   }
 
   count(): Promise<number> {

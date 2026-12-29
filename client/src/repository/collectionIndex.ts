@@ -45,6 +45,16 @@ function encodeUniqueIndexPathComponent(value: unknown): string {
   return encodeURIComponent(encodeUniqueIndexValue(value));
 }
 
+function decodeSortIndexValue(key: string): string | number | boolean | Date | null {
+  if (key === 'null') return null;
+  if (key.startsWith('number:')) return Number(key.slice('number:'.length));
+  if (key.startsWith('boolean:')) return key === 'boolean:true';
+  if (key.startsWith('date:')) return new Date(key.slice('date:'.length));
+  if (key.startsWith('string:')) return JSON.parse(key.slice('string:'.length));
+  const numeric = Number(key);
+  return key !== '' && Number.isFinite(numeric) ? numeric : key;
+}
+
 type UniqueIndexMembership = {
   entryKey: string;
   sortValue?: unknown;
@@ -63,7 +73,7 @@ export interface CollectionIndex {
   unique: boolean;
   finalFieldUnsafe?: boolean;
   canSatisfyQuery(query: Record<string, any>): boolean;
-  scoreForQuery(query: Record<string, any>, options?: any, sink?: ExplainSink): number;
+  scoreForQuery(query: Record<string, any>, options?: any, sink?: ExplainSink, allowSortOnly?: boolean): number;
   findKeysForQuery(query: Record<string, any>, sink?: ExplainSink): string[];
   
   addDocument(doc: Record<string, any>): Promise<void>;
@@ -422,6 +432,7 @@ export abstract class BaseCollectionIndex implements CollectionIndex {
   keys: NormalizedIndexKeyRecord[];
   unique: boolean;
   finalFieldUnsafe?: boolean;
+  private documentCoverageComplete = false;
 
   constructor(name: string, keys: NormalizedIndexKeyRecord[], unique = false) {
     this.name = name;
@@ -468,15 +479,16 @@ export abstract class BaseCollectionIndex implements CollectionIndex {
    * Score is the number of non-final keys (fields that form the storage key).
    * Bonus points if the index's final field matches the sort field.
    */
-  public scoreForQuery(query: Record<string, any>, options?: any, sink?: ExplainSink): number {
-    const canSatisfy = this.canSatisfyQuery(query);
+  public scoreForQuery(query: Record<string, any>, options?: any, sink?: ExplainSink, allowSortOnly = true): number {
+    const canSatisfySort = allowSortOnly && this.canSatisfySortOnly(query, options);
+    const canSatisfy = this.canSatisfyQuery(query) || canSatisfySort;
     if (!canSatisfy) {
       sink?.onPlanCandidate(this.name, 0, false, 'noUsableIndexKeysFromQuery', 'index cannot satisfy query');
       return 0;
     }
     // Base score is number of non-final keys (more specific = better)
     const nonFinalKeys = this.keys.length > 1 ? this.keys.slice(0, -1) : this.keys;
-    let score = nonFinalKeys.length;
+    let score = canSatisfySort ? 0 : nonFinalKeys.length;
     
     // Add bonus if this index's final field matches the sort field
     // This makes compound indexes preferred when sorting by the final field
@@ -488,8 +500,40 @@ export abstract class BaseCollectionIndex implements CollectionIndex {
       }
     }
 
-    sink?.onPlanCandidate(this.name, score, true, undefined, 'index can satisfy query');
+    sink?.onPlanCandidate(this.name, score, true, undefined, canSatisfySort
+      ? 'index can satisfy sort and limit'
+      : 'index can satisfy query');
     return score;
+  }
+
+  public canSatisfySortOnly(query: Record<string, any>, options?: FindOptions): boolean {
+    const sortFields = Object.keys(options?.sort ?? {});
+    return Object.keys(query).length === 0 &&
+      this.keys.length === 1 &&
+      options?.limit !== undefined &&
+      options.limit > 0 &&
+      this.documentCoverageComplete &&
+      !this.finalFieldUnsafe &&
+      sortFields.length === 1 &&
+      sortFields[0] === this.keys[0].field;
+  }
+
+  public markDocumentCoverageComplete(): void {
+    this.documentCoverageComplete = true;
+  }
+
+  public sortEntryKeys(keys: string[], direction: SortDirection): string[] {
+    const ordered = [...keys].sort((left, right) => {
+      const leftValue = decodeSortIndexValue(left);
+      const rightValue = decodeSortIndexValue(right);
+      if (leftValue === null && rightValue === null) return 0;
+      if (leftValue === null) return -1;
+      if (rightValue === null) return 1;
+      if (leftValue < rightValue) return -1;
+      if (leftValue > rightValue) return 1;
+      return 0;
+    });
+    return direction === -1 ? ordered.reverse() : ordered;
   }
 
   /**
@@ -526,6 +570,8 @@ export abstract class BaseCollectionIndex implements CollectionIndex {
     const sortById = sortFields.length === 1 && sortFields[0] === '_id';
     const sortByFinal = valuesSafe && !finalField.includes('.') && sortFields.length === 1 &&
       sortFields[0] === finalField;
+    const sortBySingleIndex = this.keys.length === 1 && sortFields.length === 1 &&
+      sortFields[0] === finalField;
     const indexOrder = this.keys[this.keys.length - 1]?.order;
     // Sengo intentionally treats missing compound-index final values as the same
     // null/empty state as persisted entries. Avoiding full scans keeps S3 read cost
@@ -534,7 +580,7 @@ export abstract class BaseCollectionIndex implements CollectionIndex {
       !finalField.includes('.') && sortFields.length === 1 && sortFields[0] === finalField &&
       sortFields[0] !== '_id' && (indexOrder === 1 || indexOrder === -1);
     const sortByStoredOrder = canUseStoredOrder && entries.length === 1;
-    const ordered = sortById || sortByFinal || sortByStoredOrder;
+    const ordered = sortById || sortByFinal || sortBySingleIndex || sortByStoredOrder;
     if (sortById || sortByFinal) {
       const direction = options!.sort![sortFields[0]];
       filtered.sort((a, b) => {
@@ -623,6 +669,9 @@ export abstract class BaseCollectionIndex implements CollectionIndex {
   }
 
   public async addDocument(doc: Record<string, any>): Promise<void> {
+    if (this.keys.length === 1 && !this.hasFirstKey(doc)) {
+      this.documentCoverageComplete = false;
+    }
     if (this.unique) {
       return this.changeUniqueIndex(doc, true);
     }
@@ -771,6 +820,7 @@ export abstract class BaseCollectionIndex implements CollectionIndex {
   public async findKeysForQueryAsync(
     query: Record<string, any>,
     sink?: ExplainSink,
+    options?: FindOptions,
   ): Promise<string[]> {
     return this.findKeysForQuery(query, sink);
   }

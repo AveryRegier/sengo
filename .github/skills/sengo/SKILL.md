@@ -101,7 +101,7 @@ const guestFavorites = await collection.find({
   - `options.sort`
   - `options.skip`
   - `options.limit`
-  - Cursor methods: `next`, `toArray`, `hasNext`, `forEach`, `isClosed`, `isExhausted`, `map`, `count`, `sort`, `skip`, `limit`, `close`, and async iteration.
+  - Cursor methods: `next`, `tryNext`, `toArray`, `hasNext`, `forEach`, `isClosed`, `isExhausted`, `map`, `project`, `count`, `batchSize`, `sort`, `skip`, `limit`, `close`, and async iteration.
   - Cursor query modifiers apply in sort, skip, limit order, regardless of chain order.
 - `findOne(query, options?)`
   - `options.sort`

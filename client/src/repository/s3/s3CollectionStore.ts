@@ -196,11 +196,11 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
    * Uses the index scoring logic from the base class.
    * Prefers indexes that match both query fields and sort fields.
    */
-  private findBestIndex(query: Record<string, any>, options?: FindOptions, sink?: ExplainSink): S3CollectionIndex | undefined {
+  private findBestIndex(query: Record<string, any>, options?: FindOptions, sink?: ExplainSink, allowSortOnly = true): S3CollectionIndex | undefined {
     let bestIndex: S3CollectionIndex | undefined;
     let bestScore = 0;
     for (const index of this.loadedIndexes.values()) {
-      const score = index.scoreForQuery(query, options, sink);
+      const score = index.scoreForQuery(query, options, sink, allowSortOnly);
       if (score > bestScore) {
         bestScore = score;
         bestIndex = index;
@@ -239,10 +239,10 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
     
     await this.ensureIndexesLoaded();
     const indexLookupStartedAtMs = Date.now();
-    const index = this.findBestIndex(queryForIndex, options, sink);
+    const index = this.findBestIndex(queryForIndex, options, sink, !analysis.hasResidual);
     addContext("index", index ? index.name : "none");
     if (index) {
-      const indexKeyValues = await index.findKeysForQueryAsync(queryForIndex, sink);
+      const indexKeyValues = await index.findKeysForQueryAsync(queryForIndex, sink, options);
       // If findKeysForQuery returns empty array, index can't be used (missing required fields)
       if (indexKeyValues.length > 0) {
         const candidates = await index.findCandidatesForKeys(indexKeyValues, sink);
@@ -509,6 +509,7 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
       unique: options?.unique,
       finalFieldUnsafe: options?.finalFieldUnsafe,
     });
+    s3Index.markDocumentCoverageComplete();
     // Expose last created index instance for test synchronization
     (this as any).lastIndexInstance = s3Index;
 

@@ -36,7 +36,16 @@ export class MemoryCollectionIndex extends BaseCollectionIndex implements Collec
   public async findKeysForQueryAsync(
     query: Record<string, any>,
     sink?: ExplainSink,
+    options?: FindOptions,
   ): Promise<string[]> {
+    if (this.canSatisfySortOnly(query, options)) {
+      const keys = this.sortEntryKeys(
+        [...this.entries.keys()],
+        options!.sort![this.keys[0].field],
+      ).slice(0, options!.limit);
+      sink?.onIndexKeys(this.name, keys.length);
+      return keys;
+    }
     const lookupFields = this.keys.length > 1 ? this.keys.slice(0, -1) : this.keys;
     if (!lookupFields.some(({ field }) => this.requiresIndexKeyEnumeration(query[field]))) {
       return this.findKeysForQuery(query, sink);
@@ -83,11 +92,11 @@ export class MemoryCollectionStore<T> implements CollectionStore<T> {
    * Uses the index scoring logic from the base class.
    * Prefers indexes that match both query fields and sort fields.
    */
-  private findBestIndex(query: Record<string, any>, options?: any, sink?: ExplainSink): MemoryCollectionIndex | undefined {
+  private findBestIndex(query: Record<string, any>, options?: any, sink?: ExplainSink, allowSortOnly = true): MemoryCollectionIndex | undefined {
     let bestIndex: MemoryCollectionIndex | undefined;
     let bestScore = 0;
     for (const index of this.indexes.values()) {
-      const score = index.scoreForQuery(query, options, sink);
+      const score = index.scoreForQuery(query, options, sink, allowSortOnly);
       if (score > bestScore) {
         bestScore = score;
         bestIndex = index;
@@ -103,9 +112,9 @@ export class MemoryCollectionStore<T> implements CollectionStore<T> {
     const queryForIndex = analysis.indexQuery;
     
     // Try to use an index if available
-    const index = this.findBestIndex(queryForIndex, options, sink);
+    const index = this.findBestIndex(queryForIndex, options, sink, !analysis.hasResidual);
     if (index) {
-      const indexKeys = await index.findKeysForQueryAsync(queryForIndex, sink);
+      const indexKeys = await index.findKeysForQueryAsync(queryForIndex, sink, options);
       // If findKeysForQuery returns empty array, index can't be used (missing required fields)
       if (indexKeys.length > 0) {
         const idsSet = new Set<string>();
@@ -228,6 +237,7 @@ export class MemoryCollectionStore<T> implements CollectionStore<T> {
     }
     const index = new MemoryCollectionIndex(name, keys, options?.unique === true);
     index.finalFieldUnsafe = options?.finalFieldUnsafe;
+    index.markDocumentCoverageComplete();
     // Add all current documents to the index
     for (const doc of this.documents) {
       await index.addDocument(doc);

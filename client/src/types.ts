@@ -36,11 +36,14 @@ export type Cursor<T> = {
   toArray(): Promise<T[]>;
   close(): Promise<void>;
   hasNext(): Promise<boolean>;
-  forEach(callback: (doc: T) => void): Promise<void>;
+  tryNext(): Promise<T | null>;
+  forEach(callback: (doc: T) => boolean | void): Promise<void>;
   isClosed(): Promise<boolean>;
   isExhausted(): Promise<boolean>;
   map<U>(transform: (doc: T) => U): FindCursor<U>;
+  project<U = T>(spec: Record<string, 0 | 1>): FindCursor<U>;
   count(): Promise<number>;
+  batchSize(amount: number): FindCursor<T>;
   sort(spec: unknown): FindCursor<T>;
   skip(amount: number): FindCursor<T>;
   limit(amount: number): FindCursor<T>;
