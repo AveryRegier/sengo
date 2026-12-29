@@ -5,12 +5,13 @@ import { MongoServerError } from '../../errors';
 import { addToSetOperator } from './addToSet';
 import type { UpdateOperator } from './op/operator';
 import { setOperator } from './op/set';
+import { setOnInsertOperator } from './op/setOnInsert';
 
 type Document = Record<string, any>;
 
 const operators: Record<string, UpdateOperator> = {
   $set: setOperator,
-  $setOnInsert: { insertOnly: true, apply: (_current, operand) => ({ value: operand }) },
+  $setOnInsert: setOnInsertOperator,
   $inc: {
     validate: (operand) => {
       if (typeof operand !== 'number') {
