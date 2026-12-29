@@ -2,6 +2,7 @@ import { MongoInvalidArgumentError } from '../errors.js';
 import type { FindOptions } from './collection';
 import type { FindCursor } from '../types';
 import type { Sort } from '../util/sort.js';
+import { projectDocument, type ProjectionSpec } from '../util/projection';
 
 type Loader<T> = (options: FindOptions) => Promise<T[]>;
 type CountLoader = (options: FindOptions) => Promise<number>;
@@ -42,30 +43,6 @@ function normalizeWindowAmount(value: number, label: string): number {
     throw new MongoInvalidArgumentError(`${label} must be >= 0`);
   }
   return Math.floor(value);
-}
-
-function projectDocument<T, U>(doc: T, spec: Record<string, 0 | 1>): U {
-  const source = doc as Record<string, unknown>;
-  const includes = Object.values(spec).some(value => value === 1);
-  const result: Record<string, unknown> = {};
-
-  if (includes) {
-    for (const [field, value] of Object.entries(spec)) {
-      if (value === 1 && Object.prototype.hasOwnProperty.call(source, field)) {
-        result[field] = source[field];
-      }
-    }
-    if (spec._id !== 0 && Object.prototype.hasOwnProperty.call(source, '_id')) {
-      result._id = source._id;
-    }
-  } else {
-    Object.assign(result, source);
-    for (const [field, value] of Object.entries(spec)) {
-      if (value === 0) delete result[field];
-    }
-  }
-
-  return result as U;
 }
 
 export class LoadCursor<T> implements FindCursor<T> {
@@ -167,11 +144,22 @@ export class LoadCursor<T> implements FindCursor<T> {
     return new MappedCursor(this, transform);
   }
 
-  public project<U = T>(spec: Record<string, 0 | 1>): FindCursor<U> {
-    return new MappedCursor<T, U>(this, doc => projectDocument<T, U>(doc, spec));
+  public project<U = T>(spec: ProjectionSpec): FindCursor<U> {
+    if (this._initialized) {
+      this.setConfigurationError(new MongoInvalidArgumentError('Cursor is already initialized'));
+    } else {
+      this._configurationError = undefined;
+      this._options.projection = spec;
+    }
+    return this as unknown as FindCursor<U>;
   }
 
-  public batchSize(_amount: number): this {
+  public batchSize(amount: number): this {
+    if (this._initialized) {
+      this.setConfigurationError(new MongoInvalidArgumentError('Cursor is already initialized'));
+    } else {
+      this._options.batchSize = amount;
+    }
     return this;
   }
 
@@ -289,7 +277,7 @@ class MappedCursor<T, U> implements FindCursor<U> {
     return new MappedCursor(this, transform);
   }
 
-  project<V = U>(spec: Record<string, 0 | 1>): FindCursor<V> {
+  project<V = U>(spec: ProjectionSpec): FindCursor<V> {
     return new MappedCursor<U, V>(this, doc => projectDocument<U, V>(doc, spec));
   }
 

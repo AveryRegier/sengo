@@ -58,8 +58,11 @@ predicates alongside it to minimize S3 document fetches.
   - `options.sort`
   - `options.skip`
   - `options.limit`
+  - `options.projection`
+  - `options.batchSize`
   - Cursor methods: `next`, `tryNext`, `toArray`, `hasNext`, `forEach`, `isClosed`, `isExhausted`, `map`, `project`, `count`, `batchSize`, `sort`, `skip`, `limit`, `close`, and async iteration.
   - Cursor query modifiers always apply in sort, skip, limit order.
+  - Option and cursor-method forms execute lazily and share the same index plan and document-load path.
 - `findOne(query, options?)`
   - `options.sort`
   - `options.limit` accepted, but effective limit is always 1.

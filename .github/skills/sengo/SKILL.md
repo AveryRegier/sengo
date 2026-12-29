@@ -101,8 +101,11 @@ const guestFavorites = await collection.find({
   - `options.sort`
   - `options.skip`
   - `options.limit`
+  - `options.projection`
+  - `options.batchSize`
   - Cursor methods: `next`, `tryNext`, `toArray`, `hasNext`, `forEach`, `isClosed`, `isExhausted`, `map`, `project`, `count`, `batchSize`, `sort`, `skip`, `limit`, `close`, and async iteration.
   - Cursor query modifiers apply in sort, skip, limit order, regardless of chain order.
+  - Option and cursor-method forms are deferred until iteration or `toArray()` and use the same optimized query path.
 - `findOne(query, options?)`
   - `options.sort`
   - `options.limit` may be passed, but Sengo forces `limit: 1` internally.

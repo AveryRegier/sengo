@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { SengoClient } from '../../src/client/client';
 import { SengoCollection } from '../../src/client/collection';
 import { WithId } from '../../src/types';
-import { MongoInvalidArgumentError } from '../../src/errors';
+import { MongoInvalidArgumentError, MongoServerError } from '../../src/errors';
 import { S3BucketSimulator } from '../repository/s3/S3BucketSimulator';
 
 type Recipe = {
@@ -217,6 +217,51 @@ describe('Cursor contract', () => {
       expect(result.every(doc => !('cuisine' in doc))).toBe(true);
       expect(result.every(doc => doc._id !== undefined)).toBe(true);
     });
+
+    it('has the same result and efficiency as the projection option', async () => {
+      await collection.createIndex({ prepMinutes: 1 });
+      const specification = { _id: 0, name: 1 } as const;
+      s3sim.clearLogs();
+
+      const methodCursor = collection.find({})
+        .sort({ prepMinutes: 1 })
+        .limit(2)
+        .project<Pick<Recipe, 'name'>>(specification);
+      expect(s3sim.getLogs()).toEqual([]);
+      const methodResult = await methodCursor.toArray();
+      const methodDocumentFetches = documentFetches(s3sim.getLogs()).length;
+
+      s3sim.clearLogs();
+      const optionCursor = collection.find({}, {
+        sort: { prepMinutes: 1 },
+        limit: 2,
+        projection: specification,
+      });
+      expect(s3sim.getLogs()).toEqual([]);
+      const optionResult = await optionCursor.toArray();
+      const optionDocumentFetches = documentFetches(s3sim.getLogs()).length;
+
+      expect(optionResult).toEqual(methodResult);
+      expect(optionDocumentFetches).toBe(methodDocumentFetches);
+      expect(optionDocumentFetches).toBe(2);
+    });
+
+    it('rejects mixed inclusion and exclusion for option and method forms', async () => {
+      const specification = { name: 1, cuisine: 0 } as unknown as Record<string, 0 | 1>;
+      const optionOperation = collection.find({}, {
+        projection: specification,
+      }).toArray();
+      const methodOperation = collection.find({})
+        .project(specification)
+        .toArray();
+
+      await Promise.all([
+        expect(optionOperation).rejects.toBeInstanceOf(MongoServerError),
+        expect(methodOperation).rejects.toBeInstanceOf(MongoServerError),
+        expect(optionOperation).rejects.toMatchObject({ code: 31254 }),
+        expect(methodOperation).rejects.toMatchObject({ code: 31254 }),
+      ]);
+    });
   });
 
   describe('tryNext', () => {
@@ -246,6 +291,19 @@ describe('Cursor contract', () => {
         .toArray();
 
       expect(names(result)).toEqual(PREP_ASC);
+    });
+
+    it('has the same deferred behavior as the batchSize option', async () => {
+      const methodCursor = collection.find({}).batchSize(2);
+      expect(s3sim.getLogs()).toEqual([]);
+
+      const methodResult = await methodCursor.toArray();
+      expect(names(methodResult)).toEqual(NATURAL_NAMES);
+      s3sim.clearLogs();
+
+      const optionCursor = collection.find({}, { batchSize: 2 });
+      expect(s3sim.getLogs()).toEqual([]);
+      expect(names(await optionCursor.toArray())).toEqual(NATURAL_NAMES);
     });
   });
 
@@ -416,6 +474,33 @@ describe('Cursor contract', () => {
     it('chain order does not change the result', async () => {
       const cursor = collection.find({});
       expect(names(await cursor.limit(2).sort({ prepMinutes: 1 }).skip(1).toArray())).toEqual(['Ramen', 'Risotto']);
+    });
+
+    it('uses the same S3 document reads for options and cursor methods', async () => {
+      await collection.createIndex({ prepMinutes: 1 });
+      s3sim.clearLogs();
+
+      const methodCursor = collection.find({})
+        .sort({ prepMinutes: 1 })
+        .skip(1)
+        .limit(2);
+      expect(s3sim.getLogs()).toEqual([]);
+      const methodResult = await methodCursor.toArray();
+      const methodDocumentFetches = documentFetches(s3sim.getLogs()).length;
+
+      s3sim.clearLogs();
+      const optionCursor = collection.find({}, {
+        sort: { prepMinutes: 1 },
+        skip: 1,
+        limit: 2,
+      });
+      expect(s3sim.getLogs()).toEqual([]);
+      const optionResult = await optionCursor.toArray();
+      const optionDocumentFetches = documentFetches(s3sim.getLogs()).length;
+
+      expect(optionResult).toEqual(methodResult);
+      expect(optionDocumentFetches).toBe(methodDocumentFetches);
+      expect(optionDocumentFetches).toBe(2);
     });
   });
 

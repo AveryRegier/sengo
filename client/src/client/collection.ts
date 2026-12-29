@@ -12,11 +12,14 @@ import { insertBatch, insertDocument, normalizeInsertDocument } from './insert';
 import { filterMatchingDocuments, matchesDocument } from './queryFilter';
 import { rollbackUniqueIndexes, serializeStoreWrite } from './write';
 import { LoadCursor } from './cursor.js';
+import { projectDocument, validateProjection, type ProjectionSpec } from '../util/projection';
 
 export type FindOptions = {
   sort?: Sort;
   skip?: number;
   limit?: number;
+  projection?: ProjectionSpec;
+  batchSize?: number;
   explain?: ExplainVerbosity;
 };
 
@@ -274,6 +277,7 @@ export class SengoCollection<T> {
     loadDocuments?: CandidateLoadDocuments<T>,
     candidatesAlreadyFiltered: boolean = false,
   ): Promise<WithId<T>[]> {
+    if (options?.projection) validateProjection(options.projection);
     const skip = options?.skip ?? 0;
     const candidateOptions: FindOptions | undefined = options
       ? {
@@ -306,6 +310,11 @@ export class SengoCollection<T> {
     }
     if(options?.limit !== undefined && options.limit > 0) {
       promise = promise.then(docs => docs.slice(0, options.limit));
+    }
+    if(options?.projection) {
+      promise = promise.then(docs => docs.map(doc =>
+        projectDocument<WithId<T>, WithId<T>>(doc, options.projection!)
+      ));
     }
     return promise;
   }

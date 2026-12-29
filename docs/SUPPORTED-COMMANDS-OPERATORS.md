@@ -75,8 +75,11 @@ This section lists options supported by each client command, including commands 
     - options.sort supported
     - options.skip supported
     - options.limit supported
+    - options.projection supported
+    - options.batchSize supported as a deferred cursor requirement
     - returned cursor supports `next`, `tryNext`, `toArray`, `hasNext`, async iteration, `forEach`, `isClosed`, `isExhausted`, `map`, `project`, `count`, `batchSize`, `sort`, `skip`, `limit`, and `close`
     - cursor modifiers apply as sort, skip, then limit regardless of chain order
+    - option and cursor-method forms remain lazy and use the same index planning and document-load path
     - indexed limits are applied after any filters and sort fields not fully covered by the index; unsorted queries stop loading candidates once enough documents match
   - Implementation:
     - FindOptions type in [client/src/client/collection.ts](../client/src/client/collection.ts#L10)
