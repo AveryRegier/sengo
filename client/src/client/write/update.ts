@@ -3,6 +3,7 @@ import { literalEqualityValue } from '../search/expr';
 import { ObjectId } from 'bson';
 import { MongoServerError } from '../../errors';
 import { addToSetOperator } from './addToSet';
+import { incOperator } from './op/inc';
 import type { UpdateOperator } from './op/operator';
 import { setOperator } from './op/set';
 import { setOnInsertOperator } from './op/setOnInsert';
@@ -12,19 +13,7 @@ type Document = Record<string, any>;
 const operators: Record<string, UpdateOperator> = {
   $set: setOperator,
   $setOnInsert: setOnInsertOperator,
-  $inc: {
-    validate: (operand) => {
-      if (typeof operand !== 'number') {
-        throw new MongoServerError('$inc requires numeric values');
-      }
-    },
-    apply: (current, operand, exists) => {
-      if (typeof operand !== 'number' || (exists && typeof current !== 'number')) {
-        throw new MongoServerError('$inc requires numeric values');
-      }
-      return { value: exists ? (current as number) + operand : operand };
-    },
-  },
+  $inc: incOperator,
   $unset: { apply: () => ({ value: undefined, remove: true }) },
   $push: {
     validate: (operand) => {
