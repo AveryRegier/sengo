@@ -10,6 +10,7 @@ import logger from "../client/logger";
 import { addContext, addContexts, MetaDataValue } from "clox";
 import { expandFieldPathArrays, getFieldPathValues, resolveFieldPath, type FieldPathValue } from '../util/fieldPath';
 import { isRegularExpression, matchesRegex } from '../client/expr/regex';
+import { isDeepStrictEqual } from 'node:util';
 
 function areIndexValuesEqual(left: unknown, right: unknown): boolean {
   return encodeUniqueIndexValue(left) === encodeUniqueIndexValue(right);
@@ -578,6 +579,19 @@ export abstract class BaseCollectionIndex implements CollectionIndex {
       predicates[finalField] = query[finalField];
     }
     return predicates;
+  }
+
+  public fullyCoversQuery(
+    query: Record<string, any>,
+    hasResidual: boolean,
+    finalFieldFiltered: boolean,
+  ): boolean {
+    if (hasResidual) return false;
+    const applied = this.appliedPredicates(query, finalFieldFiltered);
+    return Object.entries(query).every(([field, predicate]) =>
+      Object.prototype.hasOwnProperty.call(applied, field) &&
+      isDeepStrictEqual(applied[field], predicate)
+    );
   }
 
   /**

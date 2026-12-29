@@ -256,6 +256,16 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
         const sortFields = Object.keys(options?.sort ?? {});
         const hasSort = sortFields.length > 0;
         const unsafeIdSort = this.idOrderingUnsafe === true && sortFields.length === 1 && sortFields[0] === '_id';
+        const skip = options?.skip ?? 0;
+        const canSkipCandidates = skip > 0 &&
+          index.fullyCoversQuery(queryForIndex, analysis.hasResidual, prepared.finalFieldFiltered) &&
+          (!hasSort || (prepared.ordered && !unsafeIdSort)) &&
+          !prepared.orderedEntries;
+        const candidateIds = canSkipCandidates ? set.slice(skip) : set;
+        const candidateLimit = options?.limit !== undefined && options.limit > 0
+          ? options.limit - (canSkipCandidates ? skip : 0)
+          : options?.limit;
+        if (canSkipCandidates && options) options.skip = 0;
         if (options?.limit !== undefined && options.limit > 0 && options.sort && prepared.orderedEntries) {
           const merged = await this.mergeOrderedCandidates({
             entries: prepared.orderedEntries,
@@ -270,11 +280,11 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
           }
           return merged.matches;
         }
-        if (options?.limit !== undefined && options.limit > 0 && (!hasSort || (prepared.ordered && !unsafeIdSort))) {
+        if (candidateLimit !== undefined && candidateLimit > 0 && (!hasSort || (prepared.ordered && !unsafeIdSort))) {
           const matches: WithId<T>[] = [];
           let examined = 0;
-          while (examined < set.length && matches.length < options.limit) {
-            const batch = set.slice(examined, examined + options.limit - matches.length);
+          while (examined < candidateIds.length && matches.length < candidateLimit) {
+            const batch = candidateIds.slice(examined, examined + candidateLimit - matches.length);
             const docs = await this.materializeCandidates(
               batch.map(this.id2key.bind(this)), 'indexLookup', loadDocuments, false, index.name,
             );
@@ -289,7 +299,7 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
           return matches;
         }
         return this.materializeCandidates(
-          set.map(this.id2key.bind(this)),
+          candidateIds.map(this.id2key.bind(this)),
           'indexLookup',
           loadDocuments,
           this.canUseKeysAsResult(index, queryForIndex, analysis.hasResidual ||

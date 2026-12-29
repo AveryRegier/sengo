@@ -81,6 +81,99 @@ describe('SengoCollection with limit', () => {
     expect(indexHeadCalls.length).toBeGreaterThan(0);
   });
 
+  it('applies skip in the index lookup when the query is fully indexable', async () => {
+    const found = await collection.find(
+      { status: 'active' },
+      { skip: 2, limit: 2 },
+    ).toArray();
+
+    expect(found).toHaveLength(2);
+    expect(found.map(doc => doc.name)).toEqual(['Task 3', 'Task 4']);
+    const documentGets = s3sim.getLogs().filter(log =>
+      log.command === 'getObject' &&
+      log.key.includes('/data/')
+    );
+    expect(documentGets).toHaveLength(2);
+  });
+
+  it('applies skip in indexed sort order', async () => {
+    await collection.createIndex({ status: 1, priority: 1 });
+    s3sim.clearLogs();
+    const expected = docs
+      .filter(doc => doc.status === 'active')
+      .sort((left, right) => left.priority - right.priority)
+      .slice(1, 3)
+      .map(doc => doc.name);
+
+    const found = await collection.find(
+      { status: 'active' },
+      { sort: { priority: 1 }, skip: 1, limit: 2 },
+    ).toArray();
+
+    expect(found.map(doc => doc.name)).toEqual(expected);
+    const documentGets = s3sim.getLogs().filter(log =>
+      log.command === 'getObject' &&
+      log.key.includes('/data/')
+    );
+    expect(documentGets).toHaveLength(2);
+  });
+
+  it('does not apply skip before a post-load sort', async () => {
+    const found = await collection.find(
+      { status: 'active' },
+      { sort: { priority: 1 }, skip: 1, limit: 2 },
+    ).toArray();
+    const expected = docs
+      .filter(doc => doc.status === 'active')
+      .sort((left, right) => left.priority - right.priority)
+      .slice(1, 3)
+      .map(doc => doc.name);
+
+    expect(found.map(doc => doc.name)).toEqual(expected);
+    const documentGets = s3sim.getLogs().filter(log =>
+      log.command === 'getObject' &&
+      log.key.includes('/data/')
+    );
+    expect(documentGets).toHaveLength(5);
+  });
+
+  it('applies indexed skip to the memory backend', async () => {
+    const memoryClient = new SengoClient();
+    const memoryCollection = memoryClient.db('memory').collection<TestDoc>('memory-tasks');
+    for (const doc of docs.slice(0, 5)) await memoryCollection.insertOne(doc);
+    await memoryCollection.createIndex({ status: 1 });
+
+    const found = await memoryCollection.find(
+      { status: 'active' },
+      { skip: 2, limit: 2 },
+    ).toArray();
+
+    expect(found.map(doc => doc.name)).toEqual(['Task 3', 'Task 4']);
+  });
+
+  it('does not apply skip before residual filtering', async () => {
+    const residualDocs = [
+      { name: 'First', status: 'queued', priority: 9 },
+      { name: 'Skipped', status: 'queued', priority: 8 },
+      { name: 'Residual miss', status: 'queued', priority: 0 },
+      { name: 'Last', status: 'queued', priority: 7 },
+    ];
+    for (const doc of residualDocs) await collection.insertOne(doc);
+    s3sim.clearLogs();
+
+    const found = await collection.find(
+      { status: 'queued', priority: { $gt: 5 } },
+      { skip: 1, limit: 2 },
+    ).toArray();
+
+    expect(found.map(doc => doc.name)).toEqual(['Skipped', 'Last']);
+    const documentGets = s3sim.getLogs().filter(log =>
+      log.command === 'getObject' &&
+      log.key.includes('/data/')
+    );
+    expect(documentGets).toHaveLength(4);
+  });
+
   it('finds documents with limit larger than result set', async () => {
     const limit = 10;
     

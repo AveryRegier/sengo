@@ -374,6 +374,7 @@ Current limitation:
   - Test: sorted find in [client/tests/client/compound-index.test.ts](../client/tests/client/compound-index.test.ts#L163)
 - find.skip
   - Applied after sort and before limit. Cursor `skip` and `find(..., { skip })` share this path.
+  - Fully indexable queries can skip candidate IDs before loading documents when the selected index also satisfies the requested sort. Residual filters and post-load sorts retain enough candidates to preserve correctness.
   - Implementation: window handling in [client/src/client/collection.ts](../client/src/client/collection.ts)
   - Test: [client/tests/client/cursor.test.ts](../client/tests/client/cursor.test.ts)
 - limit

@@ -275,10 +275,20 @@ export class SengoCollection<T> {
     candidatesAlreadyFiltered: boolean = false,
   ): Promise<WithId<T>[]> {
     const skip = options?.skip ?? 0;
-    const candidateOptions = options?.limit !== undefined && options.limit > 0
-      ? { ...options, limit: options.limit + skip }
-      : options;
-    let promise = this.store.findCandidates(query, candidateOptions, sink, loadDocuments).then(async (results) => {
+    const candidateOptions: FindOptions | undefined = options
+      ? {
+        ...options,
+        ...(options.limit !== undefined && options.limit > 0
+          ? { limit: options.limit + skip }
+          : {}),
+      }
+      : undefined;
+    let promise = this.store.findCandidates(
+      query,
+      candidateOptions,
+      sink,
+      loadDocuments,
+    ).then(async (results) => {
       if (candidatesAlreadyFiltered) {
         return results;
       }
@@ -290,7 +300,9 @@ export class SengoCollection<T> {
       });
     }
     if(options?.skip !== undefined && options.skip > 0) {
-      promise = promise.then(docs => docs.slice(options.skip));
+      promise = promise.then(docs =>
+        candidateOptions?.skip === 0 ? docs : docs.slice(options.skip)
+      );
     }
     if(options?.limit !== undefined && options.limit > 0) {
       promise = promise.then(docs => docs.slice(0, options.limit));

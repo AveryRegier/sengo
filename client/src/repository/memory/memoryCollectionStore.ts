@@ -6,6 +6,7 @@ import { MongoClientClosedError, MongoInvalidArgumentError, MongoServerError, Du
 import { CreateIndexOptions, WithId } from '../../types';
 import { ExplainSink } from '../../client/explain';
 import { QueryOptimizer } from '../../client/queryOptimizer';
+import type { FindOptions } from '../../client/collection';
 
 export class MemoryCollectionIndex extends BaseCollectionIndex implements CollectionIndex {
   private entries: Map<string, any> = new Map(); // Map from index key to IndexEntry
@@ -95,7 +96,7 @@ export class MemoryCollectionStore<T> implements CollectionStore<T> {
     return bestIndex;
   }
 
-  async findCandidates(query: Record<string, any>, options?: any, sink?: ExplainSink, _loadDocuments?: CandidateLoadDocuments<T>): Promise<WithId<T>[]> {
+  async findCandidates(query: Record<string, any>, options?: FindOptions, sink?: ExplainSink, _loadDocuments?: CandidateLoadDocuments<T>): Promise<WithId<T>[]> {
     this.checkClosure();
     const loadDocuments = _loadDocuments;
     const analysis = QueryOptimizer.analyze(query);
@@ -124,9 +125,17 @@ export class MemoryCollectionStore<T> implements CollectionStore<T> {
         sink?.onIndexEntriesRead(index.name, entryFilesRead, candidateIds, idsSet.size);
         sink?.onPlanWinner('INDEX_LOOKUP', index.name);
         sink?.onIndexPredicates(index.appliedPredicates(queryForIndex, prepared.finalFieldFiltered));
-        const keys = Array.from(idsSet);
+        const sortFields = Object.keys(options?.sort ?? {});
+        const hasSort = sortFields.length > 0;
+        const skip = options?.skip ?? 0;
+        const canSkipCandidates = skip > 0 &&
+          index.fullyCoversQuery(queryForIndex, analysis.hasResidual, prepared.finalFieldFiltered) &&
+          (!hasSort || prepared.ordered);
+        const keys = Array.from(idsSet).slice(canSkipCandidates ? skip : 0);
+        if (canSkipCandidates && options) options.skip = 0;
+        const selectedKeys = new Set(keys);
         const loadDefault = async () => this.documents.filter(doc => 
-          doc._id !== undefined && idsSet.has(String(doc._id))
+          doc._id !== undefined && selectedKeys.has(String(doc._id))
         ) as WithId<T>[];
 
         if (loadDocuments) {
