@@ -2,14 +2,14 @@ import { CreateIndexOptions, IndexDefinition, IndexKeyRecord, Order } from "../t
 import { CannotIndexParallelArraysError, DuplicateKeyError, MongoInvalidArgumentError, MongoServerError } from '../errors.js';
 import type { NormalizedIndexKeyRecord } from "./index.js";
 import { SortDirection } from "../util/sort";
-import { ComparisonOperators, getComparisonFn } from '../client/expression.js';
-import { matchesDocument } from '../client/queryFilter';
+import { ComparisonOperators, getComparisonFn } from '../client/search/expression.js';
+import { matchesDocument } from '../client/search/queryFilter';
 import type { FindOptions } from '../client/collection';
 import type { ExplainSink } from '../client/explain';
 import logger from "../client/logger";
 import { addContext, addContexts, MetaDataValue } from "clox";
 import { expandFieldPathArrays, getFieldPathValues, resolveFieldPath, type FieldPathValue } from '../util/fieldPath';
-import { isRegularExpression, matchesRegex } from '../client/expr/regex';
+import { isRegularExpression, matchesRegex } from '../client/search/expr/regex';
 import { isDeepStrictEqual } from 'node:util';
 
 function areIndexValuesEqual(left: unknown, right: unknown): boolean {

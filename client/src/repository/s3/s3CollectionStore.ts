@@ -20,10 +20,10 @@ import { get } from 'http';
 import { FindOptions } from '../../index.js';
 import { addContext } from 'clox';
 import type { ExplainSink } from '../../client/explain.js';
-import { getOperator } from '../../client/expr/index.js';
-import { isRegularExpression, matchesRegex } from '../../client/expr/regex.js';
-import { matchesDocument } from '../../client/queryFilter.js';
-import { QueryOptimizer } from '../../client/queryOptimizer.js';
+import { getOperator } from '../../client/search/expr/index.js';
+import { isRegularExpression, matchesRegex } from '../../client/search/expr/regex.js';
+import { matchesDocument } from '../../client/search/queryFilter.js';
+import { QueryOptimizer } from '../../client/search/queryOptimizer.js';
 import { sort } from '../../util/sort.js';
 
 export interface S3CollectionStoreOptions {

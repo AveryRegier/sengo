@@ -41,7 +41,7 @@ This document shows how the new `mongodb-syntax-implementation` skill integrates
           │  GENERATED ARTIFACTS                                    │
           │─────────────────────────────────────────────────────────│
           │                                                          │
-          │  • New operator file (e.g., client/src/client/expr/)   │
+          │  • New operator file (e.g., client/src/client/search/expr/)   │
           │  • Test file with S3BucketSimulator                     │
           │  • Updated docs/SUPPORTED-COMMANDS-OPERATORS.md         │
           │  • Updated /sengo skill examples                        │
@@ -290,9 +290,9 @@ db.employees.find({ salary: { $between: [50000, 100000] } },
 When implementing with this skill, expect to create/modify:
 
 **Always**:
-- `client/src/client/expr/<feature>.ts` (new operator)
-- `client/src/client/expr/index.ts` (register operator)
-- `client/tests/client/expr/<feature>.test.ts` (tests)
+- `client/src/client/search/expr/<feature>.ts` (new operator)
+- `client/src/client/search/expr/index.ts` (register operator)
+- `client/tests/client/search/expr/<feature>.test.ts` (tests)
 - `docs/SUPPORTED-COMMANDS-OPERATORS.md` (document)
 
 **Often**:
@@ -317,7 +317,7 @@ When implementing with this skill, expect to create/modify:
 
 **When stuck**:
 1. Re-read the detailed instructions: `.github/instructions/mongodb-syntax-implementation.instructions.md`
-2. Review existing tests for patterns: `client/tests/client/expr/`
+2. Review existing tests for patterns: `client/tests/client/search/expr/`
 3. Ask the skill directly with your specific question
 4. Use `/rubber-duck` for design issues
 5. Use `/code-review` for implementation issues

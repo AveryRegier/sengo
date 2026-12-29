@@ -50,8 +50,8 @@ This skill guides developers through implementing new MongoDB-compatible feature
 A typical feature implementation touches:
 
 ```
-client/src/client/expr/<feature>.ts          # New operator logic
-client/src/client/expr/index.ts              # Register operator
+client/src/client/search/expr/<feature>.ts          # New operator logic
+client/src/client/search/expr/index.ts              # Register operator
 docs/SUPPORTED-COMMANDS-OPERATORS.md         # Update support matrix
 .github/skills/sengo/SKILL.md                # Example code in /sengo skill
 ```

@@ -199,18 +199,18 @@ describe('SengoCollection new feature', () => {
 
 ### File Organization
 
-- **New operator/feature**: Create a new file `client/src/client/expr/<featureName>.ts`
-- **Operator registry**: Update `client/src/client/expr/index.ts` to register the new operator
+- **New operator/feature**: Create a new file `client/src/client/search/expr/<featureName>.ts`
+- **Operator registry**: Update `client/src/client/search/expr/index.ts` to register the new operator
 - **Query/update logic**: Add methods to `client/src/client/collection.ts` if public API is needed
 - **Repository layer**: If feature affects indexing or storage, add to `client/src/repository/`
-- **Tests**: Create corresponding `client/tests/client/expr/<featureName>.test.ts` or `client/tests/sengo-test/<featureName>.test.ts`
+- **Tests**: Create corresponding `client/tests/client/search/expr/<featureName>.test.ts` or `client/tests/sengo-test/<featureName>.test.ts`
 
 ### Implementation Strategy: OO Design
 
 **Pattern 1: Operator Registry (Recommended for Query Operators)**
 
 ```typescript
-// client/src/client/expr/myOperator.ts
+// client/src/client/search/expr/myOperator.ts
 export interface MyOperatorHandler {
   name: string;
   canApplyAt: 'index' | 'postLoad' | 'never';
@@ -228,7 +228,7 @@ export const myOperatorHandler: MyOperatorHandler = {
 };
 ```
 
-Register in `client/src/client/expr/index.ts`:
+Register in `client/src/client/search/expr/index.ts`:
 ```typescript
 import { myOperatorHandler } from './myOperator';
 
@@ -241,7 +241,7 @@ export const operatorHandlers = {
 **Pattern 2: Command/Strategy Pattern (For Complex Features)**
 
 ```typescript
-// client/src/client/expr/complexFeature.ts
+// client/src/client/search/expr/complexFeature.ts
 interface QueryStep {
   execute(docs: WithId<T>[]): WithId<T>[];
   toString(): string; // For logging/explain
@@ -484,9 +484,9 @@ Before considering your feature complete:
 For implementing a hypothetical `$between` operator:
 
 1. **Design**: Read MongoDB `$between` docs (if it existed); design as `BetweenOperatorHandler`.
-2. **Write tests**: Create `client/tests/client/expr/between.test.ts` with 3–4 test cases.
-3. **Implement**: Create `client/src/client/expr/between.ts` with operator logic.
-4. **Register**: Add to `client/src/client/expr/index.ts` operator registry.
+2. **Write tests**: Create `client/tests/client/search/expr/between.test.ts` with 3–4 test cases.
+3. **Implement**: Create `client/src/client/search/expr/between.ts` with operator logic.
+4. **Register**: Add to `client/src/client/search/expr/index.ts` operator registry.
 5. **Explain**: Add explain instrumentation for between queries.
 6. **Test explain**: Verify explain output includes between operator details.
 7. **Document**: Update SUPPORTED-COMMANDS-OPERATORS.md.

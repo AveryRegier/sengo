@@ -5,7 +5,7 @@ import { BaseCollectionIndex, validateExistingIndex } from '../collectionIndex';
 import { MongoClientClosedError, MongoInvalidArgumentError, MongoServerError, DuplicateKeyError } from '../../errors.js';
 import { CreateIndexOptions, WithId } from '../../types';
 import { ExplainSink } from '../../client/explain';
-import { QueryOptimizer } from '../../client/queryOptimizer';
+import { QueryOptimizer } from '../../client/search/queryOptimizer';
 import type { FindOptions } from '../../client/collection';
 
 export class MemoryCollectionIndex extends BaseCollectionIndex implements CollectionIndex {

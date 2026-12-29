@@ -5,13 +5,13 @@ import { CreateIndexOptions, FindCursor, IndexDefinition, InferIdType, OptionalU
 import { getLogger } from './logger';
 import logger, { Follower } from 'clox';
 import { sort, Sort } from '../util/sort.js';
-import { describeQueryExpressions } from './expr/explain';
+import { describeQueryExpressions } from './search/expr/explain';
 import { createExplainSink, ExplainResult, ExplainSink, ExplainVerbosity } from './explain';
-import { applyUpdate, createUpsertDocument, validateUpdate } from './update';
-import { insertBatch, insertDocument, normalizeInsertDocument } from './insert';
-import { filterMatchingDocuments, matchesDocument } from './queryFilter';
-import { rollbackUniqueIndexes, serializeStoreWrite } from './write';
-import { LoadCursor } from './cursor.js';
+import { applyUpdate, createUpsertDocument, validateUpdate } from './write/update';
+import { insertBatch, insertDocument, normalizeInsertDocument } from './write/insert';
+import { filterMatchingDocuments, matchesDocument } from './search/queryFilter';
+import { rollbackUniqueIndexes, serializeStoreWrite } from './write/write';
+import { LoadCursor } from './search/cursor.js';
 import { projectDocument, validateProjection, type ProjectionSpec } from '../util/projection';
 
 export type FindOptions = {

@@ -100,7 +100,7 @@ Compatibility prerequisite:
 - `client/src/repository/s3/s3CollectionIndex.ts`
   - `persistEntry`: exact index entry file paths written and retry diagnostics.
   - `fetch`: emit index cache probe/hit/miss/stale events with collection + index metadata.
-- `client/src/client/expression.ts` and operator registry under `client/src/client/expr/`
+- `client/src/client/search/expression.ts` and operator registry under `client/src/client/search/expr/`
   - classify each operator as implemented or unimplemented for explain output.
 
 All these points must report raw explain steps through the sink interface; serialization stays in `explain.ts`.

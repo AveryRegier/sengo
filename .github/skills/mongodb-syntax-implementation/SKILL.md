@@ -119,15 +119,15 @@ optimization behavior where their stored information permits it.
 ### Phase 3: Implement with OO Design
 
 **File Organization:**
-- New operator: `client/src/client/expr/<operatorName>.ts`
-- Registry update: `client/src/client/expr/index.ts`
+- New operator: `client/src/client/search/expr/<operatorName>.ts`
+- Registry update: `client/src/client/search/expr/index.ts`
 - Backend-specific: `client/src/repository/s3/` or `memory/`
-- Test: `client/tests/client/expr/<operatorName>.test.ts`
+- Test: `client/tests/client/search/expr/<operatorName>.test.ts`
 
 **Pattern: Operator Registry (Recommended)**
 
 ```typescript
-// client/src/client/expr/myOp.ts
+// client/src/client/search/expr/myOp.ts
 export interface OperatorHandler {
   name: string;
   canApplyAt: 'index' | 'postLoad' | 'never';
@@ -144,7 +144,7 @@ export const myOpHandler: OperatorHandler = {
 };
 ```
 
-Register in `client/src/client/expr/index.ts`:
+Register in `client/src/client/search/expr/index.ts`:
 ```typescript
 import { myOpHandler } from './myOp';
 export const operatorHandlers = { '$myOp': myOpHandler, /* ... */ };
@@ -226,8 +226,8 @@ See [.github/instructions/sengo-explain-mode.instructions.md](../instructions/se
 - SengoCollection.find(query) with $myOp operator
   - Supported in filters: `{ field: { $myOp: value } }`
   - Supported options: `sort`, `limit`
-  - Implementation: [client/src/client/expr/myOp.ts](../../client/src/client/expr/myOp.ts#L10)
-  - Test: [client/tests/client/expr/myOp.test.ts](../../client/tests/client/expr/myOp.test.ts#L20)
+  - Implementation: [client/src/client/search/expr/myOp.ts](../../client/src/client/search/expr/myOp.ts#L10)
+  - Test: [client/tests/client/search/expr/myOp.test.ts](../../client/tests/client/search/expr/myOp.test.ts#L20)
   - Example:
     ```typescript
     collection.find({ priority: { $myOp: 5 } })

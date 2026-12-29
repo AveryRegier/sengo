@@ -4,7 +4,7 @@ export { SengoCollection } from './client/collection';
 export { SengoDb } from './client/db';
 export * from './client/collection';
 export * from './client/explain';
-export * from './client/expression';
+export * from './client/search/expression';
 export * from './types';
 export * from './errors';
 export * from './client/logger';
