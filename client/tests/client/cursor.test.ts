@@ -18,12 +18,15 @@ type ContractCursor<T> = {
   toArray(): Promise<T[]>;
   close(): Promise<void>;
   hasNext(): Promise<boolean>;
+  tryNext(): Promise<T | null>;
   [Symbol.asyncIterator](): AsyncGenerator<T, void, unknown>;
-  forEach(callback: (doc: T) => void): Promise<void>;
+  forEach(callback: (doc: T) => boolean | void): Promise<void>;
   isClosed(): Promise<boolean>;
   isExhausted(): Promise<boolean>;
   map<U>(transform: (doc: T) => U): ContractCursor<U>;
+  project<U = T>(spec: Record<string, 0 | 1>): ContractCursor<U>;
   count(): Promise<number>;
+  batchSize(amount: number): ContractCursor<T>;
   sort(spec: unknown): ContractCursor<T>;
   skip(amount: number): ContractCursor<T>;
   limit(amount: number): ContractCursor<T>;
@@ -73,6 +76,18 @@ describe('Cursor contract', () => {
       expect(await cursor.toArray()).toEqual([]);
       expect(await cursor.isExhausted()).toBe(true);
       expect(await cursor.isClosed()).toBe(true);
+    });
+
+    it('stops when the callback returns false', async () => {
+      const cursor = collection.find({}) as unknown as ContractCursor<WithId<Recipe>>;
+      const visited: string[] = [];
+
+      await cursor.forEach(doc => {
+        visited.push(doc.name);
+        return visited.length < 2;
+      });
+
+      expect(visited).toEqual(['Risotto', 'Tagine']);
     });
 
     it('passes the full document to the callback', async () => {
@@ -192,6 +207,65 @@ describe('Cursor contract', () => {
 
       expect(await cursor.toArray()).toEqual([]);
       expect(await cursor.isExhausted()).toBe(true);
+    });
+  });
+
+  describe('project', () => {
+    it('includes only requested fields and excludes _id', async () => {
+      await collection.createIndex({ prepMinutes: 1 });
+      s3sim.clearLogs();
+      const cursor = collection.find({}) as unknown as ContractCursor<WithId<Recipe>>;
+
+      const result = await cursor
+        .sort({ prepMinutes: 1 })
+        .limit(2)
+        .project<Pick<Recipe, 'name'>>({ _id: 0, name: 1 })
+        .toArray();
+
+      expect(result).toEqual([{ name: 'Gyoza' }, { name: 'Ramen' }]);
+      expect(documentFetches(s3sim.getLogs())).toHaveLength(2);
+    });
+
+    it('excludes requested fields while retaining the other fields', async () => {
+      const cursor = collection.find({ cuisine: 'Japanese' }) as unknown as ContractCursor<WithId<Recipe>>;
+
+      const result = await cursor
+        .project<Omit<WithId<Recipe>, 'cuisine'>>({ cuisine: 0 })
+        .toArray();
+
+      expect(result.map(doc => doc.name)).toEqual(['Ramen', 'Gyoza']);
+      expect(result.every(doc => !('cuisine' in doc))).toBe(true);
+      expect(result.every(doc => doc._id !== undefined)).toBe(true);
+    });
+  });
+
+  describe('tryNext', () => {
+    it('returns documents and then null after exhaustion', async () => {
+      const cursor = collection.find({})
+        .sort({ prepMinutes: 1 })
+        .limit(2) as unknown as ContractCursor<WithId<Recipe>>;
+
+      expect((await cursor.tryNext())?.name).toBe('Gyoza');
+      expect((await cursor.tryNext())?.name).toBe('Ramen');
+      expect(await cursor.tryNext()).toBeNull();
+    });
+
+    it('returns null for an empty result', async () => {
+      const cursor = collection.find({ name: 'Nonexistent' }) as unknown as ContractCursor<WithId<Recipe>>;
+      expect(await cursor.tryNext()).toBeNull();
+    });
+  });
+
+  describe('batchSize', () => {
+    it('preserves ordering and results across cursor batches', async () => {
+      const cursor = collection.find({}) as unknown as ContractCursor<WithId<Recipe>>;
+
+      const result = await cursor
+        .sort({ prepMinutes: 1 })
+        .batchSize(2)
+        .toArray();
+
+      expect(names(result)).toEqual(PREP_ASC);
     });
   });
 
