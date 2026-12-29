@@ -5,6 +5,7 @@ import { MongoServerError } from '../../errors';
 import { addToSetOperator } from './addToSet';
 import { incOperator } from './op/inc';
 import type { UpdateOperator } from './op/operator';
+import { pushOperator } from './op/push';
 import { setOperator } from './op/set';
 import { setOnInsertOperator } from './op/setOnInsert';
 import { unsetOperator } from './op/unset';
@@ -16,24 +17,7 @@ const operators: Record<string, UpdateOperator> = {
   $setOnInsert: setOnInsertOperator,
   $inc: incOperator,
   $unset: unsetOperator,
-  $push: {
-    validate: (operand) => {
-      if (operand !== null && typeof operand === 'object'
-          && !Array.isArray(operand) && Object.keys(operand).some(key => key.startsWith('$'))) {
-        throw new MongoServerError('$push modifiers are not supported');
-      }
-    },
-    apply: (current, operand, exists) => {
-      if (exists && !Array.isArray(current)) {
-        throw new MongoServerError('$push requires an array field');
-      }
-      if (operand !== null && typeof operand === 'object' && !Array.isArray(operand)
-          && Object.keys(operand).some(key => key.startsWith('$'))) {
-        throw new MongoServerError('$push modifiers are not supported');
-      }
-      return { value: [...(exists ? current as unknown[] : []), operand] };
-    },
-  },
+  $push: pushOperator,
   $addToSet: addToSetOperator,
 };
 
