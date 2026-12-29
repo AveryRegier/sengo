@@ -10,8 +10,9 @@
     "clean": "rimraf --glob build && npm run clean --workspace=client && npm run clean --workspace=shell",
     "install-shell-command": "npm run build && npm link --workspace=shell",
     "start": "npm run start --workspace=shell",
+    "typecheck": "npm run typecheck --workspace=client && npm run build --workspace=client && npm run typecheck --workspace=shell",
     "test": "npm run test --workspace=client && npm run test --workspace=shell",
-    "verify": "npm run clean && npm run build && npm test",
+    "verify": "npm run clean && npm run typecheck && npm run build && npm test",
     "install-client-skill": "node scripts/install-sengo-client-skill.cjs"
   },
   "dependencies": {

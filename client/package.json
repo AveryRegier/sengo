@@ -13,10 +13,11 @@
   "types": "./build-cjs/types/index.d.ts",
   "scripts": {
     "build": "tsc --project tsconfig.json && node scripts/dist.cjs",
+    "typecheck": "tsc --project tsconfig.json --noEmit",
     "test": "vitest run",
     "test:ui": "vitest",
     "clean": "rimraf build-cjs dist *.tsbuildinfo ./src/**/*.js ./src/**/*.test.ts src/testutils",
-    "verify": "npm run clean && npm run build && npm test"
+    "verify": "npm run clean && npm run typecheck && npm run build && npm test"
   },
   "keywords": [],
   "author": "Avery Regier <avery.regier@gmail.com> (https://github.com/AveryRegier)",

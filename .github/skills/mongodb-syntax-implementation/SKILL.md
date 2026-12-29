@@ -278,6 +278,8 @@ db.myCollection.find({ value: { $myOp: 42 } }, { explain: 'executionStats' })
 - ✅ Record affected existing index paths and their S3 request/concurrency baselines
 
 **AFTER implementing:**
+- ✅ Run `npm run verify` and confirm full production TypeScript compilation
+  for both client and shell completes successfully before tests run
 - ✅ Run `npm test` and **compare against baseline**
 - ✅ Verify previously passing tests still pass (must be 100% - no regressions)
 - ✅ Compare affected index request counts and concurrency against the baseline; resolve or get user approval for regressions
@@ -295,6 +297,7 @@ db.myCollection.find({ value: { $myOp: 42 } }, { explain: 'executionStats' })
 Before considering the feature complete:
 
 - [ ] **Baseline verified**: Compared `npm test` results before and after
+- [ ] **Full compilation verified**: `npm run verify` passed production TypeScript checks for client and shell
 - [ ] **No regressions**: All previously passing tests still pass
 - [ ] **Target phase passing**: All target phase tests (e.g., conditional-writes) pass
 - [ ] **Future phases only**: Only Phase N+1/N+2 failures are expected
