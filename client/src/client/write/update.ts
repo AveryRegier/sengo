@@ -7,6 +7,7 @@ import { incOperator } from './op/inc';
 import type { UpdateOperator } from './op/operator';
 import { setOperator } from './op/set';
 import { setOnInsertOperator } from './op/setOnInsert';
+import { unsetOperator } from './op/unset';
 
 type Document = Record<string, any>;
 
@@ -14,7 +15,7 @@ const operators: Record<string, UpdateOperator> = {
   $set: setOperator,
   $setOnInsert: setOnInsertOperator,
   $inc: incOperator,
-  $unset: { apply: () => ({ value: undefined, remove: true }) },
+  $unset: unsetOperator,
   $push: {
     validate: (operand) => {
       if (operand !== null && typeof operand === 'object'
