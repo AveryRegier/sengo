@@ -1,6 +1,11 @@
 export type UpdateOperator = {
-  validate?(operand: unknown): void;
-  apply(
+  validate?(operand: unknown, path: string): void;
+  applyDocument?(
+    document: Record<string, any>,
+    path: string,
+    operand: unknown,
+  ): Record<string, any>;
+  apply?(
     current: unknown,
     operand: unknown,
     exists: boolean,

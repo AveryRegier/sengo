@@ -12,6 +12,7 @@ import { popOperator } from './op/pop';
 import { pullOperator } from './op/pull';
 import { pullAllOperator } from './op/pullAll';
 import { pushOperator } from './op/push';
+import { renameOperator } from './op/rename';
 import { setOperator } from './op/set';
 import { setOnInsertOperator } from './op/setOnInsert';
 import { unsetOperator } from './op/unset';
@@ -25,6 +26,7 @@ const operators: Record<string, UpdateOperator> = {
   $max: maxOperator,
   $min: minOperator,
   $mul: mulOperator,
+  $rename: renameOperator,
   $unset: unsetOperator,
   $push: pushOperator,
   $addToSet: addToSetOperator,
@@ -59,12 +61,16 @@ export function validateUpdate(update: Document): void {
         throw new MongoServerError(`Conflicting update path: ${path}`);
       }
       paths.push(path);
-      operators[operator].validate?.(operand);
+      operators[operator].validate?.(operand, path);
     }
   }
 }
 
 function updatePath(document: Document, path: string, operator: UpdateOperator, operand: unknown): Document {
+  if (!operator.apply) {
+    throw new MongoServerError('Update operator requires document-level application');
+  }
+  const apply = operator.apply;
   const segments = path.split('.');
   function visit(current: any, depth: number): any {
     const segment = segments[depth];
@@ -73,7 +79,7 @@ function updatePath(document: Document, path: string, operator: UpdateOperator, 
     }
     const exists = Object.prototype.hasOwnProperty.call(current, segment);
     if (depth === segments.length - 1) {
-      const change = operator.apply(current[segment], operand, exists);
+      const change = apply(current[segment], operand, exists);
       if (change.unchanged) return current;
       if (change.remove && !exists) return current;
       const copy = Array.isArray(current) ? current.slice() : { ...current };
@@ -115,7 +121,9 @@ export function applyUpdate<T extends Document>(document: T, update: Document, i
     const operator = operators[name];
     if (operator.insertOnly && !inserting) continue;
     for (const [path, operand] of Object.entries(fields)) {
-      result = updatePath(result, path, operator, operand);
+      result = operator.applyDocument
+        ? operator.applyDocument(result, path, operand)
+        : updatePath(result, path, operator, operand);
     }
   }
   if (!inserting && !isDeepStrictEqual(result._id, document._id)) {
