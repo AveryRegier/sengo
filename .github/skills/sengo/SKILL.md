@@ -1,6 +1,6 @@
 ---
 name: sengo
-description: 'Create valid Sengo client code for insertOne/insertMany/find/findOne/countDocuments/updateOne/updateMany/replaceOne/deleteOne/deleteMany/createIndex/dropIndex/listIndexes. Use when generating MongoDB-like queries and updates that must actually work in Sengo (supported operators, sort, limit, count, $set). For explain-plan diagnosis and index tuning, use the sengo-explain-optimizer subskill.'
+description: 'Create valid Sengo client code for insertOne/insertMany/bulkWrite/find/findOne/countDocuments/updateOne/updateMany/replaceOne/deleteOne/deleteMany/createIndex/dropIndex/listIndexes. Use when generating MongoDB-like queries and updates that must actually work in Sengo (supported operators, sort, limit, count, $set). For explain-plan diagnosis and index tuning, use the sengo-explain-optimizer subskill.'
 argument-hint: 'What operation do you need (insert, find, update, delete, index), and what schema/fields are involved?'
 ---
 
@@ -32,6 +32,7 @@ Skill versioning and update policy are documented in [VERSION.md](./VERSION.md).
 - `db.collection(name)`
 - `collection.insertOne(doc)`
 - `collection.insertMany(documents, options?)`
+- `collection.bulkWrite(operations, options?)`
 - `collection.find(query, options?)`
 - `collection.findOne(query, options?)`
 - `collection.countDocuments(filter?, options?)`
@@ -103,6 +104,9 @@ const guestFavorites = await collection.find({
 - `insertMany(documents, options?)`
   - `options.ordered` defaults to `true`; set `false` to continue after duplicate-key errors
   - `options.explain` reports write costs
+- `bulkWrite(operations, options?)`
+  - non-empty operations containing `insertOne`, `updateOne`, `updateMany`, `replaceOne`, `deleteOne`, or `deleteMany`
+  - `options.ordered` defaults to `true`; `false` continues after errors and reports all failures
 - `find(query, options?)`
   - `options.sort`
   - `options.skip`
@@ -167,7 +171,7 @@ write cannot be verified, and that S3 claim does not expire automatically.
 
 ## Procedure
 1. Identify intent
-- Classify request as insertOne, insertMany, find, findOne, updateOne, updateMany, replaceOne, deleteOne, deleteMany, index management, or mixed workflow.
+- Classify request as insertOne, insertMany, bulkWrite, find, findOne, updateOne, updateMany, replaceOne, deleteOne, deleteMany, index management, or mixed workflow.
 
 2. Validate requested syntax against Sengo support
 - Reject/replace unsupported operators and options.
@@ -179,6 +183,7 @@ write cannot be verified, and that S3 claim does not expire automatically.
 
 4. Add options where useful
 - For `insertMany`, set `ordered: false` only when continuing after duplicate-key errors is desired.
+- For `bulkWrite`, use `ordered: false` only when independent later operations should continue after an error.
 - Add `sort` and/or `limit` only on `find`/`findOne`.
 - For `findOne`, keep in mind effective result count is always 1.
 - For `countDocuments`, use `skip`/`limit` only when the caller wants count windowing.
@@ -222,6 +227,20 @@ const result = await collection.insertMany([
 ]);
 
 console.log(result.insertedCount, result.insertedIds);
+```
+
+### BulkWrite
+```ts
+const result = await collection.bulkWrite([
+  { insertOne: { document: { _id: 'new-recipe', title: 'Soup' } } },
+  {
+    updateOne: {
+      filter: { _id: 'existing-recipe' },
+      update: { $inc: { servings: 1 } },
+    },
+  },
+  { deleteMany: { filter: { status: 'archived' } } },
+], { ordered: true });
 ```
 
 Use `{ ordered: false }` to continue after duplicate-key errors. Sengo throws
@@ -348,7 +367,7 @@ await collection.dropIndex(indexName);
 ```
 
 ## Unsupported Request Handling
-If user asks for unsupported features (for example aggregation pipelines, `bulkWrite`, transactions):
+If user asks for unsupported features (for example aggregation pipelines or transactions):
 - Say that feature is not in current Sengo support surface.
 - Provide nearest supported rewrite using available commands/operators.
 - Keep generated code executable with existing Sengo APIs.

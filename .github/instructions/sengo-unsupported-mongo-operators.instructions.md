@@ -44,7 +44,7 @@ For generated Sengo client code, validate operator and command support before fi
 - Aggregation pipeline stages (`$match`, `$group`, `$project`, `$lookup`, etc.)
 - Unsupported logical/query operators not listed above
 - Unsupported update operators and modifiers other than supported `$push` modifiers
-- `bulkWrite` and transactions
+- Transactions
 
 ## Source References
 - Query/command support: [docs/SUPPORTED-COMMANDS-OPERATORS.md](../../docs/SUPPORTED-COMMANDS-OPERATORS.md)

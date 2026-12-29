@@ -8,6 +8,7 @@ This reference is scoped to code generation for Sengo client users.
 - `db.collection(name)`
 - `collection.insertOne(doc)`
 - `collection.insertMany(documents, options?)`
+- `collection.bulkWrite(operations, options?)`
 - `collection.find(query, options?)`
 - `collection.findOne(query, options?)`
 - `collection.updateOne(filter, update, options?)`
@@ -62,6 +63,12 @@ predicates alongside it to minimize S3 document fetches.
   - `documents` must be a non-empty array
   - `options.ordered` defaults to `true`; `false` continues after duplicate-key errors
   - `options.explain`
+- `bulkWrite(operations, options?)`
+  - operations must be a non-empty array
+  - supported operations: `insertOne`, `updateOne`, `updateMany`, `replaceOne`, `deleteOne`, and `deleteMany`
+  - `options.ordered` defaults to `true`; `false` continues after errors
+  - result aggregates inserted, matched, modified, deleted, and upserted counters
+  - partial results and indexed `writeErrors` are available on `MongoBulkWriteError`
 - `find(query, options?)`
   - `options.sort`
   - `options.skip`
@@ -112,6 +119,21 @@ await collection.updateOne(
 Successful `insertMany` results include `acknowledged`, `insertedCount`, and
 `insertedIds` keyed by input index. Duplicate-key failures throw
 `MongoBulkWriteError` with error indexes and partial result.
+
+`bulkWrite` executes each operation in input order when ordered:
+
+```ts
+await collection.bulkWrite([
+  { insertOne: { document: { _id: 'recipe-1', title: 'Soup' } } },
+  {
+    updateMany: {
+      filter: { status: 'draft' },
+      update: { $set: { status: 'ready' } },
+    },
+  },
+  { deleteOne: { filter: { _id: 'old-recipe' } } },
+], { ordered: true });
+```
 
 Both update methods return `matchedCount`, `modifiedCount`, `upsertedCount`, and
 `upsertedId` (`null` when no upsert occurred):

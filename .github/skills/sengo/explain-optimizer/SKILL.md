@@ -38,7 +38,7 @@ Do these checks first:
   - aggregation pipelines
   - `$regex`
   - replacement-style updates without `$set`
-  - `bulkWrite` and transactions
+  - `bulkWrite` explain options and transactions
 - If the explain output contains `expressionStats`, inspect each entry for:
   - `implemented: false`
   - `appliedAt: 'notApplied'`

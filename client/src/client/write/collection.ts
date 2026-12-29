@@ -11,8 +11,12 @@ import type { FindCursor, OptionalUnlessRequiredId, WithId } from '../../types';
 import { createExplainSink, type ExplainResult, type ExplainVerbosity } from '../explain';
 import { getLogger } from '../logger';
 import { matchesDocument } from '../search/queryFilter';
+import { BulkWriteExecutor } from './bulk';
 import { insertBatch, insertDocument, normalizeInsertDocument } from './insert';
 import type {
+  BulkWriteOperation,
+  BulkWriteOptions,
+  BulkWriteResult,
   DeleteManyResult,
   DeleteOptions,
   DeleteResult,
@@ -49,6 +53,16 @@ function validateDeleteFilter(filter: Record<string, any>): void {
 
 export class CollectionWrite<T> {
   constructor(private readonly collection: WriteCollection<T>) {}
+
+  async bulkWrite(
+    operations: BulkWriteOperation<T>[],
+    options?: BulkWriteOptions,
+  ): Promise<BulkWriteResult> {
+    return new BulkWriteExecutor<T>(this).execute(
+      operations,
+      options?.ordered !== false,
+    );
+  }
 
   insertOne(
     doc: OptionalUnlessRequiredId<T>,

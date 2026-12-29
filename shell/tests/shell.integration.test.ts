@@ -54,6 +54,7 @@ describe('Sengo Shell exit/quit commands', () => {
     expect(methodsSection).toBeDefined();
     const methods = Array.from(methodsSection.matchAll(/^  (\w+)\r?$/gm), match => match[1]);
     expect(methods).toEqual([
+      'bulkWrite',
       'countDocuments',
       'createIndex',
       'deleteMany',

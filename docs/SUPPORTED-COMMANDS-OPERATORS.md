@@ -70,6 +70,13 @@ This section lists options supported by each client command, including commands 
   - Duplicate-key errors throw `MongoBulkWriteError` with `writeErrors` and partial `result`
   - Implementation: [client/src/client/write/collection.ts](../client/src/client/write/collection.ts)
   - Tests: [client/tests/client/write/insertMany.test.ts](../client/tests/client/write/insertMany.test.ts)
+- SengoCollection.bulkWrite(operations, options?)
+  - `operations` must be a non-empty array of `insertOne`, `updateOne`, `updateMany`, `replaceOne`, `deleteOne`, or `deleteMany` operations.
+  - `options.ordered` defaults to `true`; `false` continues after write errors.
+  - Successful results aggregate inserted, matched, modified, deleted, and upserted counts plus operation-indexed inserted/upserted IDs.
+  - Write errors throw `MongoBulkWriteError` with operation indexes and the partial aggregate result.
+  - Implementation: [client/src/client/write/bulk.ts](../client/src/client/write/bulk.ts)
+  - Tests: [client/tests/client/write/bulkWrite.test.ts](../client/tests/client/write/bulkWrite.test.ts)
 - SengoCollection.find(query, options?)
   - Supported options/args:
     - query required

@@ -7,6 +7,7 @@ type CollectionMethod = {
 }[keyof Collection];
 
 const collectionMethods: Record<CollectionMethod, true> = {
+  bulkWrite: true,
   countDocuments: true,
   createIndex: true,
   deleteMany: true,

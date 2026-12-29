@@ -1,8 +1,8 @@
 # Skill Version
 
 - Name: `sengo`
-- Version: `0.5.0`
-- Updated: `2026-12-20`
+- Version: `0.6.0`
+- Updated: `2026-12-29`
 
 ## Update Policy
 
@@ -17,6 +17,7 @@
 3. Re-test representative prompts:
    - insert
    - insertMany with ordered and unordered duplicate handling
+   - bulkWrite with ordered and unordered mixed-operation handling
    - find/findOne with sort/limit
    - updateOne with `$set`
    - updateMany with `$set`

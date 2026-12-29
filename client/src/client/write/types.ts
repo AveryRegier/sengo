@@ -1,4 +1,4 @@
-import type { InferIdType } from '../../types';
+import type { InferIdType, OptionalUnlessRequiredId } from '../../types';
 import type { ExplainVerbosity } from '../explain';
 
 export type UpdateOptions = {
@@ -43,4 +43,27 @@ export type DeleteResult = {
 
 export type DeleteManyResult = DeleteResult & {
   acknowledged: true;
+};
+
+export type BulkWriteOperation<T = Record<string, any>> =
+  | { insertOne: { document: OptionalUnlessRequiredId<T> } }
+  | { updateOne: { filter: Record<string, any>; update: Record<string, any>; upsert?: boolean } }
+  | { updateMany: { filter: Record<string, any>; update: Record<string, any>; upsert?: boolean } }
+  | { replaceOne: { filter: Record<string, any>; replacement: Record<string, any>; upsert?: boolean } }
+  | { deleteOne: { filter: Record<string, any> } }
+  | { deleteMany: { filter: Record<string, any> } };
+
+export type BulkWriteOptions = {
+  ordered?: boolean;
+};
+
+export type BulkWriteResult = {
+  acknowledged: true;
+  insertedCount: number;
+  insertedIds: Record<number, unknown>;
+  matchedCount: number;
+  modifiedCount: number;
+  deletedCount: number;
+  upsertedCount: number;
+  upsertedIds: Record<number, unknown>;
 };

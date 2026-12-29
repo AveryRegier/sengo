@@ -78,6 +78,11 @@ export type MongoBulkWriteResult = {
   acknowledged: true;
   insertedCount: number;
   insertedIds: Record<number, unknown>;
+  matchedCount?: number;
+  modifiedCount?: number;
+  deletedCount?: number;
+  upsertedCount?: number;
+  upsertedIds?: Record<number, unknown>;
 };
 
 /**

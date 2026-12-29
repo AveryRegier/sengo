@@ -12,6 +12,9 @@ import { CollectionSearch } from './search/collection';
 import type { CountDocumentsOptions, FindOptions } from './search/types';
 import { CollectionWrite } from './write/collection';
 import type {
+  BulkWriteOperation,
+  BulkWriteOptions,
+  BulkWriteResult,
   DeleteManyResult,
   DeleteOptions,
   DeleteResult,
@@ -27,6 +30,9 @@ import { serializeStoreWrite } from './write/write';
 
 export type { CountDocumentsOptions, FindOptions } from './search/types';
 export type {
+  BulkWriteOperation,
+  BulkWriteOptions,
+  BulkWriteResult,
   DeleteManyResult,
   DeleteOptions,
   DeleteResult,
@@ -51,6 +57,13 @@ export class SengoCollection<T> {
     this.store = store;
     this.search = new CollectionSearch(this);
     this.writes = new CollectionWrite(this);
+  }
+
+  bulkWrite(
+    operations: BulkWriteOperation<T>[],
+    options?: BulkWriteOptions,
+  ): Promise<BulkWriteResult> {
+    return this.writes.bulkWrite(operations, options);
   }
 
   find(
