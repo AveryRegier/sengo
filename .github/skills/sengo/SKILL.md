@@ -121,7 +121,9 @@ const guestFavorites = await collection.find({
     - `$slice`, `$elemMatch`, and positional `field.$` array projections
     - positional projection uses matching query predicates
   - `options.batchSize`
-  - Cursor methods: `next`, `tryNext`, `toArray`, `hasNext`, `forEach`, `isClosed`, `isExhausted`, `map`, `project`, `count`, `batchSize`, `sort`, `skip`, `limit`, `close`, and async iteration.
+  - `maxTimeMS(value)` accepts zero or a positive 32-bit integer
+  - `addCursorFlag(flag, value)` supports `tailable`, `oplogReplay`, `noCursorTimeout`, `awaitData`, `exhaust`, and `partial`
+  - Cursor methods include `next`, `tryNext`, `toArray`, `hasNext`, `forEach`, `stream`, `close`, `isClosed`, `isExhausted`, `bufferedCount`, `clone`, `rewind`, `map`, `project`, `count`, `batchSize`, `sort`, `skip`, `limit`, `explain`, and async iteration.
   - Cursor query modifiers apply in sort, skip, limit order, regardless of chain order.
   - Option and cursor-method forms are deferred until iteration or `toArray()` and use the same optimized query path.
 - `findOne(query, options?)`
@@ -271,6 +273,32 @@ const names = await collection.find({ status: 'active' })
   .limit(25)
   .map(person => person.name)
   .toArray();
+```
+
+Clone or explain a cursor without consuming its current position:
+```ts
+const cursor = collection.find({ status: 'active' })
+  .sort({ createdAt: -1 })
+  .limit(25)
+  .maxTimeMS(5_000);
+
+const plan = await cursor.explain('executionStats');
+const copy = cursor.clone();
+
+const first = await cursor.next();
+const allFromStart = await copy.toArray();
+cursor.rewind();
+```
+
+Stream only the unread documents:
+```ts
+const stream = collection.find({ status: 'active' })
+  .addCursorFlag('noCursorTimeout', true)
+  .stream();
+
+for await (const document of stream) {
+  console.log(document);
+}
 ```
 
 ### Find with structured projection

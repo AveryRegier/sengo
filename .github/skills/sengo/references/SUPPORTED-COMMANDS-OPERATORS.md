@@ -100,9 +100,16 @@ predicates alongside it to minimize S3 document fetches.
     - dotted paths preserve embedded-document and array shape
     - array projections: `$slice`, `$elemMatch`, and positional `field.$`
   - `options.batchSize`
-  - Cursor methods: `next`, `tryNext`, `toArray`, `hasNext`, `forEach`, `isClosed`, `isExhausted`, `map`, `project`, `count`, `batchSize`, `sort`, `skip`, `limit`, `close`, and async iteration.
+  - `maxTimeMS(value)` accepts zero or a positive 32-bit integer.
+  - `addCursorFlag(flag, value)` accepts `tailable`, `oplogReplay`, `noCursorTimeout`, `awaitData`, `exhaust`, and `partial`; these are cursor modifiers and do not change S3 storage behavior.
+  - Cursor consumption methods: `next`, `tryNext`, `toArray`, `hasNext`, `forEach`, `stream`, `close`, and async iteration.
+  - Cursor state methods: `isClosed`, `isExhausted`, `bufferedCount`, `clone`, and `rewind`.
+  - Cursor transformation/query methods: `map`, `project`, `count`, `batchSize`, `sort`, `skip`, and `limit`.
+  - `cursor.explain(verbosity?)` executes the cursor query independently, defaults to `executionStats`, and does not consume or reposition the cursor.
   - Cursor query modifiers always apply in sort, skip, limit order.
   - Option and cursor-method forms execute lazily and share the same index plan and document-load path.
+  - `stream()` is lazy and returns an object-mode Node.js `Readable` that consumes the remaining documents.
+  - `clone()` creates a new uninitialized cursor with the same options. `rewind()` restarts the same cursor with its options intact.
 - `findOne(query, options?)`
   - `options.sort`
   - `options.limit` accepted, but effective limit is always 1.

@@ -78,6 +78,37 @@ export class CollectionSearch<T> {
 
     const loader = (cursorOptions: FindOptions) =>
       this.loadFindResults(query, cursorOptions, sink, 'find');
+    const explainLoader = async (
+      cursorOptions: FindOptions,
+      verbosity: ExplainVerbosity,
+    ): Promise<ExplainResult<WithId<T>[]>> => {
+      const explainSink = createExplainSink({
+        opType: 'find',
+        namespace: this.collection.name,
+        verbosity,
+        hasSort: !!cursorOptions.sort,
+        hasLimit: cursorOptions.limit !== undefined,
+        collectionName: this.collection.name,
+      });
+      const startMs = Date.now();
+      return this.loadFindResults(
+        query,
+        { ...cursorOptions, explain: verbosity },
+        explainSink,
+        'find',
+      ).then(docs => {
+        explainSink.onOpEnd(true, Date.now() - startMs);
+        return explainSink.finalize(docs) ?? ({
+          ok: 1,
+          namespace: this.collection.name,
+          command: { type: 'find', query, options: cursorOptions },
+          result: docs,
+        } as ExplainResult<WithId<T>[]>);
+      }).catch(error => {
+        explainSink.onOpEnd(false, Date.now() - startMs);
+        throw error;
+      });
+    };
 
     if (options?.explain) {
       const startMs = Date.now();
@@ -101,6 +132,7 @@ export class CollectionSearch<T> {
       loader,
       options,
       async cursorOptions => (await loader(cursorOptions)).length,
+      explainLoader,
     );
   }
 

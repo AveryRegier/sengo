@@ -1,11 +1,32 @@
-import { MongoInvalidArgumentError } from '../../errors.js';
+import { Readable } from 'node:stream';
+import { MongoInvalidArgumentError, MongoServerError } from '../../errors.js';
 import type { FindOptions } from './types';
-import type { FindCursor } from '../../types';
+import type { CursorFlag, FindCursor } from '../../types';
 import type { Sort } from '../../util/sort.js';
 import { projectDocument, type ProjectionSpec } from '../../util/projection';
+import type { ExplainResult, ExplainVerbosity } from '../explain';
 
 type Loader<T> = (options: FindOptions) => Promise<T[]>;
 type CountLoader = (options: FindOptions) => Promise<number>;
+type ExplainLoader<T> = (
+  options: FindOptions,
+  verbosity: ExplainVerbosity,
+) => Promise<ExplainResult<T[]>>;
+
+const CURSOR_FLAGS = new Set<CursorFlag>([
+  'tailable',
+  'oplogReplay',
+  'noCursorTimeout',
+  'awaitData',
+  'exhaust',
+  'partial',
+]);
+
+const EXPLAIN_VERBOSITIES = new Set<ExplainVerbosity>([
+  'queryPlanner',
+  'executionStats',
+  'allPlansExecution',
+]);
 
 function normalizeSortSpec(spec: unknown): Sort {
   let entries: [string, unknown][];
@@ -45,6 +66,27 @@ function normalizeWindowAmount(value: number, label: string): number {
   return Math.floor(value);
 }
 
+function normalizeMaxTimeMS(value: number): number {
+  if (typeof value !== 'number') {
+    throw new MongoInvalidArgumentError('maxTimeMS requires a number');
+  }
+  if (!Number.isInteger(value) || value < 0 || value > 2_147_483_647) {
+    const error = new MongoServerError('maxTimeMS requires an integer between 0 and 2147483647');
+    error.code = 2;
+    throw error;
+  }
+  return value;
+}
+
+function normalizeExplainVerbosity(value: ExplainVerbosity): ExplainVerbosity {
+  if (!EXPLAIN_VERBOSITIES.has(value)) {
+    const error = new MongoServerError(`Invalid explain verbosity: ${String(value)}`);
+    error.code = 2;
+    throw error;
+  }
+  return value;
+}
+
 export class LoadCursor<T> implements FindCursor<T> {
   private _docs: T[] | undefined;
   private _index = 0;
@@ -58,8 +100,12 @@ export class LoadCursor<T> implements FindCursor<T> {
     private readonly _loader: Loader<T>,
     options: FindOptions = {},
     private readonly _countLoader?: CountLoader,
+    private readonly _explainLoader?: ExplainLoader<T>,
   ) {
-    this._options = { ...options };
+    this._options = {
+      ...options,
+      cursorFlags: options.cursorFlags ? { ...options.cursorFlags } : undefined,
+    };
   }
 
   private rejectOrInitialize(): void {
@@ -226,6 +272,81 @@ export class LoadCursor<T> implements FindCursor<T> {
     return this;
   }
 
+  public maxTimeMS(value: number): this {
+    let normalized: number;
+    try {
+      normalized = normalizeMaxTimeMS(value);
+    } catch (error) {
+      this.setConfigurationError(error);
+      return this;
+    }
+    if (this._initialized) {
+      this.setConfigurationError(new MongoInvalidArgumentError('Cursor is already initialized'));
+      return this;
+    }
+    this._configurationError = undefined;
+    this._options.maxTimeMS = normalized;
+    return this;
+  }
+
+  public addCursorFlag(flag: CursorFlag, value: boolean): this {
+    if (!CURSOR_FLAGS.has(flag)) {
+      this.setConfigurationError(new MongoInvalidArgumentError(`Unsupported cursor flag: ${String(flag)}`));
+      return this;
+    }
+    if (this._initialized) {
+      this.setConfigurationError(new MongoInvalidArgumentError('Cursor is already initialized'));
+      return this;
+    }
+    this._configurationError = undefined;
+    const cursorFlags = { ...this._options.cursorFlags };
+    if (value) {
+      cursorFlags[flag] = true;
+    } else {
+      delete cursorFlags[flag];
+    }
+    this._options.cursorFlags = cursorFlags;
+    return this;
+  }
+
+  public clone(): FindCursor<T> {
+    return new LoadCursor(
+      this._loader,
+      this._options,
+      this._countLoader,
+      this._explainLoader,
+    );
+  }
+
+  public rewind(): void {
+    this._docs = undefined;
+    this._index = 0;
+    this._closed = false;
+    this._initialized = false;
+    this._loadPromise = undefined;
+  }
+
+  public stream(): Readable & AsyncIterable<T> {
+    return Readable.from(this[Symbol.asyncIterator](), { objectMode: true });
+  }
+
+  public bufferedCount(): number {
+    return this._docs ? this._docs.length - this._index : 0;
+  }
+
+  public async explain(
+    verbosity: ExplainVerbosity = 'executionStats',
+  ): Promise<ExplainResult<T[]>> {
+    const normalized = normalizeExplainVerbosity(verbosity);
+    if (!this._explainLoader) {
+      throw new MongoInvalidArgumentError('Explain is unavailable for this cursor');
+    }
+    if (this._configurationError) {
+      throw this._configurationError;
+    }
+    return this._explainLoader({ ...this._options }, normalized);
+  }
+
   public async *[Symbol.asyncIterator](): AsyncGenerator<T, void, unknown> {
     let doc: T | null;
     while ((doc = await this.next()) !== null) {
@@ -303,6 +424,40 @@ class MappedCursor<T, U> implements FindCursor<U> {
   limit(amount: number): this {
     this._source.limit(amount);
     return this;
+  }
+
+  maxTimeMS(value: number): this {
+    this._source.maxTimeMS(value);
+    return this;
+  }
+
+  addCursorFlag(flag: CursorFlag, value: boolean): this {
+    this._source.addCursorFlag(flag, value);
+    return this;
+  }
+
+  clone(): FindCursor<U> {
+    return new MappedCursor(this._source.clone(), this._transform);
+  }
+
+  rewind(): void {
+    this._source.rewind();
+  }
+
+  stream(): Readable & AsyncIterable<U> {
+    return Readable.from(this[Symbol.asyncIterator](), { objectMode: true });
+  }
+
+  bufferedCount(): number {
+    return this._source.bufferedCount();
+  }
+
+  async explain(verbosity: ExplainVerbosity = 'executionStats'): Promise<ExplainResult<U[]>> {
+    const explanation = await this._source.explain(verbosity);
+    return {
+      ...explanation,
+      result: explanation.result?.map(this._transform),
+    };
   }
 
   async *[Symbol.asyncIterator](): AsyncGenerator<U, void, unknown> {

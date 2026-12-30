@@ -1,6 +1,8 @@
 import type { ObjectId } from "bson";
+import type { Readable } from "node:stream";
 import { SortDirection } from "./util/sort";
 import type { ProjectionSpec } from "./util/projection";
+import type { ExplainResult, ExplainVerbosity } from "./client/explain";
 
 type EnhancedOmit<T, K extends PropertyKey> =
   string extends keyof T
@@ -32,6 +34,13 @@ export type OptionalUnlessRequiredId<T> = T extends { _id: any }
   ? T
   : EnhancedOmit<T, '_id'> & { _id?: InferIdType<T> };
 export type Filter<T> = Partial<Record<keyof T, any>>; // not right yet
+export type CursorFlag =
+  | 'tailable'
+  | 'oplogReplay'
+  | 'noCursorTimeout'
+  | 'awaitData'
+  | 'exhaust'
+  | 'partial';
 export type Cursor<T> = {
   next(): Promise<T | null>;
   toArray(): Promise<T[]>;
@@ -48,6 +57,13 @@ export type Cursor<T> = {
   sort(spec: unknown): FindCursor<T>;
   skip(amount: number): FindCursor<T>;
   limit(amount: number): FindCursor<T>;
+  maxTimeMS(value: number): FindCursor<T>;
+  addCursorFlag(flag: CursorFlag, value: boolean): FindCursor<T>;
+  clone(): FindCursor<T>;
+  rewind(): void;
+  stream(): Readable & AsyncIterable<T>;
+  bufferedCount(): number;
+  explain(verbosity?: ExplainVerbosity): Promise<ExplainResult<T[]>>;
   [Symbol.asyncIterator](): AsyncGenerator<T, void, unknown>;
 }
 
