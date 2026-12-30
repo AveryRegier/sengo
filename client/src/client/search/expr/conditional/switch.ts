@@ -30,12 +30,27 @@ export class SwitchExpressionOperator extends ConditionalExpressionOperator<
     context: ExpressionContext,
   ): unknown {
     for (const branch of operand.branches) {
-      if (context.evaluator.evaluate(context.document, branch.case)) {
-        return context.evaluator.evaluate(context.document, branch.then);
+      if (context.evaluator.evaluate(
+        context.document,
+        branch.case,
+        context.variables,
+        true,
+      )) {
+        return context.evaluator.evaluate(
+          context.document,
+          branch.then,
+          context.variables,
+          true,
+        );
       }
     }
     if (Object.prototype.hasOwnProperty.call(operand, 'default')) {
-      return context.evaluator.evaluate(context.document, operand.default);
+      return context.evaluator.evaluate(
+        context.document,
+        operand.default,
+        context.variables,
+        true,
+      );
     }
     return this.invalid(
       40069,

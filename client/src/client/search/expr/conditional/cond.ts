@@ -23,7 +23,12 @@ export class CondExpressionOperator extends ConditionalExpressionOperator<
       operand.if,
     );
     const branch = condition ? operand.then : operand.else;
-    return context.evaluator.evaluate(context.document, branch);
+    return context.evaluator.evaluate(
+      context.document,
+      branch,
+      context.variables,
+      true,
+    );
   }
 
   protected normalize(operand: unknown): ConditionalOperand {

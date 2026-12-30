@@ -34,7 +34,11 @@ This reference is scoped to code generation for Sengo client users.
 - Document expressions: `$expr` with `$eq`, `$gt`, `$gte`, `$cond`, `$ifNull`,
   `$switch`, `$multiply`, `$sum`, `$add`, `$subtract`, `$divide`, `$mod`,
   `$abs`, `$concat`, `$indexOfCP`, `$ltrim`, `$replaceAll`, `$rtrim`,
-  `$strLenCP`, `$substrCP`, `$toLower`, `$toString`, `$toUpper`, and `$trim`
+  `$strLenCP`, `$substrCP`, `$toLower`, `$toString`, `$toUpper`, `$trim`,
+  `$arrayElemAt`, `$arrayToObject`, `$concatArrays`, `$filter`, `$first`,
+  `$firstN`, `$in`, `$indexOfArray`, `$isArray`, `$last`, `$lastN`, `$map`,
+  `$objectToArray`, `$range`, `$reduce`, `$reverseArray`, `$size`, `$slice`,
+  `$sortArray`, `$toArray`, and `$zip`
 - Direct equality is supported (for example `{ status: 'active' }`).
 
 `$expr` is evaluated after candidate documents load. Use indexed regular
@@ -43,6 +47,9 @@ predicates alongside it to minimize S3 document fetches.
   expressions. `$trim`, `$ltrim`, and `$rtrim` use `{ input, chars? }`;
   `$replaceAll` uses `{ input, find, replacement }`. `CP` operators use Unicode
   code-point positions.
+- Array expressions accept field references and nested expressions. `$map` and
+  `$filter` default to `$$this`; named `as` variables and `$reduce`'s
+  `$$value`/`$$this` variables support dotted field paths.
 - `$and` accepts an array of query expressions and matches only when every expression matches.
 - `$nor` accepts a non-empty array and matches when no clause matches.
 - `$ne` checks scalar membership in arrays and exact arrays, including nested array elements. Queries containing `$ne` scan unless a safe exact `_id` lookup is available.

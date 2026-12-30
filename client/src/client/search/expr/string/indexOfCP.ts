@@ -21,7 +21,12 @@ class IndexOfCpExpressionOperator
     context: ExpressionContext,
   ): unknown {
     const values = operand.map(value =>
-      context.evaluator.evaluate(context.document, value),
+      context.evaluator.evaluate(
+        context.document,
+        value,
+        context.variables,
+        true,
+      ),
     );
     const [input, needle, startValue, endValue] = values;
     if (isNullish(input)) return null;

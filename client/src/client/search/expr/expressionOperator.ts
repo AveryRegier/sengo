@@ -4,6 +4,8 @@ import type { QueryExpressionEvaluator } from './queryExpression';
 export type ExpressionContext = {
   document: Record<string, unknown>;
   evaluator: QueryExpressionEvaluator;
+  variables: Readonly<Record<string, unknown>>;
+  nested: boolean;
 };
 
 export interface ExpressionOperator {

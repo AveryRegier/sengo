@@ -10,7 +10,8 @@ For generated Sengo client code, validate operator and command support before fi
 ## Allowed Query Operators
 - `$and`, `$or`, `$nor`
 - `$expr` with `$eq`, `$gt`, `$gte`, `$cond`, `$ifNull`, `$switch`, `$multiply`,
-  `$sum`, `$add`, `$subtract`, `$divide`, `$mod`, and `$abs`
+  `$sum`, `$add`, `$subtract`, `$divide`, `$mod`, `$abs`, array operators, and
+  the supported string conversion/expression operators
 - `$eq`, `$ne`, `$gt`, `$gte`, `$lt`, `$lte`, `$in`, `$nin`, `$exists`, `$mod`, `$all`, `$size`, `$elemMatch`, `$type`, `$not`, `$regex`, `$options`
 - direct field equality (for example `{ status: 'active' }`)
 

@@ -25,7 +25,12 @@ export abstract class TrimExpressionOperator
     operand: TrimOperand,
     context: ExpressionContext,
   ): unknown {
-    const input = context.evaluator.evaluate(context.document, operand.input);
+    const input = context.evaluator.evaluate(
+      context.document,
+      operand.input,
+      context.variables,
+      true,
+    );
     if (!isNullish(input) && typeof input !== 'string') {
       throw expressionError(
         50699,
@@ -36,7 +41,12 @@ export abstract class TrimExpressionOperator
     const hasChars = Object.prototype.hasOwnProperty.call(operand, 'chars');
     let chars: unknown;
     if (hasChars) {
-      chars = context.evaluator.evaluate(context.document, operand.chars);
+      chars = context.evaluator.evaluate(
+        context.document,
+        operand.chars,
+        context.variables,
+        true,
+      );
       if (!isNullish(chars) && typeof chars !== 'string') {
         throw expressionError(
           50700,

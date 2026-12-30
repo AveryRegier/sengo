@@ -15,7 +15,12 @@ export class IfNullExpressionOperator extends ConditionalExpressionOperator<
     context: ExpressionContext,
   ): unknown {
     for (const operand of operands) {
-      const value = context.evaluator.evaluate(context.document, operand);
+      const value = context.evaluator.evaluate(
+        context.document,
+        operand,
+        context.variables,
+        true,
+      );
       if (value !== null && value !== undefined) return value;
     }
     return null;

@@ -26,6 +26,27 @@ import { toLowerExpressionOperator } from './string/toLower';
 import { toStringExpressionOperator } from './string/toString';
 import { toUpperExpressionOperator } from './string/toUpper';
 import { trimExpressionOperator } from './string/trim';
+import { arrayElemAtExpressionOperator } from './array/arrayElemAt';
+import { arrayToObjectExpressionOperator } from './array/arrayToObject';
+import { concatArraysExpressionOperator } from './array/concatArrays';
+import { filterExpressionOperator } from './array/filter';
+import { firstExpressionOperator } from './array/first';
+import { firstNExpressionOperator } from './array/firstN';
+import { inExpressionOperator } from './array/in';
+import { indexOfArrayExpressionOperator } from './array/indexOfArray';
+import { isArrayExpressionOperator } from './array/isArray';
+import { lastExpressionOperator } from './array/last';
+import { lastNExpressionOperator } from './array/lastN';
+import { mapExpressionOperator } from './array/map';
+import { objectToArrayExpressionOperator } from './array/objectToArray';
+import { rangeExpressionOperator } from './array/range';
+import { reduceExpressionOperator } from './array/reduce';
+import { reverseArrayExpressionOperator } from './array/reverseArray';
+import { sizeExpressionOperator } from './array/size';
+import { sliceExpressionOperator } from './array/slice';
+import { sortArrayExpressionOperator } from './array/sortArray';
+import { toArrayExpressionOperator } from './array/toArray';
+import { zipExpressionOperator } from './array/zip';
 
 export class QueryExpressionEvaluator {
   private static readonly comparisonNames = new Set(['$eq', '$gt', '$gte']);
@@ -52,6 +73,27 @@ export class QueryExpressionEvaluator {
     $toString: toStringExpressionOperator,
     $toUpper: toUpperExpressionOperator,
     $trim: trimExpressionOperator,
+    $arrayElemAt: arrayElemAtExpressionOperator,
+    $arrayToObject: arrayToObjectExpressionOperator,
+    $concatArrays: concatArraysExpressionOperator,
+    $filter: filterExpressionOperator,
+    $first: firstExpressionOperator,
+    $firstN: firstNExpressionOperator,
+    $in: inExpressionOperator,
+    $indexOfArray: indexOfArrayExpressionOperator,
+    $isArray: isArrayExpressionOperator,
+    $last: lastExpressionOperator,
+    $lastN: lastNExpressionOperator,
+    $map: mapExpressionOperator,
+    $objectToArray: objectToArrayExpressionOperator,
+    $range: rangeExpressionOperator,
+    $reduce: reduceExpressionOperator,
+    $reverseArray: reverseArrayExpressionOperator,
+    $size: sizeExpressionOperator,
+    $slice: sliceExpressionOperator,
+    $sortArray: sortArrayExpressionOperator,
+    $toArray: toArrayExpressionOperator,
+    $zip: zipExpressionOperator,
   };
 
   private readonly comparisonOperators = new Map<string, ComparisonExpressionOperator>();
@@ -61,9 +103,24 @@ export class QueryExpressionEvaluator {
       (name: string) => BaseOperator<unknown, unknown> | undefined,
   ) {}
 
-  evaluate(document: Record<string, unknown>, expression: unknown): unknown {
+  evaluate(
+    document: Record<string, unknown>,
+    expression: unknown,
+    variables: Readonly<Record<string, unknown>> = {},
+    nested = false,
+  ): unknown {
     if (Array.isArray(expression)) {
-      return expression.map(value => this.evaluate(document, value));
+      return expression.map(value =>
+        this.evaluate(document, value, variables, nested),
+      );
+    }
+
+    if (typeof expression === 'string' && expression.startsWith('$$')) {
+      const [variable, ...path] = expression.slice(2).split('.');
+      const value = variables[variable];
+      if (path.length === 0) return value;
+      const resolution = resolveFieldPath(value, path.join('.'));
+      return resolution.exists ? resolution.values[0]?.value : undefined;
     }
 
     if (typeof expression === 'string' && expression.startsWith('$')) {
@@ -86,13 +143,31 @@ export class QueryExpressionEvaluator {
     const expressionEntries = entries.filter(([name]) => name.startsWith('$'));
     if (expressionEntries.length === 0) {
       return Object.fromEntries(
-        entries.map(([name, value]) => [name, this.evaluate(document, value)]),
+        entries.map(([name, value]) =>
+          [name, this.evaluate(document, value, variables, nested)],
+        ),
+      );
+    }
+
+    if (
+      expressionEntries.length === 1 &&
+      expressionEntries[0][0] === '$oid'
+    ) {
+      return Object.fromEntries(
+        entries.map(([name, value]) =>
+          [name, this.evaluate(document, value, variables, nested)],
+        ),
       );
     }
 
     const [name, operand] = expressionEntries[0];
     const operator = this.getOperator(name);
-    return operator.evaluate(operand, { document, evaluator: this });
+    return operator.evaluate(operand, {
+      document,
+      evaluator: this,
+      variables,
+      nested,
+    });
   }
 
   validate(expression: unknown): void {
@@ -106,6 +181,9 @@ export class QueryExpressionEvaluator {
     const entries = Object.entries(expression);
     const expressionEntries = entries.filter(([name]) => name.startsWith('$'));
     if (expressionEntries.length === 0) return;
+    if (expressionEntries.length === 1 && expressionEntries[0][0] === '$oid') {
+      return;
+    }
 
     for (const [name, operand] of expressionEntries) {
       const operator = this.getOperator(name);

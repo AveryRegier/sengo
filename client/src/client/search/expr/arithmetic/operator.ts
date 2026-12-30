@@ -31,7 +31,12 @@ export class ArithmeticExpressionOperator implements ExpressionOperator {
 
   evaluate(operand: unknown, context: ExpressionContext): unknown {
     const values = this.children(operand).map(value =>
-      context.evaluator.evaluate(context.document, value),
+      context.evaluator.evaluate(
+        context.document,
+        value,
+        context.variables,
+        true,
+      ),
     );
     return this.evaluateValues(values);
   }

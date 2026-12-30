@@ -41,7 +41,12 @@ export function evaluated(
   operands: unknown[],
 ): unknown[] {
   return operands.map(operand =>
-    context.evaluator.evaluate(context.document, operand),
+    context.evaluator.evaluate(
+      context.document,
+      operand,
+      context.variables,
+      true,
+    ),
   );
 }
 

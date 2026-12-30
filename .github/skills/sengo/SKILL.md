@@ -68,12 +68,18 @@ Skill versioning and update policy are documented in [VERSION.md](./VERSION.md).
   Supported expression operators: `$eq`, `$gt`, `$gte`, `$cond`, `$ifNull`,
   `$switch`, `$multiply`, `$sum`, `$add`, `$subtract`, `$divide`, `$mod`,
   `$abs`, `$concat`, `$indexOfCP`, `$ltrim`, `$replaceAll`, `$rtrim`,
-  `$strLenCP`, `$substrCP`, `$toLower`, `$toString`, `$toUpper`, and `$trim`.
+  `$strLenCP`, `$substrCP`, `$toLower`, `$toString`, `$toUpper`, `$trim`,
+  `$arrayElemAt`, `$arrayToObject`, `$concatArrays`, `$filter`, `$first`,
+  `$firstN`, `$in`, `$indexOfArray`, `$isArray`, `$last`, `$lastN`, `$map`,
+  `$objectToArray`, `$range`, `$reduce`, `$reverseArray`, `$size`, `$slice`,
+  `$sortArray`, `$toArray`, and `$zip`.
   `$cond` supports object and array syntax. `$ifNull` selects the first
   non-null result. `$switch` selects the first truthy `case` or uses `default`.
   Trim operators accept `{ input, chars? }`; `$replaceAll` accepts
   `{ input, find, replacement }`. Companion regular predicates can still use
   indexes to limit S3 document reads.
+  Array transforms support nested expressions and scoped `$$` variables for
+  `$map`, `$filter`, and `$reduce`.
 - Direct equality (no operator object) is supported.
 
 Example:
@@ -117,6 +123,20 @@ const normalizedNames = await collection.find({
     $eq: [
       { $trim: { input: { $toLower: '$displayName' } } },
       'cedar risotto'
+    ]
+  }
+}).toArray();
+const nearbyOffers = await collection.find({
+  $expr: {
+    $eq: [
+      {
+        $filter: {
+          input: '$offers',
+          as: 'offer',
+          cond: { $lte: ['$$offer.price', 25] }
+        }
+      },
+      [{ name: 'small', price: 10 }]
     ]
   }
 }).toArray();
