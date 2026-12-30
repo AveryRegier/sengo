@@ -72,7 +72,8 @@ Skill versioning and update policy are documented in [VERSION.md](./VERSION.md).
   `$arrayElemAt`, `$arrayToObject`, `$concatArrays`, `$filter`, `$first`,
   `$firstN`, `$in`, `$indexOfArray`, `$isArray`, `$last`, `$lastN`, `$map`,
   `$objectToArray`, `$range`, `$reduce`, `$reverseArray`, `$size`, `$slice`,
-  `$sortArray`, `$toArray`, `$zip`, `$let`, `$literal`, `$convert`, and `$cmp`.
+  `$sortArray`, `$toArray`, `$zip`, `$let`, `$literal`, `$convert`, `$cmp`, and
+  `$createObjectId`.
   `$cond` supports object and array syntax. `$ifNull` selects the first
   non-null result. `$switch` selects the first truthy `case` or uses `default`.
   Trim operators accept `{ input, chars? }`; `$replaceAll` accepts

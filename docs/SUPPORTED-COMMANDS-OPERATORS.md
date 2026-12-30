@@ -315,7 +315,7 @@ These fields are the contract the AI skill should use when deciding whether a qu
   `$filter`, `$first`, `$firstN`, `$in`, `$indexOfArray`, `$isArray`, `$last`,
   `$lastN`, `$map`, `$objectToArray`, `$range`, `$reduce`, `$reverseArray`,
   `$size`, `$slice`, `$sortArray`, `$toArray`, `$zip`, `$let`, `$literal`, and
-  `$convert`, and `$cmp`.
+  `$convert`, `$cmp`, and `$createObjectId`.
 - `$cond` accepts either `{ if, then, else }` or a three-item array.
 - `$ifNull` accepts two or more expressions and returns the first non-null,
   non-missing result.
@@ -337,6 +337,7 @@ These fields are the contract the AI skill should use when deciding whether a qu
 - `$convert` accepts `{ input, to, onError?, onNull? }`, including supported
   string and numeric type identifiers.
 - `$cmp` returns `-1`, `0`, or `1` using BSON-like comparison ordering.
+  `$createObjectId` accepts `{}` and creates a fresh ObjectId per evaluation.
 - Array expressions accept field references and nested expressions. `$map`,
   `$filter`, and `$reduce` scope their named variables with `$$variable`; `$map`
   and `$filter` use `$$this` by default, while `$reduce` exposes `$$value` and
