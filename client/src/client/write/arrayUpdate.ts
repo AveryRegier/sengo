@@ -25,6 +25,63 @@ export function hasPositionalArrayUpdate(update: Document): boolean {
   );
 }
 
+export function positionalArrayFilterQueries(
+  update: Document,
+  arrayFilters: ArrayFilter[] | undefined,
+): Document[] | undefined {
+  const filters = validateArrayFilters(arrayFilters);
+  const queries: Document[] = [];
+
+  for (const fields of Object.values(update)) {
+    if (fields === null || typeof fields !== 'object' || Array.isArray(fields)) {
+      return undefined;
+    }
+    for (const path of Object.keys(fields)) {
+      const segments = path.split('.');
+      const query: Document = {};
+      const concretePrefix: string[] = [];
+      let hasFilteredPosition = false;
+
+      for (const segment of segments) {
+        const position = positionalKind(segment);
+        if (position === undefined) {
+          concretePrefix.push(segment);
+          continue;
+        }
+        if (position === 'first' || position === 'all') return undefined;
+        const arrayFilter = filters.get(position);
+        if (!arrayFilter) return undefined;
+        hasFilteredPosition = true;
+
+        for (const [field, condition] of Object.entries(arrayFilter)) {
+          const suffix = field === position
+            ? []
+            : field.startsWith(`${position}.`)
+              ? field.slice(position.length + 1).split('.')
+              : undefined;
+          if (!suffix) return undefined;
+          const indexedPath = [...concretePrefix, ...suffix].join('.');
+          if (
+            Object.prototype.hasOwnProperty.call(query, indexedPath) &&
+            JSON.stringify(query[indexedPath]) !== JSON.stringify(condition)
+          ) {
+            return undefined;
+          }
+          query[indexedPath] = condition;
+        }
+      }
+
+      if (!hasFilteredPosition || Object.keys(query).length === 0) return undefined;
+      queries.push(query);
+    }
+  }
+
+  const unique = new Map(
+    queries.map(query => [JSON.stringify(query), query]),
+  );
+  return Array.from(unique.values());
+}
+
 export function validateArrayUpdatePaths(
   paths: string[],
   arrayFilters: ArrayFilter[] | undefined,
@@ -55,75 +112,26 @@ export function validateArrayUpdatePaths(
   }
 }
 
-export function expandArrayUpdatePaths(
-  document: Document,
-  path: string,
+export function arrayIndexesForSegment(
+  values: unknown[],
+  segment: string,
   context: ArrayUpdateContext,
-): string[] {
-  if (!path.split('.').some(segment => segment.startsWith('$'))) return [path];
-
+  arrayPath: string,
+  updatePath: string,
+): number[] | undefined {
+  const positional = positionalKind(segment);
+  if (positional === undefined) return undefined;
   const filters = validateArrayFilters(context.arrayFilters);
-  const expanded: string[] = [];
-
-  function visit(
-    current: any,
-    depth: number,
-    concreteSegments: string[],
-    originalSegments: string[],
-  ): void {
-    const segments = path.split('.');
-    const segment = segments[depth];
-    if (depth === segments.length) {
-      expanded.push(concreteSegments.join('.'));
-      return;
-    }
-
-    const positional = positionalKind(segment);
-    if (positional) {
-      if (!Array.isArray(current)) {
-        throw positionalError(`The path '${path}' must exist in the document`);
-      }
-
-      const indexes = positional === 'first'
-        ? selectedArrayIndex(
-          current,
-          originalSegments.join('.'),
-          context.filter ?? {},
-          path,
-        )
-        : current.flatMap((element, index) => (
-          positional === 'all' || matchesDocument(
-            { [positional]: element },
-            filters.get(positional)!,
-          )
-            ? [index]
-            : []
-        ));
-
-      for (const index of indexes) {
-        visit(
-          current[index],
-          depth + 1,
-          [...concreteSegments, String(index)],
-          [...originalSegments, String(index)],
-        );
-      }
-      return;
-    }
-
-    const next = current === null || current === undefined
-      ? undefined
-      : current[segment];
-    visit(
-      next,
-      depth + 1,
-      [...concreteSegments, segment],
-      [...originalSegments, segment],
-    );
-  }
-
-  visit(document, 0, [], []);
-  return expanded;
+  return positional === 'first'
+    ? selectedArrayIndex(values, arrayPath, context.filter ?? {}, updatePath)
+    : values.flatMap((element, index) => (
+      positional === 'all' || matchesDocument(
+        { [positional]: element },
+        filters.get(positional)!,
+      )
+        ? [index]
+        : []
+    ));
 }
 
 function validateArrayFilters(

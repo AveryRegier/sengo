@@ -18,9 +18,10 @@ import { setOperator } from './op/set';
 import { setOnInsertOperator } from './op/setOnInsert';
 import { unsetOperator } from './op/unset';
 import {
-  expandArrayUpdatePaths,
+  arrayIndexesForSegment,
   validateArrayUpdatePaths,
   type ArrayFilter,
+  type ArrayUpdateContext,
 } from './arrayUpdate';
 
 type Document = Record<string, any>;
@@ -85,44 +86,100 @@ function updatePath(
   operator: UpdateOperator,
   operand: unknown,
   operationTime: Date,
+  context: ArrayUpdateContext = {},
 ): Document {
   if (!operator.apply) {
     throw new MongoServerError('Update operator requires document-level application');
   }
   const apply = operator.apply;
   const segments = path.split('.');
-  function visit(current: any, depth: number): any {
-    const segment = segments[depth];
-    if (Array.isArray(current) && !/^(0|[1-9]\d*)$/.test(segment)) {
-      throw new MongoServerError(`Cannot update array path ${path}`);
-    }
+
+  function leafChange(current: any, segment: string) {
     const exists = Object.prototype.hasOwnProperty.call(current, segment);
-    if (depth === segments.length - 1) {
-      const change = apply(current[segment], operand, exists, { operationTime });
-      if (change.unchanged) return current;
-      if (change.remove && !exists) return current;
-      const copy = Array.isArray(current) ? current.slice() : { ...current };
-      if (change.remove) {
-        if (Array.isArray(copy)) copy[Number(segment)] = null;
-        else delete copy[segment];
-      } else {
-        if (Array.isArray(copy)) {
-          while (copy.length < Number(segment)) copy.push(null);
+    const change = apply(current[segment], operand, exists, { operationTime });
+    return {
+      ...change,
+      unchanged: change.unchanged || (change.remove === true && !exists),
+    };
+  }
+
+  function applyLeaf(current: any, segment: string): any {
+    const change = leafChange(current, segment);
+    if (change.unchanged) return current;
+    const copy = Array.isArray(current) ? current.slice() : { ...current };
+    if (change.remove) {
+      if (Array.isArray(copy)) copy[Number(segment)] = null;
+      else delete copy[segment];
+    } else {
+      if (Array.isArray(copy)) {
+        while (copy.length < Number(segment)) copy.push(null);
+      }
+      copy[segment] = change.value;
+    }
+    return copy;
+  }
+
+  function visit(current: any, depth: number, concretePath: string[]): any {
+    const segment = segments[depth];
+    if (segment.startsWith('$')) {
+      if (!Array.isArray(current)) {
+        const error = new MongoServerError(`The path '${path}' must exist in the document`);
+        error.code = 2;
+        throw error;
+      }
+      const indexes = arrayIndexesForSegment(
+        current,
+        segment,
+        context,
+        concretePath.join('.'),
+        path,
+      );
+      let copy = current;
+      for (const index of indexes!) {
+        if (depth === segments.length - 1) {
+          const change = leafChange(current, String(index));
+          if (change.unchanged) continue;
+          if (copy === current) copy = current.slice();
+          if (change.remove) copy[index] = null;
+          else copy[index] = change.value;
+          continue;
         }
-        copy[segment] = change.value;
+        const next = visit(
+          current[index],
+          depth + 1,
+          [...concretePath, String(index)],
+        );
+        if (next !== current[index]) {
+          if (copy === current) copy = current.slice();
+          copy[index] = next;
+        }
       }
       return copy;
     }
+
+    if (Array.isArray(current) && !/^(0|[1-9]\d*)$/.test(segment)) {
+      throw new MongoServerError(`Cannot update array path ${path}`);
+    }
+    if (depth === segments.length - 1) {
+      return applyLeaf(current, segment);
+    }
+    const exists = Object.prototype.hasOwnProperty.call(current, segment);
     const child = exists ? current[segment] : undefined;
     if (child === undefined && operator === operators.$unset) return current;
     if (child !== undefined && (child === null || typeof child !== 'object'
         || (!Array.isArray(child) && Object.getPrototypeOf(child) !== Object.prototype
           && Object.getPrototypeOf(child) !== null))) {
       if (operator === operators.$unset) return current;
-      throw new MongoServerError(`Cannot create field at ${path}`);
+      const error = new MongoServerError(`Cannot create field at ${path}`);
+      if (segments.some(value => value.startsWith('$'))) error.code = 2;
+      throw error;
     }
     const childContainer = child === undefined ? {} : child;
-    const next = visit(childContainer, depth + 1);
+    const next = visit(
+      childContainer,
+      depth + 1,
+      [...concretePath, segment],
+    );
     if (next === childContainer) return current;
     const copy = Array.isArray(current) ? current.slice() : { ...current };
     if (Array.isArray(copy)) {
@@ -131,7 +188,7 @@ function updatePath(
     copy[segment] = next;
     return copy;
   }
-  return visit(document, 0);
+  return visit(document, 0, []);
 }
 
 export function applyUpdate<T extends Document>(
@@ -150,12 +207,9 @@ export function applyUpdate<T extends Document>(
     const operator = operators[name];
     if (operator.insertOnly && !inserting) continue;
     for (const [path, operand] of Object.entries(fields)) {
-      const paths = expandArrayUpdatePaths(result, path, options);
-      for (const concretePath of paths) {
-        result = operator.applyDocument
-          ? operator.applyDocument(result, concretePath, operand)
-          : updatePath(result, concretePath, operator, operand, operationTime);
-      }
+      result = operator.applyDocument
+        ? applyDocumentPaths(result, path, operator, operand, options)
+        : updatePath(result, path, operator, operand, operationTime, options);
     }
   }
   if (!inserting && !isDeepStrictEqual(result._id, document._id)) {
@@ -164,6 +218,51 @@ export function applyUpdate<T extends Document>(
     throw error;
   }
   return result as T;
+}
+
+function applyDocumentPaths(
+  document: Document,
+  path: string,
+  operator: UpdateOperator,
+  operand: unknown,
+  context: ArrayUpdateContext,
+): Document {
+  if (!path.split('.').some(segment => segment.startsWith('$'))) {
+    return operator.applyDocument!(document, path, operand);
+  }
+
+  const concretePaths: string[] = [];
+  const segments = path.split('.');
+  function visit(current: any, depth: number, concrete: string[]): void {
+    if (depth === segments.length) {
+      concretePaths.push(concrete.join('.'));
+      return;
+    }
+    const segment = segments[depth];
+    if (segment.startsWith('$')) {
+      if (!Array.isArray(current)) {
+        throw new MongoServerError(`The path '${path}' must exist in the document`);
+      }
+      for (const index of arrayIndexesForSegment(
+        current,
+        segment,
+        context,
+        concrete.join('.'),
+        path,
+      )!) {
+        visit(current[index], depth + 1, [...concrete, String(index)]);
+      }
+      return;
+    }
+    visit(current?.[segment], depth + 1, [...concrete, segment]);
+  }
+  visit(document, 0, []);
+
+  return concretePaths.reduce(
+    (current, concretePath) =>
+      operator.applyDocument!(current, concretePath, operand),
+    document,
+  );
 }
 
 export function createUpsertDocument(
