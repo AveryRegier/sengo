@@ -104,6 +104,7 @@ import { acoshExpressionOperator } from './math/acosh';
 import { atanhExpressionOperator } from './math/atanh';
 import { atan2ExpressionOperator } from './math/atan2';
 import { degreesToRadiansExpressionOperator } from './math/degreesToRadians';
+import { radiansToDegreesExpressionOperator } from './math/radiansToDegrees';
 
 const REMOVE_VARIABLE = Symbol('REMOVE');
 
@@ -217,6 +218,7 @@ export class QueryExpressionEvaluator {
     $atanh: atanhExpressionOperator,
     $atan2: atan2ExpressionOperator,
     $degreesToRadians: degreesToRadiansExpressionOperator,
+    $radiansToDegrees: radiansToDegreesExpressionOperator,
   };
 
   private readonly comparisonOperators = new Map<string, ComparisonExpressionOperator>();
