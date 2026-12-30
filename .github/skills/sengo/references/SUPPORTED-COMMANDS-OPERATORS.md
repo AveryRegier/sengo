@@ -31,7 +31,8 @@ This reference is scoped to code generation for Sengo client users.
 
 - Logical: `$and`, `$or`, `$nor`
 - Comparison/membership: `$eq`, `$ne`, `$gt`, `$gte`, `$lt`, `$lte`, `$in`, `$nin`, `$exists`, `$mod`, `$all`, `$size`, `$elemMatch`, `$type`, `$not`, `$regex`, `$options`
-- Document expressions: `$expr` with `$eq`, `$gt`, `$gte`, `$cond`, `$ifNull`,
+- Document expressions: `$expr` with `$eq`, `$ne`, `$gt`, `$gte`, `$lt`, `$lte`,
+  `$and`, `$or`, `$not`, `$cond`, `$ifNull`,
   `$switch`, `$multiply`, `$sum`, `$add`, `$subtract`, `$divide`, `$mod`,
   `$abs`, `$concat`, `$indexOfCP`, `$ltrim`, `$replaceAll`, `$rtrim`,
   `$strLenCP`, `$substrCP`, `$toLower`, `$toString`, `$toUpper`, `$trim`,
@@ -48,6 +49,9 @@ This reference is scoped to code generation for Sengo client users.
 
 `$expr` is evaluated after candidate documents load. Use indexed regular
 predicates alongside it to minimize S3 document fetches.
+- Expression comparisons use BSON-like mixed-type ordering. `$and` and `$or`
+  use expression truthiness and their empty-array identities; `$not` accepts
+  exactly one expression.
 - String expression operators accept literals, field references, and nested
   expressions. `$trim`, `$ltrim`, and `$rtrim` use `{ input, chars? }`;
   `$replaceAll` uses `{ input, find, replacement }`. `CP` operators use Unicode

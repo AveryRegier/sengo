@@ -307,8 +307,9 @@ These fields are the contract the AI skill should use when deciding whether a qu
 ### `$expr`
 
 - Evaluates a boolean or expression tree against each loaded document.
-- Supported expression operators in the delivered contract: `$eq`, `$gt`,
-  `$gte`, `$cond`, `$ifNull`, `$switch`, `$multiply`, `$sum`, `$add`,
+- Supported expression operators in the delivered contract: `$eq`, `$ne`, `$gt`,
+  `$gte`, `$lt`, `$lte`, `$and`, `$or`, `$not`, `$cond`, `$ifNull`, `$switch`,
+  `$multiply`, `$sum`, `$add`,
   `$subtract`, `$divide`, `$mod`, `$abs`, `$concat`, `$indexOfCP`, `$ltrim`,
   `$replaceAll`, `$rtrim`, `$strLenCP`, `$substrCP`, `$toLower`, `$toString`,
   `$toUpper`, `$trim`, `$arrayElemAt`, `$arrayToObject`, `$concatArrays`,
@@ -338,6 +339,9 @@ These fields are the contract the AI skill should use when deciding whether a qu
   string and numeric type identifiers.
 - `$cmp` returns `-1`, `0`, or `1` using BSON-like comparison ordering.
   `$createObjectId` accepts `{}` and creates a fresh ObjectId per evaluation.
+- Comparison expressions use BSON-like ordering across mixed types. `$and`
+  and `$or` evaluate operand truthiness, including empty-array identities;
+  `$not` accepts one expression and negates its truthiness.
 - `$mergeObjects` shallowly combines object inputs from left to right and
   ignores null or missing inputs.
 - `$setField` immutably sets or removes one literal field name in an object
@@ -354,6 +358,10 @@ These fields are the contract the AI skill should use when deciding whether a qu
 - Explain reports `$expr` as implemented and applied at `postLoad`.
 - Implementation: [client/src/client/search/expr/queryExpression.ts](../client/src/client/search/expr/queryExpression.ts)
 - Test: [client/tests/client/search/find/find-expr.test.ts](../client/tests/client/search/find/find-expr.test.ts)
+- Logical expression tests:
+  [find-expr-and.test.ts](../client/tests/client/search/find/find-expr-and.test.ts),
+  [find-expr-or.test.ts](../client/tests/client/search/find/find-expr-or.test.ts),
+  and [find-expr-not.test.ts](../client/tests/client/search/find/find-expr-not.test.ts)
 - Arithmetic tests:
   [client/tests/client/search/expr/arithmetic](../client/tests/client/search/expr/arithmetic)
 - String-expression tests:

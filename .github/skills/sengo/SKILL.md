@@ -65,7 +65,8 @@ Skill versioning and update policy are documented in [VERSION.md](./VERSION.md).
 - `$regex` accepts string patterns or `RegExp` values and matches strings or immediate string array elements. `$options` supports `i`, `m`, `s`, and `x`. Matching uses a containing index when the field is in an index position normally eligible for `$eq`; otherwise it runs after document load.
 - `$not` negates a supported operator expression, including `$regex` and direct `RegExp` values.
 - `$expr` compares values or field references from one document after load.
-  Supported expression operators: `$eq`, `$gt`, `$gte`, `$cond`, `$ifNull`,
+  Supported expression operators: `$eq`, `$ne`, `$gt`, `$gte`, `$lt`, `$lte`,
+  `$and`, `$or`, `$not`, `$cond`, `$ifNull`,
   `$switch`, `$multiply`, `$sum`, `$add`, `$subtract`, `$divide`, `$mod`,
   `$abs`, `$concat`, `$indexOfCP`, `$ltrim`, `$replaceAll`, `$rtrim`,
   `$strLenCP`, `$substrCP`, `$toLower`, `$toString`, `$toUpper`, `$trim`,
@@ -80,6 +81,9 @@ Skill versioning and update policy are documented in [VERSION.md](./VERSION.md).
   `$millisecond`, `$isoWeekYear`, `$isoWeek`, and `$isoDayOfWeek`.
   `$cond` supports object and array syntax. `$ifNull` selects the first
   non-null result. `$switch` selects the first truthy `case` or uses `default`.
+  Expression comparisons use BSON-like mixed-type ordering. `$and` and `$or`
+  evaluate expression truthiness and empty-array identities; `$not` takes one
+  expression.
   Trim operators accept `{ input, chars? }`; `$replaceAll` accepts
   `{ input, find, replacement }`. Companion regular predicates can still use
   indexes to limit S3 document reads.
@@ -127,6 +131,14 @@ const quickDesserts = await collection.find({
 const guestFavorites = await collection.find({
   category: 'savory',
   $expr: { $gt: ['$guestScore', '$chefScore'] }
+}).toArray();
+const affordableAvailable = await collection.find({
+  $expr: {
+    $and: [
+      { $lte: ['$price', '$budget'] },
+      { $not: [{ $eq: ['$status', 'sold'] }] }
+    ]
+  }
 }).toArray();
 const normalizedNames = await collection.find({
   $expr: {
