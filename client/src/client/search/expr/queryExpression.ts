@@ -92,6 +92,7 @@ import { truncExpressionOperator } from './arithmetic/trunc';
 import { sigmoidExpressionOperator } from './arithmetic/sigmoid';
 import { acosExpressionOperator } from './math/acos';
 import { asinExpressionOperator } from './math/asin';
+import { atanExpressionOperator } from './math/atan';
 
 const REMOVE_VARIABLE = Symbol('REMOVE');
 
@@ -193,6 +194,7 @@ export class QueryExpressionEvaluator {
     $sigmoid: sigmoidExpressionOperator,
     $acos: acosExpressionOperator,
     $asin: asinExpressionOperator,
+    $atan: atanExpressionOperator,
   };
 
   private readonly comparisonOperators = new Map<string, ComparisonExpressionOperator>();
