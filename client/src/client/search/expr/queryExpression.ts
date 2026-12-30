@@ -75,6 +75,7 @@ import { secondExpressionOperator } from './date/second';
 import { millisecondExpressionOperator } from './date/millisecond';
 import { isoWeekYearExpressionOperator } from './date/isoWeekYear';
 import { isoWeekExpressionOperator } from './date/isoWeek';
+import { isoDayOfWeekExpressionOperator } from './date/isoDayOfWeek';
 
 const REMOVE_VARIABLE = Symbol('REMOVE');
 
@@ -152,6 +153,7 @@ export class QueryExpressionEvaluator {
     $millisecond: millisecondExpressionOperator,
     $isoWeekYear: isoWeekYearExpressionOperator,
     $isoWeek: isoWeekExpressionOperator,
+    $isoDayOfWeek: isoDayOfWeekExpressionOperator,
   };
 
   private readonly comparisonOperators = new Map<string, ComparisonExpressionOperator>();
