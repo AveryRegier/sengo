@@ -265,7 +265,12 @@ export class MemoryCollectionStore<T> implements CollectionStore<T> {
     return this.indexes.get(name);
   }
 
-  async updateOne(id: any, applyUpdate: (current: WithId<T>) => WithId<T>, validateFilter?: (doc: WithId<T>) => boolean): Promise<void> {
+  async updateOne(
+    id: any,
+    applyUpdate: (current: WithId<T>) => WithId<T>,
+    validateFilter?: (doc: WithId<T>) => boolean,
+    _expected?: WithId<T>,
+  ): Promise<void> {
     const MAX_RETRIES = 3;
 
     for (let attempt = 0; attempt < MAX_RETRIES; attempt++) {

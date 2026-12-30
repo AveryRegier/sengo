@@ -75,7 +75,12 @@ predicates alongside it to minimize S3 document fetches.
 - `$pull` (removes all exact values or values matching a supported field-operator condition)
 - `$pullAll` (removes all values exactly matching any value in an array operand)
 - `$pop` (removes the first or last array element using `-1` or `1`)
-- Dotted field paths and numeric array positions; positional update operators are unsupported.
+- Dotted field paths and numeric array positions.
+- Positional array updates: `$` updates the first query-selected element,
+  `$[]` updates every element, and `$[identifier]` updates elements selected by
+  `options.arrayFilters`.
+- `arrayFilters` is supported by `updateOne`, `updateMany`, `findOneAndUpdate`,
+  and `updateOne`/`updateMany` operations in `bulkWrite`.
 
 ## Supported Options
 
@@ -121,15 +126,17 @@ predicates alongside it to minimize S3 document fetches.
   - Indexed equality filters on the distinct field can complete without document loads.
 - `updateOne(filter, update, options?)`
   - `options.upsert: true` inserts a document when no document matches; omitted/false does not insert.
+  - `options.arrayFilters` selects array elements referenced by `$[identifier]` update paths.
   - `options.explain`
 - `updateMany(filter, update, options?)`
   - Updates every matching document using the same update operators as `updateOne`.
   - `options.upsert: true` inserts one document when no document matches; `$setOnInsert` applies only to that insert.
+  - `options.arrayFilters` selects array elements referenced by `$[identifier]` update paths.
   - `options.explain`
 - `findOneAndUpdate(filter, update, options?)`
   - Selects one match with optional `sort`, updates it, and returns it.
   - `returnDocument` is `before` by default or `after`.
-  - Supports `projection`, `upsert`, and `explain`.
+  - Supports `projection`, `upsert`, `arrayFilters`, and `explain`.
   - An upsert returns `null` before insertion in default `before` mode, or the inserted document in `after` mode.
 - `findOneAndReplace(filter, replacement, options?)`
   - Selects one match with optional `sort`, replaces it while preserving `_id`, and returns it.
@@ -162,6 +169,19 @@ await collection.updateOne(
 ```
 
 `$setOnInsert` applies only when the upsert creates a document.
+
+Positional array update syntax:
+
+```ts
+await collection.updateMany(
+  { cuisine: 'Italian' },
+  { $inc: { 'ratings.$[rating]': 1 } },
+  { arrayFilters: [{ rating: { $gte: 8 } }] }
+);
+```
+
+Use `$` for the first element selected by the query, `$[]` for every element,
+or `$[identifier]` with a matching entry in `arrayFilters`.
 
 Successful `insertMany` results include `acknowledged`, `insertedCount`, and
 `insertedIds` keyed by input index. Duplicate-key failures throw

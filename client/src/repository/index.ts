@@ -49,7 +49,12 @@ export interface CollectionStore<T> {
   isClosed(): boolean;
   replaceOne(filter: Record<string, any>, doc: Record<string, any>): Promise<void>;
   insertOne(id: any, doc: WithId<T>): Promise<void>;
-  updateOne(id: any, applyUpdate: (current: WithId<T>) => WithId<T>, validateFilter?: (doc: WithId<T>) => boolean): Promise<void>;
+  updateOne(
+    id: any,
+    applyUpdate: (current: WithId<T>) => WithId<T>,
+    validateFilter?: (doc: WithId<T>) => boolean,
+    expected?: WithId<T>,
+  ): Promise<void>;
 }
 
 

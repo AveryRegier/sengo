@@ -7,6 +7,7 @@ export type UpdateOptions = {
   upsert?: boolean;
   bypassDocumentValidation?: boolean;
   explain?: ExplainVerbosity;
+  arrayFilters?: Record<string, any>[];
 };
 
 export type UpdateResult = {
@@ -59,6 +60,7 @@ export type FindOneAndUpdateOptions = {
   returnDocument?: 'before' | 'after';
   upsert?: boolean;
   explain?: ExplainVerbosity;
+  arrayFilters?: Record<string, any>[];
 };
 
 export type FindOneAndReplaceOptions = FindOneAndUpdateOptions;
@@ -71,8 +73,8 @@ export type FindOneAndDeleteOptions = {
 
 export type BulkWriteOperation<T = Record<string, any>> =
   | { insertOne: { document: OptionalUnlessRequiredId<T> } }
-  | { updateOne: { filter: Record<string, any>; update: Record<string, any>; upsert?: boolean } }
-  | { updateMany: { filter: Record<string, any>; update: Record<string, any>; upsert?: boolean } }
+  | { updateOne: { filter: Record<string, any>; update: Record<string, any>; upsert?: boolean; arrayFilters?: Record<string, any>[] } }
+  | { updateMany: { filter: Record<string, any>; update: Record<string, any>; upsert?: boolean; arrayFilters?: Record<string, any>[] } }
   | { replaceOne: { filter: Record<string, any>; replacement: Record<string, any>; upsert?: boolean } }
   | { deleteOne: { filter: Record<string, any> } }
   | { deleteMany: { filter: Record<string, any> } };

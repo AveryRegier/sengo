@@ -53,6 +53,7 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
   private loadedIndexes: Map<string, S3CollectionIndex> = new Map();
   private indexesLoaded: boolean = false;
   private idOrderingUnsafe?: boolean;
+  private readonly documentEtags = new WeakMap<object, string>();
 
   constructor(collection: string, bucket: string, opts?: S3CollectionStoreOptions) {
     this.bucket = bucket;
@@ -499,7 +500,9 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
       const result = await this.s3.send(new GetObjectCommand(args));
       if (!result || !result.Body) return null; //throw Object.assign(new MongoServerError('Not found'), { name: 'NoSuchKey' });
       const data = await getBodyAsString(result);
-      return parseDocument<WithId<T>>(data);
+      const doc = parseDocument<WithId<T>>(data);
+      this.documentEtags.set(doc, result.ETag || '');
+      return doc;
     } catch (err: any) {
       if (err.name === 'TimeoutError' || err.name === 'NetworkingError' || /network|timeout|etimedout|econnrefused/i.test(err.message)) {
         throw new MongoNetworkError(err.message || 'Network error');
@@ -739,12 +742,22 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
     }
   }
 
-  async updateOne(id: any, applyUpdate: (current: WithId<T>) => WithId<T>, validateFilter?: (doc: WithId<T>) => boolean): Promise<void> {
+  async updateOne(
+    id: any,
+    applyUpdate: (current: WithId<T>) => WithId<T>,
+    validateFilter?: (doc: WithId<T>) => boolean,
+    expected?: WithId<T>,
+  ): Promise<void> {
     const MAX_RETRIES = 3;
     const logger = getLogger();
 
     for (let attempt = 0; attempt < MAX_RETRIES; attempt++) {
-      const recordWithETag = await this.loadRecordWithETag(id);
+      const expectedEtag = expected && this.documentEtags.get(expected);
+      const recordWithETag = attempt === 0
+        && expected !== undefined
+        && expectedEtag !== undefined
+        ? { doc: expected, etag: expectedEtag }
+        : await this.loadRecordWithETag(id);
       if (!recordWithETag) {
         throw new MongoServerError(`Document with _id ${id} not found`);
       }

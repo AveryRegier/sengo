@@ -139,13 +139,28 @@ const guestFavorites = await collection.find({
   - accepts `options.maxTimeMS`
 - `updateOne(filter, update, options?)`
   - update document supports `$set`, `$setOnInsert`, `$inc`, `$min`, `$max`, `$mul`, `$rename`, `$currentDate`, `$unset`, `$push` (single value or `$each` with `$position`, `$sort`, and `$slice`), `$addToSet` (with optional `$each`), `$pull`, `$pullAll`, and `$pop` (`-1` or `1`)
+  - update paths support `$` for the first query-selected array element, `$[]` for all elements, and `$[identifier]` with `options.arrayFilters`
   - `options.upsert` inserts when no document matches
   - `options.explain` reports write costs
 - `updateMany(filter, update, options?)`
-  - supports the same update operators as `updateOne`; `$setOnInsert` applies only when `{ upsert: true }` inserts
+  - supports the same update operators, positional array paths, and `arrayFilters` as `updateOne`; `$setOnInsert` applies only when `{ upsert: true }` inserts
   - updates every matching document
   - `options.upsert` inserts one document when no document matches
   - `options.explain` reports write costs
+
+Positional array update example:
+
+```typescript
+await collection.updateOne(
+  { _id: recipeId },
+  { $set: { 'steps.$[step].done': true } },
+  {
+    arrayFilters: [
+      { 'step.minutes': { $gte: 10 } }
+    ]
+  }
+);
+```
 - `replaceOne(filter, replacement, options?)`
   - replacement contains complete document fields and must not contain update operators
   - preserves the matched document `_id`; a different replacement `_id` is rejected

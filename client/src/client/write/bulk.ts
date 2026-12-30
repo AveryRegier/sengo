@@ -22,12 +22,12 @@ type BulkWriteCollection<T> = {
   updateOne(
     filter: Record<string, any>,
     update: Record<string, any>,
-    options?: { upsert?: boolean },
+    options?: { upsert?: boolean; arrayFilters?: Record<string, any>[] },
   ): Promise<UpdateResult>;
   updateMany(
     filter: Record<string, any>,
     update: Record<string, any>,
-    options?: { upsert?: boolean },
+    options?: { upsert?: boolean; arrayFilters?: Record<string, any>[] },
   ): Promise<UpdateResult>;
   replaceOne(
     filter: Record<string, any>,
@@ -66,23 +66,23 @@ export class BulkWriteExecutor<T> {
       context.result.insertedCount += 1;
       context.result.insertedIds[context.operationIndex] = outcome.insertedId;
     },
-    updateOne: async ({ filter, update, upsert }, context) => {
+    updateOne: async ({ filter, update, upsert, arrayFilters }, context) => {
       if (
         upsert
         && replacementIdFromFilter(filter) !== undefined
         && await this.tryInsertUpsert(
-          createUpsertDocument(filter, update),
+          createUpsertDocument(filter, update, { arrayFilters }),
           context,
         )
       ) return;
       this.aggregateUpdate(
-        await context.collection.updateOne(filter, update, { upsert }),
+        await context.collection.updateOne(filter, update, { upsert, arrayFilters }),
         context,
       );
     },
-    updateMany: async ({ filter, update, upsert }, context) => {
+    updateMany: async ({ filter, update, upsert, arrayFilters }, context) => {
       this.aggregateUpdate(
-        await context.collection.updateMany(filter, update, { upsert }),
+        await context.collection.updateMany(filter, update, { upsert, arrayFilters }),
         context,
       );
     },

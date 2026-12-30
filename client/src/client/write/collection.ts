@@ -16,6 +16,7 @@ import type { CollectionSearch } from '../search/collection';
 import type { FindOptions } from '../search/types';
 import { matchesDocument } from '../search/queryFilter';
 import { assertSupportedQueryOperators } from '../search/queryValidation';
+import { hasPositionalArrayUpdate } from './arrayUpdate';
 import { BulkWriteExecutor } from './bulk';
 import { insertBatch, insertDocument, normalizeInsertDocument } from './insert';
 import type {
@@ -251,7 +252,7 @@ export class CollectionWrite<T> {
     options: FindOneAndUpdateOptions = {},
   ): Promise<WithId<T> | null | ExplainResult<WithId<T> | null>> {
     validateDocumentFilter(filter);
-    validateOperatorUpdate(update);
+    validateOperatorUpdate(update, options);
     const sink = createExplainSink({
       opType: 'findOneAndUpdate',
       namespace: this.collection.name,
@@ -270,7 +271,10 @@ export class CollectionWrite<T> {
           if (!options.upsert) {
             return { result: null, documentWrites: 0, indexNames: [], indexEntryUpdatesCount: 0 };
           }
-          const inserted = createUpsertDocument(filter, update, { operationTime }) as WithId<T>;
+          const inserted = createUpsertDocument(filter, update, {
+            operationTime,
+            arrayFilters: options.arrayFilters,
+          }) as WithId<T>;
           const indexNames = await insertDocument(this.collection.store, inserted);
           return {
             result: options.returnDocument === 'after'
@@ -282,7 +286,11 @@ export class CollectionWrite<T> {
           };
         }
 
-        const updated = applyUpdate(found, update, { operationTime });
+        const updated = applyUpdate(found, update, {
+          operationTime,
+          filter,
+          arrayFilters: options.arrayFilters,
+        });
         const indexes = await this.collection.store.getIndexes();
         const status = await this.updateDocument(
           found,
@@ -290,6 +298,7 @@ export class CollectionWrite<T> {
           update,
           indexes,
           operationTime,
+          options.arrayFilters,
         );
         const modified = status === 'modified';
         return {
@@ -710,7 +719,7 @@ export class CollectionWrite<T> {
     try {
       assertSupportedWriteOptions(options);
       validateDocumentFilter(filter);
-      validateUpdate(update);
+      validateUpdate(update, { arrayFilters: options?.arrayFilters });
       const operationTime = new Date();
       const outcome = await serializeStoreWrite(this.collection.store, async () => {
         const docs = await this.collection.find(filter).toArray();
@@ -731,7 +740,10 @@ export class CollectionWrite<T> {
             };
           }
 
-          const upsertDocument = createUpsertDocument(filter, update, { operationTime });
+          const upsertDocument = createUpsertDocument(filter, update, {
+            operationTime,
+            arrayFilters: options.arrayFilters,
+          });
           const indexNames = await insertDocument(
             this.collection.store,
             upsertDocument as WithId<T>,
@@ -757,6 +769,7 @@ export class CollectionWrite<T> {
             update,
             indexes,
             operationTime,
+            options?.arrayFilters,
           );
           if (status === 'stale') continue;
           result.matchedCount += 1;
@@ -834,15 +847,21 @@ export class CollectionWrite<T> {
     update: Record<string, any>,
     indexes: Map<string, CollectionIndex>,
     operationTime: Date,
+    arrayFilters: Record<string, any>[] | undefined,
     attempt = 0,
   ): Promise<'modified' | 'unchanged' | 'stale'> {
     return this.modifyDocument({
       doc,
       filter,
       indexes,
-      transform: current => applyUpdate(current, update, { operationTime }),
+      transform: current => applyUpdate(current, update, {
+        operationTime,
+        filter,
+        arrayFilters,
+      }),
       skipUnchanged: true,
       attempt,
+      reuseLoadedSnapshot: hasPositionalArrayUpdate(update),
     });
   }
 
@@ -853,6 +872,7 @@ export class CollectionWrite<T> {
     transform: (current: WithId<T>) => WithId<T>;
     skipUnchanged: boolean;
     attempt?: number;
+    reuseLoadedSnapshot?: boolean;
   }): Promise<'modified' | 'unchanged' | 'stale'> {
     const { doc, filter, indexes, transform, skipUnchanged } = options;
     const attempt = options.attempt ?? 0;
@@ -877,6 +897,7 @@ export class CollectionWrite<T> {
           return transform(current);
         },
         current => matchesDocument(current, filter),
+        options.reuseLoadedSnapshot ? doc : undefined,
       );
     } catch (error) {
       const filterChanged =
@@ -943,7 +964,10 @@ function assertSupportedWriteOptions(options?: {
   }
 }
 
-function validateOperatorUpdate(update: Record<string, any>): void {
+function validateOperatorUpdate(
+  update: Record<string, any>,
+  options: { arrayFilters?: Record<string, any>[] },
+): void {
   if (
     update === null ||
     typeof update !== 'object' ||
@@ -955,5 +979,5 @@ function validateOperatorUpdate(update: Record<string, any>): void {
       'update must be a document containing update operators',
     );
   }
-  validateUpdate(update);
+  validateUpdate(update, { arrayFilters: options.arrayFilters });
 }

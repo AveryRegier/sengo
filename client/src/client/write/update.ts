@@ -17,6 +17,11 @@ import { renameOperator } from './op/rename';
 import { setOperator } from './op/set';
 import { setOnInsertOperator } from './op/setOnInsert';
 import { unsetOperator } from './op/unset';
+import {
+  expandArrayUpdatePaths,
+  validateArrayUpdatePaths,
+  type ArrayFilter,
+} from './arrayUpdate';
 
 type Document = Record<string, any>;
 
@@ -37,7 +42,10 @@ const operators: Record<string, UpdateOperator> = {
   $pullAll: pullAllOperator,
 };
 
-export function validateUpdate(update: Document): void {
+export function validateUpdate(
+  update: Document,
+  options: { arrayFilters?: ArrayFilter[] } = {},
+): void {
   const supported = Object.keys(operators);
   if (!update || typeof update !== 'object' || Array.isArray(update)
       || Object.keys(update).length === 0
@@ -55,9 +63,11 @@ export function validateUpdate(update: Document): void {
     }
     for (const [path, operand] of Object.entries(fields)) {
       const segments = path.split('.');
-      if (segments.some(segment => !segment || segment.startsWith('$')
+      if (segments.some(segment => !segment
           || segment === '__proto__' || segment === 'constructor' || segment === 'prototype')) {
-        throw new MongoServerError(`Unsupported update path: ${path}`);
+        const error = new MongoServerError(`Unsupported update path: ${path}`);
+        error.code = 2;
+        throw error;
       }
       if (paths.some(other => other === path || other.startsWith(`${path}.`) || path.startsWith(`${other}.`))) {
         throw new MongoServerError(`Conflicting update path: ${path}`);
@@ -66,6 +76,7 @@ export function validateUpdate(update: Document): void {
       operators[operator].validate?.(operand, path);
     }
   }
+  validateArrayUpdatePaths(paths, options.arrayFilters);
 }
 
 function updatePath(
@@ -126,7 +137,12 @@ function updatePath(
 export function applyUpdate<T extends Document>(
   document: T,
   update: Document,
-  options: { inserting?: boolean; operationTime?: Date } = {},
+  options: {
+    inserting?: boolean;
+    operationTime?: Date;
+    filter?: Document;
+    arrayFilters?: ArrayFilter[];
+  } = {},
 ): T {
   const { inserting = false, operationTime = new Date() } = options;
   let result: Document = document;
@@ -134,9 +150,12 @@ export function applyUpdate<T extends Document>(
     const operator = operators[name];
     if (operator.insertOnly && !inserting) continue;
     for (const [path, operand] of Object.entries(fields)) {
-      result = operator.applyDocument
-        ? operator.applyDocument(result, path, operand)
-        : updatePath(result, path, operator, operand, operationTime);
+      const paths = expandArrayUpdatePaths(result, path, options);
+      for (const concretePath of paths) {
+        result = operator.applyDocument
+          ? operator.applyDocument(result, concretePath, operand)
+          : updatePath(result, concretePath, operator, operand, operationTime);
+      }
     }
   }
   if (!inserting && !isDeepStrictEqual(result._id, document._id)) {
@@ -150,8 +169,9 @@ export function applyUpdate<T extends Document>(
 export function createUpsertDocument(
   filter: Document,
   update: Document,
-  options: { operationTime?: Date } = {},
+  options: { operationTime?: Date; arrayFilters?: ArrayFilter[] } = {},
 ): Document {
+  validateUpdate(update, { arrayFilters: options.arrayFilters });
   const equalityFields: Document = Object.create(null);
   for (const [field, value] of Object.entries(filter)) {
     if (field.startsWith('$')) continue;
@@ -166,6 +186,8 @@ export function createUpsertDocument(
   const result = applyUpdate(upsertDocument, update, {
     inserting: true,
     operationTime: options.operationTime,
+    filter,
+    arrayFilters: options.arrayFilters,
   });
   if (result._id === undefined) {
     result._id = new ObjectId().toString();
