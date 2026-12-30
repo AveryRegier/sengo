@@ -80,6 +80,7 @@ import { andExpressionOperator } from './logical/and';
 import { notExpressionOperator } from './logical/not';
 import { orExpressionOperator } from './logical/or';
 import { ceilExpressionOperator } from './arithmetic/ceil';
+import { expExpressionOperator } from './arithmetic/exp';
 
 const REMOVE_VARIABLE = Symbol('REMOVE');
 
@@ -169,6 +170,7 @@ export class QueryExpressionEvaluator {
     $not: notExpressionOperator,
     $or: orExpressionOperator,
     $ceil: ceilExpressionOperator,
+    $exp: expExpressionOperator,
   };
 
   private readonly comparisonOperators = new Map<string, ComparisonExpressionOperator>();
