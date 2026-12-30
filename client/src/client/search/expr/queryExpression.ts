@@ -86,6 +86,7 @@ export class QueryExpressionEvaluator {
     '$gte',
     '$lt',
     '$lte',
+    '$ne',
   ]);
 
   private readonly specialOperators: Record<string, ExpressionOperator> = {
