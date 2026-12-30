@@ -47,12 +47,11 @@ export type DeleteOptions = {
 };
 
 export type DeleteResult = {
+  acknowledged: true;
   deletedCount: number;
 };
 
-export type DeleteManyResult = DeleteResult & {
-  acknowledged: true;
-};
+export type DeleteManyResult = DeleteResult;
 
 export type FindOneAndUpdateOptions = {
   sort?: Sort;

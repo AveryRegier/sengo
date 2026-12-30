@@ -230,7 +230,11 @@ export class CollectionSearch<T> {
     query: Record<string, any>,
     options: FindOptions,
     sink: ExplainSink,
-    operation: 'findOneAndUpdate' | 'findOneAndReplace' | 'findOneAndDelete',
+    operation:
+      | 'findOneAndUpdate'
+      | 'findOneAndReplace'
+      | 'findOneAndDelete'
+      | 'deleteOne',
   ): Promise<WithId<T> | null> {
     const docs = await this.loadFindResults(
       query,

@@ -123,7 +123,7 @@ describe('SengoCollection createIndex and find (Memory)', () => {
     expect(found[0]._id.toString()).toBe(docId.toString());
     // Delete the document
     const result = await collection.deleteOne({ _id: docId });
-    expect(result).toEqual({ deletedCount: 1 });
+    expect(result).toEqual({ acknowledged: true, deletedCount: 1 });
     // Should not be found after deletion
     found = await collection.find({ _id: docId }).toArray();
     expect(found.length).toBe(0);
@@ -138,7 +138,7 @@ describe('SengoCollection createIndex and find (Memory)', () => {
     // _id is assigned by insertOne, so use res1.insertedId and res2.insertedId for later checks if needed
     // Delete one by foo
     const result = await collection.deleteOne({ foo: 'X' });
-    expect(result).toEqual({ deletedCount: 1 });
+    expect(result).toEqual({ acknowledged: true, deletedCount: 1 });
     // Only one should be deleted
     let found = await collection.find({ foo: 'X' }).toArray();
     expect(found.length).toBe(1);
@@ -161,7 +161,7 @@ describe('SengoCollection createIndex and find (Memory)', () => {
     expect(found[0]._id.toString()).toBe(docWithId._id.toString());
     // Delete by email
     const result = await collection.deleteOne({ email: doc.email });
-    expect(result).toEqual({ deletedCount: 1 });
+    expect(result).toEqual({ acknowledged: true, deletedCount: 1 });
     // Should not be found after deletion
     found = await collection.find({ email: doc.email }).toArray();
     expect(found.length).toBe(0);

@@ -623,7 +623,8 @@ export class CollectionWrite<T> {
         outcome = await serializeStoreWrite(this.collection.store, async () => {
           const documents = many
             ? await this.collection.find(filter).toArray()
-            : await this.collection.find(filter).next().then(found => found ? [found] : []);
+            : await this.findOneForWrite(filter, options ?? {}, sink, 'deleteOne')
+              .then(found => found ? [found] : []);
           if (documents.length === 0) {
             return {
               deletedCount: 0,
@@ -655,7 +656,7 @@ export class CollectionWrite<T> {
         });
       } catch (error) {
         if (!many && error instanceof Error && error.name === 'NoSuchKey') {
-          const result: DeleteResult = { deletedCount: 0 };
+          const result: DeleteResult = { acknowledged: true, deletedCount: 0 };
           sink.onWriteCost(0, 0, 0, [], 0);
           sink.onOpEnd(true, Date.now() - startMs);
           return sink.finalize(result) ?? result;
@@ -671,9 +672,10 @@ export class CollectionWrite<T> {
           },
         );
       }
-      const result: DeleteResult | DeleteManyResult = many
-        ? { acknowledged: true, deletedCount: outcome.deletedCount }
-        : { deletedCount: outcome.deletedCount };
+      const result: DeleteResult | DeleteManyResult = {
+        acknowledged: true,
+        deletedCount: outcome.deletedCount,
+      };
       sink.onWriteCost(
         outcome.deletedCount,
         0,
@@ -797,7 +799,11 @@ export class CollectionWrite<T> {
       explain?: ExplainVerbosity;
     },
     sink: Parameters<CollectionSearch<T>['findOneForWrite']>[2],
-    operation: 'findOneAndUpdate' | 'findOneAndReplace' | 'findOneAndDelete',
+    operation:
+      | 'findOneAndUpdate'
+      | 'findOneAndReplace'
+      | 'findOneAndDelete'
+      | 'deleteOne',
   ): Promise<WithId<T> | null> {
     return this.search.findOneForWrite(
       filter,

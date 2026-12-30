@@ -195,10 +195,11 @@ This section lists options supported by each client command, including commands 
   - Results include `acknowledged`, `matchedCount`, `modifiedCount`, `upsertedCount`, and `upsertedId`
   - Implementation: [client/src/client/write/collection.ts](../client/src/client/write/collection.ts)
   - Tests: [client/tests/client/write/updateMany.test.ts](../client/tests/client/write/updateMany.test.ts)
-- SengoCollection.deleteOne(filter)
-  - Supported options/args: required filter only
+- SengoCollection.deleteOne(filter, options?)
+  - Deletes the first matching document and returns `acknowledged` with `deletedCount`.
+  - `options.explain` reports document and index-entry write costs.
   - Implementation: [client/src/client/write/collection.ts](../client/src/client/write/collection.ts)
-  - Test: deleteOne by _id in [client/tests/repository/collectionIndex.test.ts](../client/tests/repository/collectionIndex.test.ts#L125)
+  - Tests: [client/tests/client/write/deleteOne.test.ts](../client/tests/client/write/deleteOne.test.ts) and [client/tests/repository/collectionIndex.test.ts](../client/tests/repository/collectionIndex.test.ts#L125)
 - SengoCollection.findOneAndDelete(filter, options?)
   - Selects one matching document with optional `options.sort`, deletes it, and returns its snapshot.
   - Supports `options.projection` and `options.explain`.

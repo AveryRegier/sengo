@@ -367,6 +367,7 @@ const updateResult = await collection.updateOne(
 ### DeleteOne
 ```ts
 const deleteResult = await collection.deleteOne({ _id: 'abc123' });
+// { acknowledged: true, deletedCount: 1 }
 ```
 
 ### DeleteMany
