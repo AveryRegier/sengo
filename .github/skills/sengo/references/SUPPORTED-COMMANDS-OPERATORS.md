@@ -12,6 +12,7 @@ This reference is scoped to code generation for Sengo client users.
 - `collection.find(query, options?)`
 - `collection.findOne(query, options?)`
 - `collection.countDocuments(filter?, options?)`
+- `collection.estimatedDocumentCount(options?)`
 - `collection.distinct(field, filter?)`
 - `collection.updateOne(filter, update, options?)`
 - `collection.updateMany(filter, update, options?)`

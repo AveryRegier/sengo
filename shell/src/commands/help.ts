@@ -14,6 +14,7 @@ const collectionMethods: Record<CollectionMethod, true> = {
   deleteMany: true,
   deleteOne: true,
   dropIndex: true,
+  estimatedDocumentCount: true,
   find: true,
   findOne: true,
   findOneAndDelete: true,

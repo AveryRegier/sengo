@@ -38,6 +38,7 @@ export interface CollectionStore<T> {
   createIndex(name: string, keys: NormalizedIndexKeyRecord[], options?: CreateIndexOptions): Promise<CollectionIndex>;
   deleteOne(doc: WithId<T>): Promise<void>;
   dropIndex(name: string): Promise<void>;
+  estimatedDocumentCount(): Promise<number>;
   findCandidates(
     query: Record<string, any>,
     options?: FindOptions,

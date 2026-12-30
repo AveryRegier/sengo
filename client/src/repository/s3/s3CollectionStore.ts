@@ -81,6 +81,50 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
     return this.idOrderingUnsafe;
   }
 
+  async estimatedDocumentCount(): Promise<number> {
+    if (this.closed) throw new MongoClientClosedError('Store is closed');
+
+    try {
+      let count = 0;
+      let continuationToken: string | undefined;
+      const seenTokens = new Set<string>();
+
+      do {
+        const response = await this.s3.send(new ListObjectsV2Command({
+          Bucket: this.bucket,
+          Prefix: `${this.collection}/data/`,
+          MaxKeys: 1000,
+          ...(continuationToken !== undefined
+            ? { ContinuationToken: continuationToken }
+            : {}),
+        }));
+        count += response.KeyCount ?? response.Contents?.length ?? 0;
+
+        if (!response.IsTruncated) break;
+        const next = response.NextContinuationToken;
+        if (!next || seenTokens.has(next)) {
+          throw new MongoServerError(
+            'S3 listing returned a missing or repeated continuation token',
+          );
+        }
+        seenTokens.add(next);
+        continuationToken = next;
+      } while (true);
+
+      return count;
+    } catch (error: any) {
+      if (error?.name === 'NoSuchBucket') return 0;
+      if (
+        error?.name === 'TimeoutError'
+        || error?.name === 'NetworkingError'
+        || /network|timeout|etimedout|econnrefused/i.test(error?.message ?? '')
+      ) {
+        throw new MongoNetworkError(error.message || 'Network error');
+      }
+      throw error;
+    }
+  }
+
   async setIdOrderingUnsafe(unsafe: boolean): Promise<void> {
     if (this.closed) throw new MongoClientClosedError('Store is closed');
     await this.ensureIndexesLoaded();

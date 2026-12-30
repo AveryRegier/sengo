@@ -16,3 +16,7 @@ export type CountDocumentsOptions = {
   limit?: number;
   explain?: ExplainVerbosity;
 };
+
+export type EstimatedDocumentCountOptions = {
+  maxTimeMS?: number;
+};

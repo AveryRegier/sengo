@@ -78,6 +78,11 @@ export class MemoryCollectionStore<T> implements CollectionStore<T> {
     return this.idOrderingUnsafe;
   }
 
+  async estimatedDocumentCount(): Promise<number> {
+    this.checkClosure();
+    return this.documents.length;
+  }
+
   async setIdOrderingUnsafe(unsafe: boolean): Promise<void> {
     this.checkClosure();
     this.idOrderingUnsafe = unsafe;

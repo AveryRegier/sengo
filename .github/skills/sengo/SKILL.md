@@ -36,6 +36,7 @@ Skill versioning and update policy are documented in [VERSION.md](./VERSION.md).
 - `collection.find(query, options?)`
 - `collection.findOne(query, options?)`
 - `collection.countDocuments(filter?, options?)`
+- `collection.estimatedDocumentCount(options?)`
 - `collection.distinct(field, filter?)`
 - `collection.updateOne(filter, update, options?)`
 - `collection.updateMany(filter, update, options?)`
@@ -130,6 +131,10 @@ const guestFavorites = await collection.find({
   - `options.skip`
   - `options.limit`
   - `options.explain`
+- `estimatedDocumentCount(options?)`
+  - returns a collection-wide count without accepting a query filter
+  - uses S3 object-list metadata without loading documents or index entries
+  - accepts `options.maxTimeMS`
 - `updateOne(filter, update, options?)`
   - update document supports `$set`, `$setOnInsert`, `$inc`, `$min`, `$max`, `$mul`, `$rename`, `$currentDate`, `$unset`, `$push` (single value or `$each` with `$position`, `$sort`, and `$slice`), `$addToSet` (with optional `$each`), `$pull`, `$pullAll`, and `$pop` (`-1` or `1`)
   - `options.upsert` inserts when no document matches

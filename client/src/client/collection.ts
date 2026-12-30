@@ -9,7 +9,11 @@ import type {
 } from '../types';
 import type { ExplainResult, ExplainVerbosity } from './explain';
 import { CollectionSearch } from './search/collection';
-import type { CountDocumentsOptions, FindOptions } from './search/types';
+import type {
+  CountDocumentsOptions,
+  EstimatedDocumentCountOptions,
+  FindOptions,
+} from './search/types';
 import { CollectionWrite } from './write/collection';
 import type {
   BulkWriteOperation,
@@ -31,7 +35,11 @@ import type {
 } from './write/types';
 import { serializeStoreWrite } from './write/write';
 
-export type { CountDocumentsOptions, FindOptions } from './search/types';
+export type {
+  CountDocumentsOptions,
+  EstimatedDocumentCountOptions,
+  FindOptions,
+} from './search/types';
 export type {
   BulkWriteOperation,
   BulkWriteOptions,
@@ -103,6 +111,12 @@ export class SengoCollection<T> {
     options?: CountDocumentsOptions,
   ): any {
     return this.search.countDocuments(filter, options);
+  }
+
+  estimatedDocumentCount(
+    _options?: EstimatedDocumentCountOptions,
+  ): Promise<number> {
+    return this.store.estimatedDocumentCount();
   }
 
   distinct(

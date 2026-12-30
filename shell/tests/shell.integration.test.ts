@@ -61,6 +61,7 @@ describe('Sengo Shell exit/quit commands', () => {
       'deleteOne',
       'distinct',
       'dropIndex',
+      'estimatedDocumentCount',
       'find',
       'findOne',
       'findOneAndDelete',

@@ -130,6 +130,17 @@ This section lists options supported by each client command, including commands 
     - filter/default count behavior in [client/tests/client/search/countDocuments.test.ts](../client/tests/client/search/countDocuments.test.ts#L24)
     - skip/limit options in [client/tests/client/search/countDocuments.test.ts](../client/tests/client/search/countDocuments.test.ts#L61)
     - explain mode in [client/tests/client/search/countDocuments.test.ts](../client/tests/client/search/countDocuments.test.ts#L83)
+- SengoCollection.estimatedDocumentCount(options?)
+  - Returns the collection's estimated total without accepting a query filter.
+  - Memory backend reads its in-memory document count.
+  - S3 backend uses paginated `ListObjectsV2` metadata for `collection/data/`
+    and does not load documents or index entries.
+  - Supported option: `maxTimeMS`; it is accepted but does not affect the estimate.
+  - Implementation:
+    - public signature in [client/src/client/collection.ts](../client/src/client/collection.ts)
+    - store implementations in [client/src/repository/memory/memoryCollectionStore.ts](../client/src/repository/memory/memoryCollectionStore.ts)
+      and [client/src/repository/s3/s3CollectionStore.ts](../client/src/repository/s3/s3CollectionStore.ts)
+  - Test: [client/tests/client/search/estimatedDocumentCount.test.ts](../client/tests/client/search/estimatedDocumentCount.test.ts)
 - SengoCollection.distinct(field, filter?)
   - Supported options/args:
     - field required; dotted paths traverse embedded documents and arrays of documents
