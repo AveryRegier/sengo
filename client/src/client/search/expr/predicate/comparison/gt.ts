@@ -1,9 +1,9 @@
 import {
-  ComparisonOperator,
+  OrderedComparisonOperator,
   type ComparableValue,
 } from './operator';
 
-export class GtOperator extends ComparisonOperator<ComparableValue> {
+export class GtOperator extends OrderedComparisonOperator {
   readonly name = '$gt';
 
   protected compareValues(
@@ -11,5 +11,9 @@ export class GtOperator extends ComparisonOperator<ComparableValue> {
     queryValue: ComparableValue,
   ): boolean {
     return foundValue > queryValue;
+  }
+
+  protected compareOrder(order: number): boolean {
+    return order > 0;
   }
 }
