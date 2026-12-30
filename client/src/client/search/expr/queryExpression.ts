@@ -49,6 +49,7 @@ import { toArrayExpressionOperator } from './array/toArray';
 import { zipExpressionOperator } from './array/zip';
 import { letExpressionOperator } from './conditional/let';
 import { literalExpressionOperator } from './conditional/literal';
+import { convertExpressionOperator } from './string/convert';
 
 const REMOVE_VARIABLE = Symbol('REMOVE');
 
@@ -79,6 +80,7 @@ export class QueryExpressionEvaluator {
     $toString: toStringExpressionOperator,
     $toUpper: toUpperExpressionOperator,
     $trim: trimExpressionOperator,
+    $convert: convertExpressionOperator,
     $arrayElemAt: arrayElemAtExpressionOperator,
     $arrayToObject: arrayToObjectExpressionOperator,
     $concatArrays: concatArraysExpressionOperator,
