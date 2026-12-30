@@ -50,6 +50,7 @@ import { zipExpressionOperator } from './array/zip';
 import { letExpressionOperator } from './conditional/let';
 import { literalExpressionOperator } from './conditional/literal';
 import { convertExpressionOperator } from './string/convert';
+import { cmpExpressionOperator } from './predicate/comparison/cmp';
 
 const REMOVE_VARIABLE = Symbol('REMOVE');
 
@@ -102,6 +103,7 @@ export class QueryExpressionEvaluator {
     $sortArray: sortArrayExpressionOperator,
     $toArray: toArrayExpressionOperator,
     $zip: zipExpressionOperator,
+    $cmp: cmpExpressionOperator,
   };
 
   private readonly comparisonOperators = new Map<string, ComparisonExpressionOperator>();
