@@ -33,10 +33,10 @@ describe('SengoCollection $in operator support', () => {
     docs = [];
     for (let i = 0; i < 10; i++) {
       const doc = {
-        name: chance.name(),
+        name: `${chance.name()}-${i}`,
         age: chance.age(),
         city: chance.city(),
-        tags: chance.unique(chance.word, 3) // Ensure unique tags
+        tags: chance.unique(chance.word, 3).map(tag => `${i}-${tag}`)
       };
       const result = await collection.insertOne(doc);
       docs.push({ ...doc, _id: result.insertedId });
