@@ -36,6 +36,7 @@ Skill versioning and update policy are documented in [VERSION.md](./VERSION.md).
 - `collection.find(query, options?)`
 - `collection.findOne(query, options?)`
 - `collection.countDocuments(filter?, options?)`
+- `collection.distinct(field, filter?)`
 - `collection.updateOne(filter, update, options?)`
 - `collection.updateMany(filter, update, options?)`
 - `collection.findOneAndUpdate(filter, update, options?)`
@@ -297,6 +298,12 @@ const pagedCount = await collection.countDocuments(
   { status: { $in: ['active', 'pending'] } },
   { skip: 10, limit: 25 }
 );
+```
+
+### distinct
+```ts
+const cuisines = await collection.distinct('cuisine', { published: true });
+const styles = await collection.distinct('batches.style');
 ```
 
 ### UpdateOne with $set

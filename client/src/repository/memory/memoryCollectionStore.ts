@@ -105,7 +105,13 @@ export class MemoryCollectionStore<T> implements CollectionStore<T> {
     return bestIndex;
   }
 
-  async findCandidates(query: Record<string, any>, options?: FindOptions, sink?: ExplainSink, _loadDocuments?: CandidateLoadDocuments<T>): Promise<WithId<T>[]> {
+  async findCandidates(
+    query: Record<string, any>,
+    options?: FindOptions,
+    sink?: ExplainSink,
+    _loadDocuments?: CandidateLoadDocuments<T>,
+    _readOptions?: import('../index').CandidateReadOptions,
+  ): Promise<WithId<T>[]> {
     this.checkClosure();
     const loadDocuments = _loadDocuments;
     const analysis = QueryOptimizer.analyze(query);

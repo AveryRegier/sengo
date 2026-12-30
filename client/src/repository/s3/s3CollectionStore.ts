@@ -210,7 +210,13 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
     return bestIndex;
   }
 
-  public async findCandidates(query: Record<string, any>, options?: FindOptions, sink?: ExplainSink, loadDocuments?: CandidateLoadDocuments<T>): Promise<WithId<T>[]> {
+  public async findCandidates(
+    query: Record<string, any>,
+    options?: FindOptions,
+    sink?: ExplainSink,
+    loadDocuments?: CandidateLoadDocuments<T>,
+    readOptions?: import('../index').CandidateReadOptions,
+  ): Promise<WithId<T>[]> {
     if (this.closed) throw new MongoClientClosedError('Store is closed');
     const analysis = QueryOptimizer.analyze(query);
     const queryForIndex = analysis.indexQuery;
@@ -252,7 +258,7 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
       }
       // If findKeysForQuery returns empty array, index can't be used (missing required fields)
       if (indexKeyValues.length > 0) {
-        const candidates = await index.findCandidatesForKeys(indexKeyValues, sink);
+        const candidates = await index.findCandidatesForKeys(indexKeyValues, sink, readOptions);
         const prepared = index.prepareCandidates(candidates, queryForIndex, options);
         const allIds = prepared.ids;
         const set = Array.from(new Set<string>(allIds)); // deduplicate

@@ -105,6 +105,13 @@ export class SengoCollection<T> {
     return this.search.countDocuments(filter, options);
   }
 
+  distinct(
+    field: keyof T | string,
+    filter: Record<string, any> = {},
+  ): Promise<unknown[]> {
+    return this.search.distinct(field, filter);
+  }
+
   insertOne(
     doc: OptionalUnlessRequiredId<T>,
     options: { explain: ExplainVerbosity },

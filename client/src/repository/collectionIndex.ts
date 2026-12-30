@@ -1,6 +1,6 @@
 import { CreateIndexOptions, IndexDefinition, IndexKeyRecord, Order } from "../types";
 import { CannotIndexParallelArraysError, DuplicateKeyError, MongoInvalidArgumentError, MongoServerError } from '../errors.js';
-import type { NormalizedIndexKeyRecord } from "./index.js";
+import type { CandidateReadOptions, NormalizedIndexKeyRecord } from "./index.js";
 import { SortDirection } from "../util/sort";
 import { ComparisonOperators, getComparisonFn } from '../client/search/expression.js';
 import { matchesDocument } from '../client/search/queryFilter';
@@ -561,8 +561,12 @@ export abstract class BaseCollectionIndex implements CollectionIndex {
     return new IndexEntry(this.keys, data, this.unique);
   }
 
-  public async findCandidatesForKeys(keys: string[], sink?: ExplainSink): Promise<IndexCandidate[][]> {
-    const entries = await Promise.all(keys.map(key => this.fetch(key, sink)));
+  public async findCandidatesForKeys(
+    keys: string[],
+    sink?: ExplainSink,
+    options?: CandidateReadOptions,
+  ): Promise<IndexCandidate[][]> {
+    const entries = await Promise.all(keys.map(key => this.fetch(key, sink, options)));
     return entries.map(entry => entry.candidates());
   }
 
@@ -1017,7 +1021,11 @@ export abstract class BaseCollectionIndex implements CollectionIndex {
   abstract findIdsForKey(key: string, options?: IndexOptions, sink?: ExplainSink): Promise<string[]>;
 
   // --- Protected methods ---
-  protected async fetch(key: string, _sink?: ExplainSink): Promise<IndexEntry> {
+  protected async fetch(
+    key: string,
+    _sink?: ExplainSink,
+    _options?: CandidateReadOptions,
+  ): Promise<IndexEntry> {
     // In-memory: always return empty
     // Use factory method to create entry
     return this.createEntry();

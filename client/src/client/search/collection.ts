@@ -12,6 +12,7 @@ import {
 } from '../explain';
 import { getLogger } from '../logger';
 import { LoadCursor } from './cursor.js';
+import { DistinctValueCollector } from './distinct';
 import { describeQueryExpressions } from './expr/explain';
 import { filterMatchingDocuments } from './queryFilter';
 import type { CountDocumentsOptions, FindOptions } from './types';
@@ -33,6 +34,33 @@ type ReadExplainStats = {
 
 export class CollectionSearch<T> {
   constructor(private readonly collection: SearchCollection<T>) {}
+
+  async distinct(
+    field: keyof T | string,
+    filter: Record<string, any> = {},
+  ): Promise<unknown[]> {
+    const fieldPath = String(field);
+    const collector = new DistinctValueCollector(fieldPath);
+    let indexedValue: unknown[] | undefined;
+
+    const documents = await this.collection.store.findCandidates(
+      filter,
+      undefined,
+      undefined,
+      async request => {
+        if (canReturnIndexedDistinctValue(request, fieldPath, filter)) {
+          indexedValue = request.keys.length > 0 ? [filter[fieldPath]] : [];
+          return [];
+        }
+
+        const loaded = await request.loadDefault();
+        return filterMatchingDocuments(loaded, filter);
+      },
+      { forceIndexEntryRefresh: true },
+    );
+
+    return indexedValue ?? collector.collect(documents);
+  }
 
   find(query: Record<string, any>, options: FindOptions & { explain: ExplainVerbosity }): Promise<ExplainResult<WithId<T>[]>>;
   find(query: Record<string, any>, options?: FindOptions): FindCursor<WithId<T>>;
@@ -330,4 +358,23 @@ function normalizeCountOption(value: number | undefined): number | undefined {
 function applyCountWindow<T>(docs: T[], skip?: number, limit?: number): T[] {
   const afterSkip = skip && skip > 0 ? docs.slice(skip) : docs;
   return limit !== undefined ? afterSkip.slice(0, limit) : afterSkip;
+}
+
+function canReturnIndexedDistinctValue<T>(
+  request: Parameters<CandidateLoadDocuments<T>>[0],
+  field: string,
+  filter: Record<string, any>,
+): boolean {
+  if (
+    request.mode !== 'indexLookup' ||
+    !request.canUseKeysAsResult ||
+    Object.keys(filter).length !== 1 ||
+    !Object.prototype.hasOwnProperty.call(filter, field)
+  ) {
+    return false;
+  }
+
+  const value = filter[field];
+  return value === null ||
+    (typeof value !== 'object' && typeof value !== 'function');
 }

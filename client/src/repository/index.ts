@@ -26,6 +26,10 @@ export type CandidateLoadRequest<T> = {
 
 export type CandidateLoadDocuments<T> = (request: CandidateLoadRequest<T>) => Promise<WithId<T>[]>;
 
+export type CandidateReadOptions = {
+  forceIndexEntryRefresh?: boolean;
+};
+
 export interface CollectionStore<T> {
   getIndexes(): Promise<Map<string, CollectionIndex>>;
   getIdOrderingUnsafe(): Promise<boolean | undefined>;
@@ -34,7 +38,13 @@ export interface CollectionStore<T> {
   createIndex(name: string, keys: NormalizedIndexKeyRecord[], options?: CreateIndexOptions): Promise<CollectionIndex>;
   deleteOne(doc: WithId<T>): Promise<void>;
   dropIndex(name: string): Promise<void>;
-  findCandidates(query: Record<string, any>, options?: FindOptions, sink?: ExplainSink, loadDocuments?: CandidateLoadDocuments<T>): Promise<WithId<T>[]>
+  findCandidates(
+    query: Record<string, any>,
+    options?: FindOptions,
+    sink?: ExplainSink,
+    loadDocuments?: CandidateLoadDocuments<T>,
+    readOptions?: CandidateReadOptions,
+  ): Promise<WithId<T>[]>
   isClosed(): boolean;
   replaceOne(filter: Record<string, any>, doc: Record<string, any>): Promise<void>;
   insertOne(id: any, doc: WithId<T>): Promise<void>;

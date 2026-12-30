@@ -130,6 +130,15 @@ This section lists options supported by each client command, including commands 
     - filter/default count behavior in [client/tests/client/search/countDocuments.test.ts](../client/tests/client/search/countDocuments.test.ts#L24)
     - skip/limit options in [client/tests/client/search/countDocuments.test.ts](../client/tests/client/search/countDocuments.test.ts#L61)
     - explain mode in [client/tests/client/search/countDocuments.test.ts](../client/tests/client/search/countDocuments.test.ts#L83)
+- SengoCollection.distinct(field, filter?)
+  - Supported options/args:
+    - field required; dotted paths traverse embedded documents and arrays of documents
+    - filter optional (defaults to empty filter)
+    - returns unique scalar, embedded, and array values while omitting missing fields
+    - flattens one array level and preserves nested arrays as distinct values
+  - Indexed equality filters on the distinct field avoid document loads.
+  - Implementation: [client/src/client/search/distinct.ts](../client/src/client/search/distinct.ts)
+  - Tests: [client/tests/client/search/distinct.test.ts](../client/tests/client/search/distinct.test.ts)
 - SengoCollection.updateOne(filter, update, options?)
   - Supported options/args:
     - filter required

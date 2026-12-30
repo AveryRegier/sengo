@@ -3,6 +3,7 @@ import { Readable } from 'stream';
 import { BaseCollectionIndex, IndexEntry, IndexEntryMutation, IndexOptions } from '../collectionIndex';
 import { DuplicateKeyError, MongoNetworkError, MongoServerError } from '../../errors.js';
 import { ExplainSink, getLogger } from '../../index';
+import type { CandidateReadOptions } from '../index';
 
 /**
  * S3-backed CollectionIndex that persists index entries per key to S3.
@@ -96,14 +97,18 @@ export class S3CollectionIndex extends BaseCollectionIndex {
     return ordered;
   }
 
-  protected async fetch(key: string, sink?: ExplainSink): Promise<IndexEntry> {
+  protected async fetch(
+    key: string,
+    sink?: ExplainSink,
+    options?: CandidateReadOptions,
+  ): Promise<IndexEntry> {
     const fetchStartedAtMs = Date.now();
     const s3Key = this.getS3Key(key);
     let cachedEntry = this.indexEntryCache.get(key);
     const cachedState = this.entryStates.get(key);
 
     try {
-      if (cachedEntry && cachedState) {
+      if (!options?.forceIndexEntryRefresh && cachedEntry && cachedState) {
         try {
           const args = { Bucket: this.bucket, Key: s3Key };
           getLogger().debug('Checking cached index entry in S3', { command: 'headObject', args });

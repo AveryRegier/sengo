@@ -10,6 +10,7 @@ const collectionMethods: Record<CollectionMethod, true> = {
   bulkWrite: true,
   countDocuments: true,
   createIndex: true,
+  distinct: true,
   deleteMany: true,
   deleteOne: true,
   dropIndex: true,

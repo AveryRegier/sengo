@@ -11,6 +11,8 @@ This reference is scoped to code generation for Sengo client users.
 - `collection.bulkWrite(operations, options?)`
 - `collection.find(query, options?)`
 - `collection.findOne(query, options?)`
+- `collection.countDocuments(filter?, options?)`
+- `collection.distinct(field, filter?)`
 - `collection.updateOne(filter, update, options?)`
 - `collection.updateMany(filter, update, options?)`
 - `collection.findOneAndUpdate(filter, update, options?)`
@@ -87,6 +89,12 @@ predicates alongside it to minimize S3 document fetches.
 - `findOne(query, options?)`
   - `options.sort`
   - `options.limit` accepted, but effective limit is always 1.
+- `distinct(field, filter?)`
+  - `filter` defaults to an empty filter.
+  - Dotted paths traverse embedded documents and arrays of documents.
+  - Missing fields are omitted; `null`, falsy values, and nested arrays remain distinct values.
+  - One array level is flattened.
+  - Indexed equality filters on the distinct field can complete without document loads.
 - `updateOne(filter, update, options?)`
   - `options.upsert: true` inserts a document when no document matches; omitted/false does not insert.
   - `options.explain`

@@ -59,6 +59,7 @@ describe('Sengo Shell exit/quit commands', () => {
       'createIndex',
       'deleteMany',
       'deleteOne',
+      'distinct',
       'dropIndex',
       'find',
       'findOne',
