@@ -108,6 +108,7 @@ import { radiansToDegreesExpressionOperator } from './math/radiansToDegrees';
 import { allElementsTrueExpressionOperator } from './set/allElementsTrue';
 import { anyElementTrueExpressionOperator } from './set/anyElementTrue';
 import { setDifferenceExpressionOperator } from './set/setDifference';
+import { setEqualsExpressionOperator } from './set/setEquals';
 
 const REMOVE_VARIABLE = Symbol('REMOVE');
 
@@ -225,6 +226,7 @@ export class QueryExpressionEvaluator {
     $allElementsTrue: allElementsTrueExpressionOperator,
     $anyElementTrue: anyElementTrueExpressionOperator,
     $setDifference: setDifferenceExpressionOperator,
+    $setEquals: setEqualsExpressionOperator,
   };
 
   private readonly comparisonOperators = new Map<string, ComparisonExpressionOperator>();
