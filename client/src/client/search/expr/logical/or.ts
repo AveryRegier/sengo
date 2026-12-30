@@ -3,6 +3,8 @@ import {
   type DocumentMatcher,
   type QueryDocument,
 } from './operator';
+import type { ExpressionContext } from '../expressionOperator';
+import { LogicalExpressionOperator } from './expressionOperator';
 
 export class OrDocumentOperator extends ArrayDocumentOperator {
   readonly name = '$or';
@@ -23,3 +25,17 @@ export class OrDocumentOperator extends ArrayDocumentOperator {
     return clauses.some(clause => matchesDocument(document, clause));
   }
 }
+
+class OrExpressionOperator extends LogicalExpressionOperator {
+  constructor() {
+    super({ name: '$or' });
+  }
+
+  evaluate(operand: unknown, context: ExpressionContext): boolean {
+    return this.children(operand).some(expression =>
+      Boolean(context.evaluate(expression)),
+    );
+  }
+}
+
+export const orExpressionOperator = new OrExpressionOperator();
