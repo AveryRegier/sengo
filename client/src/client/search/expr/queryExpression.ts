@@ -72,6 +72,7 @@ import { dayOfYearExpressionOperator } from './date/dayOfYear';
 import { hourExpressionOperator } from './date/hour';
 import { minuteExpressionOperator } from './date/minute';
 import { secondExpressionOperator } from './date/second';
+import { millisecondExpressionOperator } from './date/millisecond';
 
 const REMOVE_VARIABLE = Symbol('REMOVE');
 
@@ -146,6 +147,7 @@ export class QueryExpressionEvaluator {
     $hour: hourExpressionOperator,
     $minute: minuteExpressionOperator,
     $second: secondExpressionOperator,
+    $millisecond: millisecondExpressionOperator,
   };
 
   private readonly comparisonOperators = new Map<string, ComparisonExpressionOperator>();
