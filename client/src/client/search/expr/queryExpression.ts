@@ -54,6 +54,7 @@ import { cmpExpressionOperator } from './predicate/comparison/cmp';
 import { createObjectIdExpressionOperator } from './data/createObjectId';
 import { mergeObjectsExpressionOperator } from './object/mergeObjects';
 import { setFieldExpressionOperator } from './object/setField';
+import { dateAddExpressionOperator } from './date/dateAdd';
 
 const REMOVE_VARIABLE = Symbol('REMOVE');
 
@@ -110,6 +111,7 @@ export class QueryExpressionEvaluator {
     $createObjectId: createObjectIdExpressionOperator,
     $mergeObjects: mergeObjectsExpressionOperator,
     $setField: setFieldExpressionOperator,
+    $dateAdd: dateAddExpressionOperator,
   };
 
   private readonly comparisonOperators = new Map<string, ComparisonExpressionOperator>();
