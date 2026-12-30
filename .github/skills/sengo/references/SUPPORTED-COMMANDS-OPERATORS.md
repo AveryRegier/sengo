@@ -31,7 +31,8 @@ This reference is scoped to code generation for Sengo client users.
 
 - Logical: `$and`, `$or`, `$nor`
 - Comparison/membership: `$eq`, `$ne`, `$gt`, `$gte`, `$lt`, `$lte`, `$in`, `$nin`, `$exists`, `$mod`, `$all`, `$size`, `$elemMatch`, `$type`, `$not`, `$regex`, `$options`
-- Document expressions: `$expr` with `$eq`, `$gt`, `$gte`, `$cond`, and `$multiply`
+- Document expressions: `$expr` with `$eq`, `$gt`, `$gte`, `$cond`,
+  `$multiply`, `$sum`, `$add`, `$subtract`, `$divide`, `$mod`, and `$abs`
 - Direct equality is supported (for example `{ status: 'active' }`).
 
 `$expr` is evaluated after candidate documents load. Use indexed regular

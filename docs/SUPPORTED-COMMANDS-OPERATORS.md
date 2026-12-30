@@ -307,17 +307,21 @@ These fields are the contract the AI skill should use when deciding whether a qu
 ### `$expr`
 
 - Evaluates a boolean or expression tree against each loaded document.
-- Supported expression operators in the delivered contract: `$eq`, `$gt`, `$gte`, `$cond`, and `$multiply`.
+- Supported expression operators in the delivered contract: `$eq`, `$gt`,
+  `$gte`, `$cond`, `$multiply`, `$sum`, `$add`, `$subtract`, `$divide`, `$mod`,
+  and `$abs`.
 - Field references use strings beginning with `$`, such as `'$guestScore'`.
 - `$expr` is applied after document loading. Regular companion predicates can still use indexes to reduce candidate documents and S3 reads.
 - Explain reports `$expr` as implemented and applied at `postLoad`.
 - Implementation: [client/src/client/search/expr/queryExpression.ts](../client/src/client/search/expr/queryExpression.ts)
 - Test: [client/tests/client/search/find/find-expr.test.ts](../client/tests/client/search/find/find-expr.test.ts)
+- Arithmetic tests:
+  [client/tests/client/search/expr/arithmetic](../client/tests/client/search/expr/arithmetic)
 - Example:
   ```typescript
   collection.find({
     category: 'savory',
-    $expr: { $gt: ['$guestScore', '$chefScore'] }
+    $expr: { $gte: [{ $add: ['$guestScore', '$bonus'] }, 12] }
   })
   ```
 

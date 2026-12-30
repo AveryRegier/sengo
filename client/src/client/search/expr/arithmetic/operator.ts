@@ -1,0 +1,107 @@
+import type {
+  ExpressionContext,
+  ExpressionOperator,
+} from '../expressionOperator';
+import { expressionError } from '../expressionOperator';
+
+type ArithmeticExpressionOptions = {
+  name: string;
+  arity?: number;
+  acceptScalar?: boolean;
+  acceptDateFirst?: boolean;
+  flattenSingleArray?: boolean;
+  nullBehavior?: 'propagate' | 'ignore' | 'coerce';
+  invalidBehavior?: 'throw' | 'ignore' | 'coerce';
+  nonNumericCode: number;
+  evaluate: (values: unknown[]) => unknown;
+};
+
+export class ArithmeticExpressionOperator implements ExpressionOperator {
+  readonly name: string;
+
+  constructor(private readonly options: ArithmeticExpressionOptions) {
+    this.name = options.name;
+  }
+
+  children(operand: unknown): unknown[] {
+    this.validate(operand);
+    if (Array.isArray(operand)) return operand;
+    return [operand];
+  }
+
+  evaluate(operand: unknown, context: ExpressionContext): unknown {
+    const values = this.children(operand).map(value =>
+      context.evaluator.evaluate(context.document, value),
+    );
+    return this.evaluateValues(values);
+  }
+
+  evaluateValues(values: unknown[]): unknown {
+    const operands = this.options.flattenSingleArray &&
+      values.length === 1 &&
+      Array.isArray(values[0])
+      ? values[0]
+      : values;
+    const nonNullValues = this.options.nullBehavior === 'ignore'
+      ? operands.filter(value => value !== null && value !== undefined)
+      : operands;
+    if (
+      (this.options.nullBehavior === undefined ||
+        this.options.nullBehavior === 'propagate') &&
+      nonNullValues.some(value => value === null || value === undefined)
+    ) {
+      return null;
+    }
+    const numericValues = nonNullValues.filter((value, index) =>
+      typeof value === 'number' ||
+      (this.options.acceptDateFirst && index === 0 && value instanceof Date),
+    );
+    if (
+      this.options.invalidBehavior !== 'ignore' &&
+      this.options.invalidBehavior !== 'coerce' &&
+      numericValues.length !== nonNullValues.length
+    ) {
+      throw expressionError(
+        this.options.nonNumericCode,
+        `Expression ${this.name} requires numeric operands`,
+      );
+    }
+    return this.options.evaluate(
+      this.options.invalidBehavior === 'ignore'
+        ? numericValues
+        : this.options.invalidBehavior === 'coerce'
+          ? operands
+          : nonNullValues,
+    );
+  }
+
+  validate(operand: unknown): void {
+    const operands = Array.isArray(operand) ? operand : [operand];
+    if (!Array.isArray(operand) && !this.options.acceptScalar) {
+      throw expressionError(
+        16020,
+        `Expression ${this.name} requires an array of operands`,
+      );
+    }
+    if (
+      this.options.arity !== undefined &&
+      operands.length !== this.options.arity
+    ) {
+      throw expressionError(
+        16020,
+        `Expression ${this.name} takes exactly ${this.options.arity} arguments`,
+      );
+    }
+  }
+}
+
+export function evaluateDateOrNumbers(
+  values: unknown[],
+  operation: (left: number, right: number) => number,
+): unknown {
+  const [left, right] = values;
+  if (left instanceof Date && typeof right === 'number') {
+    return new Date(operation(left.getTime(), right));
+  }
+  return operation(left as number, right as number);
+}

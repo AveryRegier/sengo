@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { evaluateSum } from '../../../../src/client/search/expr/sum';
+import { evaluateSum } from '../../../../../src/client/search/expr/arithmetic/sum';
 
 // $sum (expression) semantics per MongoDB docs:
 // { $sum: <expression> } where the expression evaluates to an array

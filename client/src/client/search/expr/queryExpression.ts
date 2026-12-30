@@ -1,19 +1,18 @@
 import { isDeepStrictEqual } from 'node:util';
-import { MongoServerError } from '../../../errors';
 import { resolveFieldPath } from '../../../util/fieldPath';
 import type { BaseOperator } from './operator';
-
-type ExpressionContext = {
-  document: Record<string, unknown>;
-  evaluator: QueryExpressionEvaluator;
-};
-
-interface ExpressionOperator {
-  readonly name: string;
-  children(operand: unknown): unknown[];
-  evaluate(operand: unknown, context: ExpressionContext): unknown;
-  validate(operand: unknown): void;
-}
+import type {
+  ExpressionContext,
+  ExpressionOperator,
+} from './expressionOperator';
+import { expressionError } from './expressionOperator';
+import { addExpressionOperator } from './arithmetic/add';
+import { subtractExpressionOperator } from './arithmetic/subtract';
+import { divideExpressionOperator } from './arithmetic/divide';
+import { modExpressionOperator } from './arithmetic/mod';
+import { absExpressionOperator } from './arithmetic/abs';
+import { sumExpressionOperator } from './arithmetic/sum';
+import { multiplyExpressionOperator } from './arithmetic/multiply';
 
 class ComparisonExpressionOperator implements ExpressionOperator {
   constructor(
@@ -69,33 +68,18 @@ class ConditionalExpressionOperator implements ExpressionOperator {
   }
 }
 
-class MultiplyExpressionOperator implements ExpressionOperator {
-  readonly name = '$multiply';
-
-  children(operand: unknown): unknown[] {
-    this.validate(operand);
-    return operand;
-  }
-
-  evaluate(operand: unknown, context: ExpressionContext): unknown {
-    return this.children(operand)
-      .map(argument => context.evaluator.evaluate(context.document, argument))
-      .reduce((product, value) => (product as number) * (value as number), 1);
-  }
-
-  validate(operand: unknown): asserts operand is unknown[] {
-    if (!Array.isArray(operand)) {
-      throw expressionError(16020, 'Expression $multiply takes an array of arguments');
-    }
-  }
-}
-
 export class QueryExpressionEvaluator {
   private static readonly comparisonNames = new Set(['$eq', '$gt', '$gte']);
 
   private readonly specialOperators: Record<string, ExpressionOperator> = {
     $cond: new ConditionalExpressionOperator(),
-    $multiply: new MultiplyExpressionOperator(),
+    $multiply: multiplyExpressionOperator,
+    $add: addExpressionOperator,
+    $subtract: subtractExpressionOperator,
+    $divide: divideExpressionOperator,
+    $mod: modExpressionOperator,
+    $abs: absExpressionOperator,
+    $sum: sumExpressionOperator,
   };
 
   private readonly comparisonOperators = new Map<string, ComparisonExpressionOperator>();
@@ -112,7 +96,11 @@ export class QueryExpressionEvaluator {
       return resolution.exists ? resolution.values[0]?.value : undefined;
     }
 
-    if (expression === null || typeof expression !== 'object') {
+    if (
+      expression === null ||
+      typeof expression !== 'object' ||
+      expression instanceof Date
+    ) {
       return expression;
     }
 
@@ -170,12 +158,6 @@ export class QueryExpressionEvaluator {
     this.comparisonOperators.set(name, expressionOperator);
     return expressionOperator;
   }
-}
-
-function expressionError(code: number, message: string): MongoServerError {
-  const error = new MongoServerError(message);
-  error.code = code;
-  return error;
 }
 
 export function expressionValuesEqual(left: unknown, right: unknown): boolean {
