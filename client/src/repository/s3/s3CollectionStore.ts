@@ -29,6 +29,7 @@ import {
 import { matchesDocument } from '../../client/search/queryFilter.js';
 import { QueryOptimizer } from '../../client/search/queryOptimizer.js';
 import { sort } from '../../util/sort.js';
+import { normalizeSengoId } from '../../util/bsonValue.js';
 
 export interface S3CollectionStoreOptions {
   region?: string;
@@ -237,7 +238,7 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
   }
 
   private id2key(id: any) {
-    return `${this.collection}/data/${id}.json`;
+    return `${this.collection}/data/${normalizeSengoId(id)}.json`;
   }
 
   /**

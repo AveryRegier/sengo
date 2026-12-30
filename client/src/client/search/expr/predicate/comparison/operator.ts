@@ -1,11 +1,14 @@
 import { BaseOperator } from '../operator';
-import { isDeepStrictEqual } from 'node:util';
 import type {
   ExpressionContext,
   ExpressionOperator,
 } from '../../expressionOperator';
 import { expressionError } from '../../expressionOperator';
 import { compareUnknown } from '../../array/operator';
+import {
+  bsonValueEquals,
+  bsonValueSemantics,
+} from '../../../../../util/bsonValue';
 
 export abstract class ComparisonOperator<
   TValue = unknown,
@@ -45,6 +48,11 @@ export abstract class ComparisonOperator<
 
 export abstract class OrderedComparisonOperator
   extends ComparisonOperator<ComparableValue> {
+  match(left: ComparableValue, right: ComparableValue): boolean {
+    return haveComparableTypes(left, right) &&
+      this.compareOrder(bsonValueSemantics.compare(left, right));
+  }
+
   expression(left: ComparableValue, right: ComparableValue): boolean {
     return this.compareOrder(compareUnknown(left, right));
   }
@@ -81,7 +89,7 @@ export class ComparisonExpressionOperator implements ExpressionOperator {
 }
 
 export function expressionValuesEqual(left: unknown, right: unknown): boolean {
-  return isDeepStrictEqual(left, right);
+  return bsonValueEquals(left, right);
 }
 
 export type ComparableValue =
@@ -92,12 +100,9 @@ export type ComparableValue =
   | Date;
 
 function haveComparableTypes(left: unknown, right: unknown): boolean {
-  if (left instanceof Date || right instanceof Date) {
-    return left instanceof Date && right instanceof Date;
-  }
-  return typeof left === typeof right &&
-    left !== null &&
+  return left !== null &&
     right !== null &&
     !Array.isArray(left) &&
-    !Array.isArray(right);
+    !Array.isArray(right) &&
+    bsonValueSemantics.areComparable(left, right);
 }

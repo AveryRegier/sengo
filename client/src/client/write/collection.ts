@@ -1,4 +1,3 @@
-import { isDeepStrictEqual } from 'node:util';
 import {
   MongoBulkWriteError,
   MongoClientClosedError,
@@ -14,6 +13,7 @@ import type {
 } from '../../repository/index';
 import type { FindCursor, OptionalUnlessRequiredId, WithId } from '../../types';
 import { projectDocument } from '../../util/projection';
+import { bsonValueEquals } from '../../util/bsonValue';
 import { createExplainSink, type ExplainResult, type ExplainVerbosity } from '../explain';
 import { getLogger } from '../logger';
 import type { CollectionSearch } from '../search/collection';
@@ -963,7 +963,7 @@ export class CollectionWrite<T> {
     const { doc, filter, indexes, transform, skipUnchanged } = options;
     const attempt = options.attempt ?? 0;
     const updatedDoc = transform(doc);
-    if (skipUnchanged && isDeepStrictEqual(doc, updatedDoc)) {
+    if (skipUnchanged && bsonValueEquals(doc, updatedDoc)) {
       return { status: 'unchanged', indexUpdates: [] };
     }
 
@@ -979,7 +979,7 @@ export class CollectionWrite<T> {
       await this.collection.store.updateOne(
         doc._id,
         current => {
-          if (!isDeepStrictEqual(current, doc)) {
+          if (!bsonValueEquals(current, doc)) {
             throw new StaleUpdateSnapshotError();
           }
           return transform(current);
@@ -1077,7 +1077,7 @@ function combineIndexedQueries(
   for (const [field, value] of Object.entries(right)) {
     if (
       Object.prototype.hasOwnProperty.call(combined, field) &&
-      JSON.stringify(combined[field]) !== JSON.stringify(value)
+      !bsonValueEquals(combined[field], value)
     ) {
       return undefined;
     }

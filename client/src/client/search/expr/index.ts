@@ -26,6 +26,7 @@ import {
   normalizeRegexExpression,
   validateRegexExpression,
 } from './predicate/regex';
+import { uniqueBsonValues } from '../../../util/bsonValue';
 
 export {
   BaseOperator,
@@ -134,7 +135,7 @@ export function equalityIndexPlan(value: unknown): EqualityIndexPlan | undefined
   if (!usable || plans.some(plan => plan === undefined)) {
     return usable ? { ...usable, coversExpression: false } : undefined;
   }
-  const values = [...new Set(plans.flatMap(plan => plan!.values))];
+  const values = uniqueBsonValues(plans.flatMap(plan => plan!.values));
   return {
     values,
     coversExpression: plans.length === 1 && plans[0]!.coversExpression,

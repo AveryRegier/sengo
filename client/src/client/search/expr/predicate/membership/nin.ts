@@ -2,6 +2,7 @@ import { BaseOperator } from '../operator';
 import type { FieldPathMatchContext } from '../operator';
 import { equalValues } from '../comparison/ne';
 import { isRegularExpression, matchesRegex } from '../regex';
+import { normalizeSengoId } from '../../../../../util/bsonValue';
 
 export class NinOperator extends BaseOperator<unknown, unknown[]> {
   readonly name = '$nin';
@@ -23,11 +24,11 @@ export class NinOperator extends BaseOperator<unknown, unknown[]> {
     const actualValues = this.actualValues(foundValue);
     return !queryValue.some(queryItem => {
       const normalizedQueryItem = fieldKey === '_id'
-        ? this.normalizeIdValue(queryItem, true)
+        ? normalizeSengoId(queryItem)
         : queryItem;
       return actualValues.some(actual => {
         const normalizedActual = fieldKey === '_id'
-          ? this.normalizeIdValue(actual, true)
+          ? normalizeSengoId(actual)
           : actual;
         return isRegularExpression(normalizedQueryItem)
           ? matchesRegex(normalizedActual, normalizedQueryItem)

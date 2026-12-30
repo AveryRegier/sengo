@@ -1,5 +1,5 @@
 import { ObjectId } from 'bson';
-import { isDeepStrictEqual } from 'node:util';
+import { bsonValueEquals } from '../../util/bsonValue';
 import { MongoInvalidArgumentError, MongoServerError } from '../../errors';
 import type { WithId } from '../../types';
 import { literalEqualityValue } from '../search/expr';
@@ -37,7 +37,7 @@ export function buildReplacement<T>(
   if (
     replacement._id !== undefined
     && inheritedId !== undefined
-    && !isDeepStrictEqual(replacement._id, inheritedId)
+    && !bsonValueEquals(replacement._id, inheritedId)
   ) {
     throw immutableIdError();
   }

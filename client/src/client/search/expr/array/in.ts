@@ -1,5 +1,5 @@
-import { isDeepStrictEqual } from 'node:util';
 import type { ExpressionContext } from '../expressionOperator';
+import { bsonValueEquals } from '../../../../util/bsonValue';
 import {
   ArrayExpressionOperator,
   evaluated,
@@ -24,7 +24,7 @@ class InExpressionOperator
       40081,
       '$in requires an array as a second argument',
     );
-    return candidates.some(candidate => isDeepStrictEqual(value, candidate));
+    return candidates.some(candidate => bsonValueEquals(value, candidate));
   }
 
   protected normalize(operand: unknown): [unknown, unknown] {

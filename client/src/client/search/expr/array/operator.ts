@@ -1,12 +1,11 @@
 import { resolveFieldPath } from '../../../../util/fieldPath';
-import { isDeepStrictEqual } from 'node:util';
 import type {
   ExpressionContext,
   ExpressionOperator,
 } from '../expressionOperator';
 import { expressionError } from '../expressionOperator';
 import { bsonTypeName } from '../string/operator';
-import { bsonSortComparator } from '../../../../util/bsonSort';
+import { bsonValueCompare } from '../../../../util/bsonValue';
 
 export abstract class ArrayExpressionOperator<TOperand>
   implements ExpressionOperator {
@@ -118,9 +117,7 @@ export function requireUnaryOperand(
 }
 
 export function compareUnknown(left: unknown, right: unknown): number {
-  return isDeepStrictEqual(left, right)
-    ? 0
-    : bsonSortComparator.compare(left, right);
+  return bsonValueCompare(left, right);
 }
 
 export function fieldValue(document: unknown, path: string): unknown {

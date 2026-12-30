@@ -1,9 +1,9 @@
-import { isDeepStrictEqual } from 'node:util';
 import { QueryOptimizer } from '../queryOptimizer';
 import { getOperator, operatorExpressionEntries } from './index';
 import { getDocumentOperator } from './logical';
 import { norIndexPredicates } from './logical/nor';
 import { isRegularExpression } from './predicate/regex';
+import { bsonValueEquals } from '../../../util/bsonValue';
 
 type QueryExpressionStat = {
   field: string;
@@ -21,7 +21,7 @@ export function describeQueryExpressions(
   const indexValue = indexPredicates[field];
   const fieldIsIndexed =
     Object.prototype.hasOwnProperty.call(indexPredicates, field) &&
-    isDeepStrictEqual(indexValue, value);
+    bsonValueEquals(indexValue, value);
 
   if (field.startsWith('$') && !getDocumentOperator(field)) {
     return [queryStat(
@@ -40,7 +40,7 @@ export function describeQueryExpressions(
   if (field === '$or') {
     const indexedPredicate = QueryOptimizer.fullyIndexableOrPredicate(value);
     const appliedAtIndex = indexedPredicate !== undefined &&
-      isDeepStrictEqual(indexPredicates[indexedPredicate[0]], indexedPredicate[1]);
+      bsonValueEquals(indexPredicates[indexedPredicate[0]], indexedPredicate[1]);
     return [queryStat(
       field,
       field,
@@ -59,7 +59,7 @@ export function describeQueryExpressions(
         const indexed = indexPredicates[candidateField];
         return indexed !== null &&
           typeof indexed === 'object' &&
-          isDeepStrictEqual(
+          bsonValueEquals(
             (indexed as Record<string, unknown>).$eq,
             predicate.$eq,
           );

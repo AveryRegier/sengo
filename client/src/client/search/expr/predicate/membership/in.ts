@@ -1,5 +1,9 @@
 import { BaseOperator } from '../operator';
 import { matchesRegex } from '../regex';
+import {
+  bsonValueEquals,
+  normalizeSengoId,
+} from '../../../../../util/bsonValue';
 
 export class InOperator extends BaseOperator<unknown, unknown[]> {
   readonly name = '$in';
@@ -17,8 +21,8 @@ export class InOperator extends BaseOperator<unknown, unknown[]> {
     let inValues = queryValue;
     let actualValue = foundValue;
     if (fieldKey === '_id') {
-      inValues = inValues.map(id => this.normalizeIdValue(id, true));
-      actualValue = this.normalizeIdValue(actualValue, true);
+      inValues = inValues.map(normalizeSengoId);
+      actualValue = normalizeSengoId(actualValue);
     }
     if (Array.isArray(actualValue)) {
       return inValues.some((item) => actualValue.some(value => this.matchesValue(value, item)));
@@ -27,11 +31,15 @@ export class InOperator extends BaseOperator<unknown, unknown[]> {
   }
 
   compare(actualValue: any, queryValue: any): boolean {
-    return Array.isArray(queryValue) ? queryValue.includes(actualValue) : false;
+    return Array.isArray(queryValue)
+      ? queryValue.some(value => bsonValueEquals(actualValue, value))
+      : false;
   }
 
   expression(left: any, right: any): boolean {
-    return Array.isArray(right) ? right.includes(left) : false;
+    return Array.isArray(right)
+      ? right.some(value => bsonValueEquals(left, value))
+      : false;
   }
 
   equalityIndexPlan(queryValue: unknown) {
@@ -52,11 +60,7 @@ export class InOperator extends BaseOperator<unknown, unknown[]> {
 
   private matchesValue(foundValue: unknown, queryValue: unknown): boolean {
     if (queryValue instanceof RegExp) return matchesRegex(foundValue, queryValue);
-    return foundValue === queryValue ||
-      (typeof foundValue === 'number' &&
-        typeof queryValue === 'number' &&
-        Number.isNaN(foundValue) &&
-        Number.isNaN(queryValue));
+    return bsonValueEquals(foundValue, queryValue);
   }
 }
 

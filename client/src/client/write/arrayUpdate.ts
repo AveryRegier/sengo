@@ -1,6 +1,7 @@
 import { MongoServerError } from '../../errors';
 import { literalEqualityValue } from '../search/expr';
 import { matchesDocument } from '../search/queryFilter';
+import { bsonValueEquals, bsonValueKey } from '../../util/bsonValue';
 
 type Document = Record<string, any>;
 
@@ -63,7 +64,7 @@ export function positionalArrayFilterQueries(
           const indexedPath = [...concretePrefix, ...suffix].join('.');
           if (
             Object.prototype.hasOwnProperty.call(query, indexedPath) &&
-            JSON.stringify(query[indexedPath]) !== JSON.stringify(condition)
+            !bsonValueEquals(query[indexedPath], condition)
           ) {
             return undefined;
           }
@@ -77,7 +78,7 @@ export function positionalArrayFilterQueries(
   }
 
   const unique = new Map(
-    queries.map(query => [JSON.stringify(query), query]),
+    queries.map(query => [bsonValueKey(query), query]),
   );
   return Array.from(unique.values());
 }

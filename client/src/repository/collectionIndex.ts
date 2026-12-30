@@ -13,48 +13,16 @@ import {
   isRegularExpression,
   matchesRegex,
 } from '../client/search/expr/predicate/regex';
-import { isDeepStrictEqual } from 'node:util';
 import { bsonSortComparator } from '../util/bsonSort';
 import { bsonJsonCodec } from '../util/bsonJson';
-
-const bsonNumericTypes = new Set([
-  'Int32',
-  'Long',
-  'Double',
-  'Decimal128',
-]);
+import { bsonValueEquals, bsonValueKey } from '../util/bsonValue';
 
 function areIndexValuesEqual(left: unknown, right: unknown): boolean {
-  return encodeUniqueIndexValue(left) === encodeUniqueIndexValue(right);
-}
-
-function encodeUniqueIndexValue(value: any): string {
-  if (value === undefined || value === null) return 'null';
-  if (value instanceof Date) return `date:${value.toISOString()}`;
-  if (typeof value === 'string') return `string:${JSON.stringify(value)}`;
-  if (typeof value === 'number') return `number:${String(value)}`;
-  if (typeof value === 'boolean') return `boolean:${value}`;
-  if (typeof value === 'bigint') return `bigint:${value.toString()}`;
-  if (Array.isArray(value)) {
-    return `array:[${value.map(encodeUniqueIndexValue).map(item => JSON.stringify(item)).join(',')}]`;
-  }
-  if (typeof value === 'object') {
-    if (typeof value._bsontype === 'string') {
-      const serializedValue = typeof value.toHexString === 'function'
-        ? value.toHexString()
-        : value.toString();
-      return `bson:${value._bsontype}:${serializedValue}`;
-    }
-    const fields = Object.keys(value).map(key =>
-      `${JSON.stringify(key)}:${JSON.stringify(encodeUniqueIndexValue(value[key]))}`
-    );
-    return `object:{${fields.join(',')}}`;
-  }
-  return `${typeof value}:${String(value)}`;
+  return bsonValueEquals(left, right);
 }
 
 function encodeUniqueIndexPathComponent(value: unknown): string {
-  return encodeURIComponent(encodeUniqueIndexValue(value));
+  return encodeURIComponent(bsonValueKey(value));
 }
 
 function decodeSortIndexValue(key: string): string | number | boolean | Date | null {
@@ -223,18 +191,7 @@ export class IndexEntry {
     if (a === undefined) return 1;
     if (b === undefined) return -1;
 
-    const isBsonNumeric = (value: unknown) =>
-      value !== null &&
-      typeof value === 'object' &&
-      bsonNumericTypes.has((value as { _bsontype?: string })._bsontype ?? '');
-    let comparison = 0;
-    if (isBsonNumeric(a) || isBsonNumeric(b)) {
-      comparison = bsonSortComparator.compare(a, b);
-    } else if (a < b) {
-      comparison = -1;
-    } else if (a > b) {
-      comparison = 1;
-    }
+    const comparison = bsonSortComparator.compare(a, b);
     const sortKeyOrder = this.keys.length > 1 &&
       this.keys[this.keys.length - 1].order === -1 ? -1 : 1;
     return comparison * sortKeyOrder;
@@ -699,7 +656,7 @@ export abstract class BaseCollectionIndex implements CollectionIndex {
     const applied = this.appliedPredicates(query, finalFieldFiltered);
     return Object.entries(query).every(([field, predicate]) =>
       Object.prototype.hasOwnProperty.call(applied, field) &&
-      isDeepStrictEqual(applied[field], predicate)
+      bsonValueEquals(applied[field], predicate)
     );
   }
 
@@ -978,7 +935,7 @@ export abstract class BaseCollectionIndex implements CollectionIndex {
 
     const memberships = new Map<string, UniqueIndexMembership>();
     for (const tuple of tupleValues) {
-      const tupleParts = tuple.values.map(encodeUniqueIndexValue);
+      const tupleParts = tuple.values.map(bsonValueKey);
       const tupleKey = JSON.stringify(tupleParts);
       const pathValues = this.keys.length > 1 ? tuple.values.slice(0, -1) : tuple.values;
       const entryKey = pathValues.map(encodeUniqueIndexPathComponent).join('|');
@@ -1036,7 +993,7 @@ export abstract class BaseCollectionIndex implements CollectionIndex {
     
     return keysForIndexPath.reduce((acc, key) => {
       const newKeys = this.getIndexFieldValues(doc, key.field).map(value =>
-        this.unique ? encodeUniqueIndexValue(value) : `${value}`
+        this.unique ? bsonValueKey(value) : `${value}`
       );
       if (acc.length === 0) {
         return newKeys;
@@ -1085,8 +1042,9 @@ export abstract class BaseCollectionIndex implements CollectionIndex {
   }
 
   private subtractIndexValues(left: unknown[], right: unknown[]): unknown[] {
-    const rightValues = new Set(right.map(encodeUniqueIndexValue));
-    return left.filter(value => !rightValues.has(encodeUniqueIndexValue(value)));
+    return left.filter(value =>
+      !right.some(candidate => bsonValueEquals(value, candidate)),
+    );
   }
 
   protected async persist(key: string, entry: IndexEntry): Promise<void> {

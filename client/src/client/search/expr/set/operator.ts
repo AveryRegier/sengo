@@ -1,9 +1,9 @@
-import { isDeepStrictEqual } from 'node:util';
 import type {
   ExpressionContext,
   ExpressionOperator,
 } from '../expressionOperator';
 import { expressionError } from '../expressionOperator';
+import { bsonValueEquals } from '../../../../util/bsonValue';
 
 type SetExpressionOptions = {
   name: string;
@@ -74,13 +74,13 @@ export class SetExpressionOperator implements ExpressionOperator {
 }
 
 export function containsValue(values: unknown[], candidate: unknown): boolean {
-  return values.some(value => isDeepStrictEqual(value, candidate));
+  return values.some(value => bsonValueEquals(value, candidate));
 }
 
 export function uniqueValues(values: unknown[]): unknown[] {
   return values.filter((value, index) =>
     !values.slice(0, index).some(existing =>
-      isDeepStrictEqual(existing, value),
+      bsonValueEquals(existing, value),
     ),
   );
 }

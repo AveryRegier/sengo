@@ -11,6 +11,7 @@ import { norIndexPredicates, validateNor } from './expr/logical/nor';
 import { validateQueryClauses } from './expr/logical/operator';
 import { isOperatorRecord } from './expr/predicate/operator';
 import type { OperatorIdLookup } from './expr/predicate/operator';
+import { uniqueBsonValues } from '../../util/bsonValue';
 
 export type QueryIdLookup = OperatorIdLookup;
 
@@ -61,7 +62,7 @@ export class QueryOptimizer {
         : undefined;
     });
     if (plans.some(plan => plan === undefined || !plan.coversExpression)) return undefined;
-    const values = [...new Set(plans.flatMap(plan => plan!.values))];
+    const values = uniqueBsonValues(plans.flatMap(plan => plan!.values));
     return values.length > 0
       ? [field, membershipIndexPredicate(values)]
       : undefined;
@@ -193,7 +194,7 @@ function orIndexPredicates(
   return commonFields.flatMap(field => {
     const plans = clauses.map(clause => equalityIndexPlan(clause[field]));
     if (plans.some(plan => plan === undefined)) return [];
-    const values = [...new Set(plans.flatMap(plan => plan!.values))];
+    const values = uniqueBsonValues(plans.flatMap(plan => plan!.values));
     return values.length > 0
       ? [[field, membershipIndexPredicate(values)]]
       : [];

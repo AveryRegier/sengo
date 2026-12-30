@@ -1,5 +1,5 @@
-import { isDeepStrictEqual } from 'node:util';
 import type { ExpressionContext } from '../expressionOperator';
+import { bsonValueEquals } from '../../../../util/bsonValue';
 import {
   ArrayExpressionOperator,
   evaluated,
@@ -51,7 +51,7 @@ class IndexOfArrayExpressionOperator
       : input.length;
     if (start >= end) return -1;
     const found = input.findIndex((value, index) =>
-      index >= start && index < end && isDeepStrictEqual(value, search),
+      index >= start && index < end && bsonValueEquals(value, search),
     );
     return found;
   }

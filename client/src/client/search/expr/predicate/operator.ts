@@ -1,6 +1,6 @@
 import { notImplementedMongo } from '../../../../utils';
 import { MongoServerError } from '../../../../errors';
-import { isDeepStrictEqual } from 'node:util';
+import { bsonValueEquals } from '../../../../util/bsonValue';
 
 export type OperatorResolver =
   (name: string) => BaseOperator<unknown, unknown> | undefined;
@@ -86,7 +86,7 @@ export abstract class BaseOperator<TValue = unknown, TQueryValue = unknown> {
       typeof indexValue === 'object' &&
       !Array.isArray(indexValue) &&
       Object.prototype.hasOwnProperty.call(indexValue, this.name) &&
-      isDeepStrictEqual(
+      bsonValueEquals(
         (indexValue as Record<string, unknown>)[this.name],
         queryValue,
       );
@@ -151,14 +151,6 @@ export abstract class BaseOperator<TValue = unknown, TQueryValue = unknown> {
   protected containsRegularExpression(queryValue: unknown): boolean {
     return Array.isArray(queryValue) &&
       queryValue.some(value => value instanceof RegExp);
-  }
-
-  protected normalizeIdValue(value: unknown, stringifyPrimitive = false): unknown {
-    if (value === null || value === undefined || value instanceof RegExp) return value;
-    if (stringifyPrimitive && typeof value !== 'object') return value.toString();
-    return typeof value === 'object' && 'toString' in value
-      ? value.toString()
-      : value;
   }
 
   protected throwInvalidOperand(message: string, code = 2): never {

@@ -1,4 +1,4 @@
-import { isDeepStrictEqual } from 'node:util';
+import { bsonValueEquals } from '../../util/bsonValue';
 import { literalEqualityValue } from '../search/expr';
 import { ObjectId } from 'bson';
 import { MongoServerError } from '../../errors';
@@ -212,7 +212,7 @@ export function applyUpdate<T extends Document>(
         : updatePath(result, path, operator, operand, operationTime, options);
     }
   }
-  if (!inserting && !isDeepStrictEqual(result._id, document._id)) {
+  if (!inserting && !bsonValueEquals(result._id, document._id)) {
     const error = new MongoServerError('The _id field is immutable');
     error.code = 66;
     throw error;
