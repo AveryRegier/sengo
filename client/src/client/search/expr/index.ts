@@ -8,7 +8,7 @@ import { LteOperator } from './comparison/lte';
 import { InOperator } from './in';
 import { NinOperator } from './nin';
 import { ExistsOperator } from './exists';
-import { NotOperator } from './not';
+import { NotOperator } from './logical/not';
 import { AllOperator } from './all';
 import { SizeOperator } from './size';
 import { ElemMatchOperator } from './elemMatch';

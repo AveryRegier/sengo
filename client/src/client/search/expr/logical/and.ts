@@ -2,16 +2,16 @@ import {
   ArrayDocumentOperator,
   type DocumentMatcher,
   type QueryDocument,
-} from './documentOperator';
+} from './operator';
 
 export class AndDocumentOperator extends ArrayDocumentOperator {
   readonly name = '$and';
 
-  match(
+  protected evaluateClauses(
     document: QueryDocument,
-    operand: unknown,
+    clauses: QueryDocument[],
     matchesDocument: DocumentMatcher,
   ): boolean {
-    return this.clauses(operand).every(clause => matchesDocument(document, clause));
+    return clauses.every(clause => matchesDocument(document, clause));
   }
 }

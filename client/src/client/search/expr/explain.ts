@@ -2,7 +2,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { QueryOptimizer } from '../queryOptimizer';
 import { getOperator, operatorExpressionEntries } from './index';
 import { getDocumentOperator } from './logical';
-import { norIndexPredicates } from './nor';
+import { norIndexPredicates } from './logical/nor';
 import { isRegularExpression } from './regex';
 
 type QueryExpressionStat = {

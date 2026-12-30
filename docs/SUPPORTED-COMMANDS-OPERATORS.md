@@ -340,12 +340,12 @@ These fields are the contract the AI skill should use when deciding whether a qu
     ```
 - $or
   - Implementation: logical matcher in [client/src/client/search/queryFilter.ts](../client/src/client/search/queryFilter.ts)
-  - Operator: [client/src/client/search/expr/or.ts](../client/src/client/search/expr/or.ts)
+  - Operator: [client/src/client/search/expr/logical/or.ts](../client/src/client/search/expr/logical/or.ts)
   - Test: $or query in [client/tests/client/search/find/find-or.test.ts](../client/tests/client/search/find/find-or.test.ts#L50)
 - $nor
   - Matches when none of the query expressions in its non-empty clause array match, including missing fields unless a clause excludes them.
   - Queries containing `$ne` use a collection scan unless a safe exact `_id` lookup is available.
-  - Implementation: [nor.ts](../client/src/client/search/expr/nor.ts), [queryFilter.ts](../client/src/client/search/queryFilter.ts)
+  - Implementation: [nor.ts](../client/src/client/search/expr/logical/nor.ts), [queryFilter.ts](../client/src/client/search/queryFilter.ts)
   - Test: [find-nor.test.ts](../client/tests/client/search/find/find-nor.test.ts)
   - Example: `collection.find({ $nor: [{ cuisine: 'French' }, { rating: { $lt: 3 } }] })`
 
@@ -443,7 +443,7 @@ These fields are the contract the AI skill should use when deciding whether a qu
   - Example: `collection.find({ value: { $type: ['string', 'bool'] } })`
 - $not
   - Negates a non-empty expression built from supported field operators; missing-field behavior depends on the negated expression.
-  - Implementation: NotOperator in [client/src/client/search/expr/not.ts](../client/src/client/search/expr/not.ts#L6)
+  - Implementation: NotOperator in [client/src/client/search/expr/logical/not.ts](../client/src/client/search/expr/logical/not.ts#L6)
   - Registry: [client/src/client/search/expr/index.ts](../client/src/client/search/expr/index.ts#L37)
   - Test: [client/tests/client/search/find/find-not.test.ts](../client/tests/client/search/find/find-not.test.ts#L19)
   - Example: `collection.find({ rating: { $not: { $gt: 3 } } })`

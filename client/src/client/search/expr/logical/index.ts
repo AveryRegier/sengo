@@ -1,24 +1,29 @@
 import { AndDocumentOperator } from './and';
-import { ExprDocumentOperator } from './expr';
+import { ExprDocumentOperator } from '../expr';
 import { NorDocumentOperator } from './nor';
 import { OrDocumentOperator } from './or';
-import type { DocumentOperator } from './documentOperator';
+import type { DocumentOperator, QueryDocument } from './operator';
 
-const documentOperators: Readonly<Record<string, DocumentOperator>> = {
+const documentOperators: Readonly<Record<
+  string,
+  DocumentOperator<QueryDocument>
+>> = {
   $expr: new ExprDocumentOperator(),
   $and: new AndDocumentOperator(),
   $or: new OrDocumentOperator(),
   $nor: new NorDocumentOperator(),
 };
 
-export function getDocumentOperator(name: string): DocumentOperator | undefined {
+export function getDocumentOperator(
+  name: string,
+): DocumentOperator<QueryDocument> | undefined {
   return documentOperators[name];
 }
 
 export function getDocumentOperatorForEntry(
   key: string,
   value: unknown,
-): { operator: DocumentOperator; operand: unknown } | undefined {
+): { operator: DocumentOperator<QueryDocument>; operand: unknown } | undefined {
   const operator = getDocumentOperator(key);
   if (operator) return { operator, operand: value };
 

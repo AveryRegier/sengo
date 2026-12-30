@@ -8,7 +8,7 @@ import {
   validateOperatorExpression,
   validateQueryExpression,
 } from './expr';
-import { norIndexPredicates, validateNor } from './expr/nor';
+import { norIndexPredicates, validateNor } from './expr/logical/nor';
 import { isOperatorRecord } from './expr/operator';
 import type { OperatorIdLookup } from './expr/operator';
 

@@ -1,11 +1,11 @@
-import { MongoInvalidArgumentError, MongoNotImplementedError } from '../../../errors';
-import { getOperator, operatorExpressionEntries, validateOperatorExpression } from './index';
+import { MongoInvalidArgumentError, MongoNotImplementedError } from '../../../../errors';
+import { getOperator, operatorExpressionEntries, validateOperatorExpression } from '../index';
 import { getNotIndexPredicate } from './not';
 import {
   ArrayDocumentOperator,
   type DocumentMatcher,
   type QueryDocument,
-} from './documentOperator';
+} from './operator';
 
 type Query = Record<string, any>;
 
@@ -63,7 +63,15 @@ export class NorDocumentOperator extends ArrayDocumentOperator {
     matchesDocument: DocumentMatcher,
   ): boolean {
     validateNor(operand);
-    return matchesNor(document, operand, matchesDocument);
+    return super.match(document, operand, matchesDocument);
+  }
+
+  protected evaluateClauses(
+    document: QueryDocument,
+    clauses: QueryDocument[],
+    matchesDocument: DocumentMatcher,
+  ): boolean {
+    return matchesNor(document, clauses, matchesDocument);
   }
 }
 

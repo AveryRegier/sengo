@@ -2,7 +2,7 @@ import { matchesQueryExpression } from './index';
 import type {
   DocumentOperator,
   QueryDocument,
-} from './documentOperator';
+} from './logical/operator';
 
 export class ExprDocumentOperator implements DocumentOperator {
   readonly name = '$expr';
