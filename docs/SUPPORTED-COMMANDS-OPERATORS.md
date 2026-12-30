@@ -308,8 +308,13 @@ These fields are the contract the AI skill should use when deciding whether a qu
 
 - Evaluates a boolean or expression tree against each loaded document.
 - Supported expression operators in the delivered contract: `$eq`, `$gt`,
-  `$gte`, `$cond`, `$multiply`, `$sum`, `$add`, `$subtract`, `$divide`, `$mod`,
-  and `$abs`.
+  `$gte`, `$cond`, `$ifNull`, `$switch`, `$multiply`, `$sum`, `$add`,
+  `$subtract`, `$divide`, `$mod`, and `$abs`.
+- `$cond` accepts either `{ if, then, else }` or a three-item array.
+- `$ifNull` accepts two or more expressions and returns the first non-null,
+  non-missing result.
+- `$switch` accepts a non-empty `branches` array plus an optional `default`.
+  Branches run in order and only the selected branch or default is evaluated.
 - Field references use strings beginning with `$`, such as `'$guestScore'`.
 - `$expr` is applied after document loading. Regular companion predicates can still use indexes to reduce candidate documents and S3 reads.
 - Explain reports `$expr` as implemented and applied at `postLoad`.
