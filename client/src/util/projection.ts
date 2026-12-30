@@ -74,6 +74,37 @@ function validateSlice(path: string, value: unknown): asserts value is number | 
   throw serverError(`Invalid $slice projection for field "${path}"`, 28724);
 }
 
+function validateOperatorProjection(path: string, value: ProjectionValue): void {
+  if (!isRecord(value)) return;
+  if ('$slice' in value) {
+    validateSlice(path, value.$slice);
+  }
+  if ('$elemMatch' in value && !isRecord(value.$elemMatch)) {
+    throw serverError(
+      `Invalid $elemMatch projection for field "${path}"`,
+      31274,
+    );
+  }
+}
+
+function validatePathCollisions(entries: ProjectionEntry[]): void {
+  for (let index = 0; index < entries.length; index += 1) {
+    const current = entries[index];
+    for (const other of entries.slice(index + 1)) {
+      const currentPrefix = `${current.path}.`;
+      const otherPrefix = `${other.path}.`;
+      const overlaps = other.path.startsWith(currentPrefix) ||
+        current.path.startsWith(otherPrefix);
+      if (
+        overlaps &&
+        (isOperatorProjection(current.value) || isOperatorProjection(other.value))
+      ) {
+        throw serverError('Projection path collision', 31249);
+      }
+    }
+  }
+}
+
 export function validateProjection(spec: ProjectionSpec): void {
   const entries = projectionEntries(spec);
   for (const { path, value } of entries) {
@@ -81,16 +112,14 @@ export function validateProjection(spec: ProjectionSpec): void {
     if (segments.includes('$') && segments[segments.length - 1] !== '$') {
       throw serverError('Positional projection path must end with $', 31394);
     }
-    if (isRecord(value) && '$slice' in value) {
-      validateSlice(path, value.$slice);
-    }
+    validateOperatorProjection(path, value);
   }
+  validatePathCollisions(entries);
 
   const fields = entries.filter(entry => entry.path !== '_id');
   const hasInclusion = fields.some(entry =>
     entry.value === 1 ||
     (isRecord(entry.value) && ('$elemMatch' in entry.value ||
-      ('$slice' in entry.value && Array.isArray(entry.value.$slice)) ||
       entry.path.split('.').includes('$'))),
   );
   const hasExclusion = fields.some(entry => entry.value === 0);
@@ -301,9 +330,13 @@ function projectInclusion(
     if (path.endsWith('.$')) {
       const basePath = path.slice(0, -2);
       const projected = positionalProjection(source, basePath.split('.'), query, basePath);
-      if (projected.exists) {
-        state.__projected = mergeValues(state.__projected, projected.value) as Record<string, unknown>;
+      if (!projected.exists) {
+        throw serverError(
+          `Positional projection could not find an array element for path "${basePath}"`,
+          51246,
+        );
       }
+      state.__projected = mergeValues(state.__projected, projected.value) as Record<string, unknown>;
     } else if (value === 1) {
       setIncludedPath(state, path);
     } else if (isRecord(value) && '$slice' in value) {
@@ -376,8 +409,7 @@ export function projectDocument<T, U>(
   const includes = entries.some(entry =>
     entry.value === 1 ||
     (isRecord(entry.value) &&
-      ('$elemMatch' in entry.value ||
-        ('$slice' in entry.value && Array.isArray(entry.value.$slice)))) ||
+      '$elemMatch' in entry.value) ||
     entry.path.endsWith('.$'),
   );
   return (includes
