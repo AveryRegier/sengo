@@ -137,9 +137,10 @@ function validateAndExpressions(query: Record<string, any>): void {
       for (const clause of clauses) {
         validateAndExpressions(clause);
       }
-    } else if (field === '$or' && Array.isArray(value)) {
-      for (const clause of value) {
-        if (isQueryObject(clause)) validateAndExpressions(clause);
+    } else if (field === '$or') {
+      const clauses = validateQueryClauses('$or', value);
+      for (const clause of clauses) {
+        validateAndExpressions(clause);
       }
     } else {
       validateFieldExpression(value);
