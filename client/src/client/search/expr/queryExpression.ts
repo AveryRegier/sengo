@@ -94,6 +94,7 @@ import { acosExpressionOperator } from './math/acos';
 import { asinExpressionOperator } from './math/asin';
 import { atanExpressionOperator } from './math/atan';
 import { sinExpressionOperator } from './math/sin';
+import { cosExpressionOperator } from './math/cos';
 
 const REMOVE_VARIABLE = Symbol('REMOVE');
 
@@ -197,6 +198,7 @@ export class QueryExpressionEvaluator {
     $asin: asinExpressionOperator,
     $atan: atanExpressionOperator,
     $sin: sinExpressionOperator,
+    $cos: cosExpressionOperator,
   };
 
   private readonly comparisonOperators = new Map<string, ComparisonExpressionOperator>();
