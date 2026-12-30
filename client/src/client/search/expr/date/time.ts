@@ -228,6 +228,25 @@ export function differenceInUnit(
   if (unit === 'day') {
     const startParts = dateTimeParts(start, timezone);
     const endParts = dateTimeParts(end, timezone);
+    if (
+      timezone !== 'UTC' &&
+      timezoneOffset(start, timezone) === timezoneOffset(end, timezone)
+    ) return 0;
+    if (
+      timezoneOffset(start, timezone) === timezoneOffset(end, timezone)
+    ) {
+      const utcStart = Date.UTC(
+        start.getUTCFullYear(),
+        start.getUTCMonth(),
+        start.getUTCDate(),
+      );
+      const utcEnd = Date.UTC(
+        end.getUTCFullYear(),
+        end.getUTCMonth(),
+        end.getUTCDate(),
+      );
+      return Math.trunc((utcEnd - utcStart) / DAY_MILLISECONDS);
+    }
     const startDay = Date.UTC(
       startParts.year,
       startParts.month - 1,
