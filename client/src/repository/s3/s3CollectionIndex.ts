@@ -1,6 +1,12 @@
 import { S3Client, GetObjectCommand, PutObjectCommand, HeadObjectCommand, ListObjectsV2Command } from '@aws-sdk/client-s3';
 import { Readable } from 'stream';
-import { BaseCollectionIndex, IndexEntry, IndexEntryMutation, IndexOptions } from '../collectionIndex';
+import {
+  BaseCollectionIndex,
+  IndexEntry,
+  IndexEntryMutation,
+  IndexOptions,
+  type IndexUpdateResult,
+} from '../collectionIndex';
 import { DuplicateKeyError, MongoNetworkError, MongoServerError } from '../../errors.js';
 import { ExplainSink, getLogger } from '../../index';
 import type { CandidateReadOptions } from '../index';
@@ -41,8 +47,8 @@ export class S3CollectionIndex extends BaseCollectionIndex {
   public override async updateIndexOnDocumentUpdate(
     oldDoc: Record<string, any>,
     newDoc: Record<string, any>,
-  ): Promise<void> {
-    await super.updateIndexOnDocumentUpdate(oldDoc, newDoc);
+  ): Promise<IndexUpdateResult> {
+    const result = await super.updateIndexOnDocumentUpdate(oldDoc, newDoc);
     for (const key of new Set([
       ...this.makeAllIndexEntryKeys(oldDoc),
       ...this.makeAllIndexEntryKeys(newDoc),
@@ -50,6 +56,7 @@ export class S3CollectionIndex extends BaseCollectionIndex {
       this.indexEntryCache.delete(key);
       this.entryStates.delete(key);
     }
+    return result;
   }
 
   public usesKeyEnumeration(query: Record<string, any>): boolean {

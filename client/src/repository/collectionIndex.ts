@@ -86,12 +86,20 @@ export interface CollectionIndex {
    * The index implementation should decide if any index maintenance is needed.
    * This method should be idempotent and safe to call for any update.
    */
-  updateIndexOnDocumentUpdate(oldDoc: Record<string, any>, newDoc: Record<string, any>): Promise<void>;
+  updateIndexOnDocumentUpdate(
+    oldDoc: Record<string, any>,
+    newDoc: Record<string, any>,
+  ): Promise<IndexUpdateResult>;
   getIndexMap(): Map<string, IndexEntry>;
   isBusy?(): boolean;
   getStatus?(): { pendingInserts: number; runningTasks: number; avgPersistMs: number; estTimeToClearMs: number };
   flush(): Promise<void>;
 }
+
+export type IndexUpdateResult = {
+  indexName: string;
+  entryKeys: string[];
+};
 
 export function validateExistingIndex(index: CollectionIndex, keys: NormalizedIndexKeyRecord[], options?: CreateIndexOptions): void {
   if (index.keys.length !== keys.length || index.keys.some((key, i) =>
@@ -237,7 +245,7 @@ export class IndexEntry {
   }
 
   public removeMembership(id: string, sortValue: any, recordMutation = true): boolean {
-    if (!this.unique || this.keys.length <= 1) return this.remove(id, recordMutation);
+    if (this.keys.length <= 1) return this.remove(id, recordMutation);
     const values = this.sortValues.get(id);
     if (!values) return false;
     const index = values.findIndex(value => areIndexValuesEqual(value, sortValue));
@@ -679,31 +687,64 @@ export abstract class BaseCollectionIndex implements CollectionIndex {
   }
 
   /**
-   * Default implementation for index update on document update.
-   * Removes the old doc from the old key if the key changes, then adds the new doc to the new key.
+   * Updates only the index memberships whose entry key or sort value changed.
    */
-  public async updateIndexOnDocumentUpdate(oldDoc: Record<string, any>, newDoc: Record<string, any>): Promise<void> {
-    if (this.unique) {
-      if (this.hasSameUniqueKey(oldDoc, newDoc)) return;
-      await this.removeDocument(oldDoc);
-      await this.addDocument(newDoc);
-      await this.flush();
-      return;
-    }
+  public async updateIndexOnDocumentUpdate(
+    oldDoc: Record<string, any>,
+    newDoc: Record<string, any>,
+  ): Promise<IndexUpdateResult> {
+    const id = oldDoc?._id ?? newDoc?._id;
+    if (id === undefined) throw new MongoInvalidArgumentError('Document must have an _id');
 
-    const sameKey = this.keys.every(key => {
-      const oldValues = this.getIndexFieldValues(oldDoc, key.field).map(encodeUniqueIndexValue);
-      const newValues = this.getIndexFieldValues(newDoc, key.field).map(encodeUniqueIndexValue);
-      return oldValues.length === newValues.length &&
-        oldValues.every((value, index) => value === newValues[index]);
-    });
-    if (!sameKey && oldDoc?._id !== undefined) {
-      await this.removeDocument(oldDoc);
+    const oldMemberships = this.getDocumentMemberships(oldDoc);
+    const newMemberships = this.getDocumentMemberships(newDoc);
+    const entryKeys = new Set([...oldMemberships.keys(), ...newMemberships.keys()]);
+    const results = await Promise.allSettled(
+      [...entryKeys].map(async entryKey => {
+        const oldValues = oldMemberships.get(entryKey) ?? [];
+        const newValues = newMemberships.get(entryKey) ?? [];
+        const removedValues = this.subtractIndexValues(oldValues, newValues);
+        const addedValues = this.subtractIndexValues(newValues, oldValues);
+        if (removedValues.length === 0 && addedValues.length === 0) {
+          return undefined;
+        }
+        const changed = await this.changeSpecifiIndexEntry(
+          entryKey,
+          String(id),
+          entry => {
+            let changed = false;
+            for (const value of removedValues) {
+              changed = entry.removeMembership(String(id), value) || changed;
+            }
+            for (const value of addedValues) {
+              changed = entry.add(String(id), value) || changed;
+            }
+            return changed;
+          },
+        );
+        return changed ? entryKey : undefined;
+      }),
+    );
+    const errors = results
+      .filter(result => result.status === 'rejected')
+      .map(result => (result as PromiseRejectedResult).reason);
+    if (errors.length > 0) {
+      const duplicateKeyError = errors.find(error => error instanceof DuplicateKeyError);
+      if (duplicateKeyError) throw duplicateKeyError;
+      throw new MongoServerError(
+        `Failed to update index for keys: ${errors.map(error => error.message).join(', ')}`,
+        { cause: errors[0] },
+      );
     }
-    await this.addDocument(newDoc).finally(() => {
-      // Ensure the index is flushed after adding the new document
-      return this.flush();
-    });
+    await this.flush();
+    return {
+      indexName: this.name,
+      entryKeys: results.flatMap(result =>
+        result.status === 'fulfilled' && result.value !== undefined
+          ? [result.value]
+          : []
+      ),
+    };
   }
 
   public async addDocument(doc: Record<string, any>): Promise<void> {
@@ -1004,6 +1045,31 @@ export abstract class BaseCollectionIndex implements CollectionIndex {
     const rightKeys = this.getUniqueIndexMemberships(right).map(membership => membership.tupleKey).sort();
     return leftKeys.length === rightKeys.length &&
       leftKeys.every((value, index) => value === rightKeys[index]);
+  }
+
+  private getDocumentMemberships(
+    doc: Record<string, any>,
+  ): Map<string, unknown[]> {
+    if (this.unique) {
+      const result = new Map<string, unknown[]>();
+      for (const membership of this.getUniqueIndexMemberships(doc)) {
+        const values = result.get(membership.entryKey) ?? [];
+        values.push(membership.sortValue);
+        result.set(membership.entryKey, values);
+      }
+      return result;
+    }
+
+    const sortValues = this.keys.length > 1
+      ? this.getIndexFieldValues(doc, this.keys[this.keys.length - 1].field)
+      : [undefined];
+    const values = sortValues.length > 0 ? sortValues : [undefined];
+    return new Map(this.makeAllIndexEntryKeys(doc).map(key => [key, [...values]]));
+  }
+
+  private subtractIndexValues(left: unknown[], right: unknown[]): unknown[] {
+    const rightValues = new Set(right.map(encodeUniqueIndexValue));
+    return left.filter(value => !rightValues.has(encodeUniqueIndexValue(value)));
   }
 
   protected async persist(key: string, entry: IndexEntry): Promise<void> {
