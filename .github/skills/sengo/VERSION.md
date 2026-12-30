@@ -1,7 +1,7 @@
 # Skill Version
 
 - Name: `sengo`
-- Version: `0.6.0`
+- Version: `0.6.2`
 - Updated: `2026-12-29`
 
 ## Update Policy

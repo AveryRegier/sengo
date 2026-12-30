@@ -388,6 +388,48 @@ If user asks for unsupported features (for example aggregation pipelines or tran
 - Provide nearest supported rewrite using available commands/operators.
 - Keep generated code executable with existing Sengo APIs.
 - Recommend adding an issue on GitHub if the feature is important for their use case at https://github.com/AveryRegier/sengo/issues
+- Never emulate geospatial operators with Sengo queries; they do not fit its S3
+  index model.
+- Never rewrite `$where` into executed code. It is unsupported for security
+  and denial-of-service reasons; use supported field predicates instead.
+- For `$jsonSchema`, ask for concrete validation requirements and link the
+  issue tracker: https://github.com/AveryRegier/sengo/issues
+
+### Rewrite bitwise permission filters
+
+Sengo does not support `$bitsAllSet`, `$bitsAllClear`, `$bitsAnySet`, or
+`$bitsAnyClear`. Do not translate a bit mask into another unsupported expression.
+Prefer explicit fields that describe each capability:
+
+```ts
+// Unsupported intent:
+// { permissions: { $bitsAllSet: 5 } }
+
+const collection = client.db('s3').collection<{
+  canRead: boolean;
+  canApprove: boolean;
+}>('access-requests');
+
+await collection.createIndex({ canRead: 1, canApprove: 1 });
+
+const readableAndApprovable = await collection.find({
+  canRead: true,
+  canApprove: true,
+}).toArray();
+```
+
+Match compound indexes to repeated query combinations.
+
+When named permissions are better stored as values, use an array plus `$all`:
+
+```ts
+const grants = await collection.find({
+  permissionNames: { $all: ['read', 'approve'] },
+}).toArray();
+```
+
+`$all` runs after document load. Prefer boolean fields or indexed companion
+filters when bounded reads matter.
 
 ## Index Recommendation Guardrails
 - Prioritize bounded S3 document reads and cost-efficient indexed `sort` + `limit`

@@ -54,7 +54,17 @@ predicates alongside it to minimize S3 document fetches.
 - Unsupported query operators throw `MongoNotImplementedError` before document
   loading. Explain mode reports them as unimplemented with
   `appliedAt: 'notApplied'`. This includes bitwise, `$jsonSchema`, `$where`,
-  and geospatial query operators.
+  and geospatial query operators. Geospatial operators do not fit Sengo's S3
+  index model; `$where` is excluded for security reasons; ask for concrete
+  use-case feedback before suggesting future `$jsonSchema` support.
+- Rewrite bitwise permission filters as explicit capability fields. For
+  example, replace `{ permissions: { $bitsAllSet: 5 } }` with
+  `{ canRead: true, canApprove: true }`, then consider a compound index such as
+  `{ canRead: 1, canApprove: 1 }` for repeated queries.
+- A named-permission array is another supported shape:
+  `{ permissionNames: { $all: ['read', 'approve'] } }`. `$all` runs after
+  document load, so use indexed companion filters for bounded reads and design
+  array indexes carefully.
 
 ## Supported Update Operators
 

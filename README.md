@@ -103,13 +103,8 @@ Supported query operators:
 - Comparison/membership: `$eq`, `$ne`, `$gt`, `$gte`, `$lt`, `$lte`, `$in`, `$nin`, `$exists`
 - Direct field equality: for example `{ status: 'active' }`
 
-Important behavior notes:
-
-- `limit` is supported as a query option, not as a query operator.
-- `findOne` always returns at most one document.
-- `countDocuments` returns an accurate count for a filter and supports `skip`/`limit` options.
-- `countDocuments` supports `explain` and returns explain output when requested.
-- `updateOne` and `updateMany` support `$set` style updates.
+See [Supported Commands and Operators](docs/SUPPORTED-COMMANDS-OPERATORS.md) for
+tested compatibility boundaries and recommended rewrites.
 
 ### Generic Query Examples
 

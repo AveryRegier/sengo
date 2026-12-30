@@ -1,5 +1,19 @@
 # Frequently Asked Questions
 
+## Which MongoDB query features are intentionally unsupported?
+
+- Geospatial operators require an indexing model outside Sengo's S3 design.
+  Use a geospatial database or external search service.
+- `$where` is excluded because executing user JavaScript creates security and
+  denial-of-service risks. Rewrite with supported field predicates when
+  possible.
+- `$jsonSchema` is not implemented. Sengo does not currently provide document
+  validation; share concrete validation requirements in a GitHub issue to
+  inform future support.
+
+See [Supported Commands and Operators](SUPPORTED-COMMANDS-OPERATORS.md) for
+exact names and supported alternatives.
+
 ## How do I sort numeric or mixed-type `_id` values correctly?
 
 By default, Sengo orders indexed candidate IDs as strings when serving a

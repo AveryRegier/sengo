@@ -161,3 +161,5 @@ How to verify optimization:
 
 - This document describes implemented and tested behavior in this repo's current codebase.
 - Keep recommendations inside this tested surface to avoid suggesting indexes that do not provide real gains.
+- Do not suggest an index as a substitute for unsupported geospatial operators;
+  Sengo has no `2d` or `2dsphere` planning.

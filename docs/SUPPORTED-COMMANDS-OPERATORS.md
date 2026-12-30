@@ -250,9 +250,24 @@ Important:
 - Unsupported query operators throw `MongoNotImplementedError` before document
   loading. In explain mode, they remain unimplemented expressions with
   `appliedAt: 'notApplied'` instead of silently producing an empty result.
-  This includes bitwise, `$jsonSchema`, `$where`, and geospatial operators.
+  The explicit scope decisions are:
+  - Bitwise operators are unsupported; model permissions as explicit fields or
+    names in an array as described below.
+  - Geospatial operators are unsuitable for Sengo's S3 index model.
+  - `$where` is excluded because executing user-supplied JavaScript creates
+    security and denial-of-service risks.
+  - `$jsonSchema` is unsupported; user feedback about validation requirements
+    may guide future support, but Sengo does not currently validate documents.
   - Validation: [queryValidation.ts](../client/src/client/search/queryValidation.ts)
   - Tests: [find-unsupported-operators.test.ts](../client/tests/client/search/find/find-unsupported-operators.test.ts)
+- Rewrite bitwise permission filters as explicit capability fields. For
+  example, replace `{ permissions: { $bitsAllSet: 5 } }` with
+  `{ canRead: true, canApprove: true }`. A compound index on those booleans can
+  narrow candidates for repeated query combinations.
+- Alternatively, store permission names in an array and query with
+  `{ permissionNames: { $all: ['read', 'approve'] } }`. `$all` is evaluated
+  after document load, so combine it with indexed companion filters where
+  possible and design array indexes carefully.
 
 ### Explain-guided index advice
 

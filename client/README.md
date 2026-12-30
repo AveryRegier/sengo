@@ -16,6 +16,9 @@ the $10/month cost goal.
 - AWS S3 as the storage backend
 - Written in TypeScript for Node.js
 
+See [Supported Commands and Operators](../docs/SUPPORTED-COMMANDS-OPERATORS.md)
+for the supported surface and explicit out-of-scope features.
+
 ## Getting Started
 1. Install dependencies:
    ```sh
