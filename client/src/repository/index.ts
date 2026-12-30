@@ -46,6 +46,14 @@ export interface CollectionStore<T> {
     loadDocuments?: CandidateLoadDocuments<T>,
     readOptions?: CandidateReadOptions,
   ): Promise<WithId<T>[]>
+  findIndexedIntersection(
+    outerQuery: Record<string, any>,
+    necessaryQueries: Record<string, any>[],
+  ): Promise<{
+    matchedIds: Set<string>;
+    candidateIds: Set<string>;
+  } | undefined>;
+  findByIds(ids: Iterable<string>): Promise<WithId<T>[]>;
   isClosed(): boolean;
   replaceOne(filter: Record<string, any>, doc: Record<string, any>): Promise<void>;
   insertOne(id: any, doc: WithId<T>): Promise<void>;

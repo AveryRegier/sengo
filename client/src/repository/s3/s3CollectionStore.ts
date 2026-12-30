@@ -367,7 +367,89 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
       }
     }
     sink?.onPlanWinner('COLLECTION_SCAN', undefined, 'No usable index for query');
-    return this.scan(sink, loadDocuments);
+    return this.scan(analysis.original, options, sink, loadDocuments);
+  }
+
+  async findIndexedIntersection(
+    outerQuery: Record<string, any>,
+    necessaryQueries: Record<string, any>[],
+  ): Promise<{
+    matchedIds: Set<string>;
+    candidateIds: Set<string>;
+  } | undefined> {
+    if (this.closed) throw new MongoClientClosedError('Store is closed');
+    const outerAnalysis = QueryOptimizer.analyze(outerQuery);
+    if (outerAnalysis.hasResidual || outerAnalysis.idLookup) return undefined;
+
+    await this.ensureIndexesLoaded();
+    const index = this.findBestIndex(
+      outerAnalysis.indexQuery,
+      undefined,
+      undefined,
+      false,
+    );
+    if (!index) return undefined;
+    const queries = [outerQuery, ...necessaryQueries];
+    const analyses = queries.map(query => QueryOptimizer.analyze(query));
+    if (analyses.some(analysis =>
+      analysis.hasResidual ||
+      analysis.idLookup ||
+      this.findBestIndex(
+        analysis.indexQuery,
+        undefined,
+        undefined,
+        false,
+      ) !== index
+    )) {
+      return undefined;
+    }
+
+    const keyLists = await Promise.all(analyses.map(analysis =>
+      index.findKeysForQueryAsync(analysis.indexQuery)
+    ));
+    const outerKeys = new Set(keyLists[0]);
+    if (keyLists.slice(1).some(keys =>
+      keys.length !== outerKeys.size ||
+      keys.some(key => !outerKeys.has(key))
+    )) {
+      return undefined;
+    }
+    if (keyLists[0].length === 0 && !index.usesKeyEnumeration(
+      outerAnalysis.indexQuery,
+    )) {
+      return undefined;
+    }
+
+    const candidates = await index.findCandidatesForKeys(keyLists[0]);
+    const prepared = analyses.map(analysis =>
+      index.prepareCandidates(candidates, analysis.indexQuery)
+    );
+    if (prepared.some((result, position) => !index.fullyCoversQuery(
+      analyses[position].indexQuery,
+      analyses[position].hasResidual,
+      result.finalFieldFiltered,
+    ))) {
+      return undefined;
+    }
+
+    const candidateIds = new Set<string>();
+    for (const result of prepared.slice(1)) {
+      for (const id of result.ids) candidateIds.add(id);
+    }
+    return {
+      matchedIds: new Set(prepared[0].ids),
+      candidateIds,
+    };
+  }
+
+  async findByIds(ids: Iterable<string>): Promise<WithId<T>[]> {
+    if (this.closed) throw new MongoClientClosedError('Store is closed');
+    return this.materializeCandidates(
+      Array.from(ids, id => this.id2key(id)),
+      'idLookup',
+      undefined,
+      false,
+    );
   }
 
   private async mergeOrderedCandidates(options: {
@@ -397,6 +479,7 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
           ).then(docs => docs[0]);
           loaded.set(id, pending);
         }
+
         const doc = await pending;
         if (doc && !seen.has(id)) {
           state.head = { id, doc };
@@ -524,7 +607,12 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
    * Scan the S3 bucket for all objects in the collection and filter by query.
    * This is a fallback if no index is available or the query cannot be satisfied by an index.
    */
-  private async scan(sink?: ExplainSink, loadDocuments?: CandidateLoadDocuments<T>): Promise<WithId<T>[]> {
+  private async scan(
+    query: Record<string, any> = {},
+    options?: FindOptions,
+    sink?: ExplainSink,
+    loadDocuments?: CandidateLoadDocuments<T>,
+  ): Promise<WithId<T>[]> {
     const prefix = `${this.collection}/data/`;
     const scanStartedAtMs = Date.now();
     let keys: string[];
@@ -538,9 +626,29 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
       throw err;
     }
 
-    const docs = await this.materializeCandidates(keys, 'scan', loadDocuments, false);
-    sink?.onTimingPart('scan', Date.now() - scanStartedAtMs, docs.length);
-    return docs;
+    const canStopAtLimit = options?.limit !== undefined &&
+      options.limit > 0 &&
+      Object.keys(options.sort ?? {}).length === 0;
+    if (!canStopAtLimit) {
+      const docs = await this.materializeCandidates(keys, 'scan', loadDocuments, false);
+      sink?.onTimingPart('scan', Date.now() - scanStartedAtMs, docs.length);
+      return docs;
+    }
+
+    const matches: WithId<T>[] = [];
+    let examined = 0;
+    while (examined < keys.length && matches.length < options.limit!) {
+      const docs = await this.materializeCandidates(
+        keys.slice(examined, examined + 1),
+        'scan',
+        loadDocuments,
+        false,
+      );
+      if (docs[0] && matchesDocument(docs[0], query)) matches.push(docs[0]);
+      examined += 1;
+    }
+    sink?.onTimingPart('scan', Date.now() - scanStartedAtMs, examined);
+    return matches;
   }
 
   async createIndex(name: string, keys: { field: string, order: 1 | -1 | 'text' }[], options?: CreateIndexOptions): Promise<CollectionIndex> {

@@ -300,20 +300,18 @@ describe('explain mode', () => {
     const result = await collection.updateOne({ status: 'active' }, { $set: { priority: 9 } }, { explain: 'executionStats' }) as any;
 
     expect(result.ok).toBe(1);
-    expect(result.writeStats.indexWriteDetails).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          indexName: 'status_1',
-          filePath: expect.stringContaining('status_1/'),
-          updatedEntries: expect.any(Number),
-        }),
-        expect.objectContaining({
-          indexName: 'priority_1',
-          filePath: expect.stringContaining('priority_1/'),
-          updatedEntries: expect.any(Number),
-        }),
-      ]),
-    );
+    expect(result.writeStats.indexWriteDetails).toEqual([
+      expect.objectContaining({
+        indexName: 'priority_1',
+        filePath: expect.stringContaining('priority_1/2.json'),
+        updatedEntries: 1,
+      }),
+      expect.objectContaining({
+        indexName: 'priority_1',
+        filePath: expect.stringContaining('priority_1/9.json'),
+        updatedEntries: 1,
+      }),
+    ]);
   });
 
   it('aggregates cache hit, miss, and stale events for collection and index scopes', () => {

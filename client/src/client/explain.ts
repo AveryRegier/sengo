@@ -353,7 +353,18 @@ export interface ExplainSink {
   onExprStat(field: string, operator: string, implemented: boolean, appliedAt: 'index' | 'postLoad' | 'notApplied', note?: string): void;
   onCacheEvent(scope: 'collection' | 'index', collection: string, indexName: string | undefined, cacheType: 'file', event: 'hit' | 'miss' | 'stale'): void;
   onTimingPart(part: ExplainTimingPart, durationMs: number, count?: number): void;
-  onWriteCost(documentWrites: number, indexMetadataWrites: number, indexEntryUpdatesCount: number, indexEntryFilesUpdated: string[], flushWaitMs?: number): void;
+  onWriteCost(
+    documentWrites: number,
+    indexMetadataWrites: number,
+    indexEntryUpdatesCount: number,
+    indexEntryFilesUpdated: string[],
+    flushWaitMs?: number,
+    indexWriteDetails?: Array<{
+      indexName: string;
+      filePath: string;
+      updatedEntries: number;
+    }>,
+  ): void;
   onOpEnd(ok: boolean, durationMs: number): void;
   fork(opType: ExplainOperationType): ExplainSink;
   finalize<T>(result?: T, error?: Error): ExplainResult<T> | undefined;
@@ -519,7 +530,18 @@ export class CollectingExplainSink implements ExplainSink {
     timing.calls += count && count > 0 ? count : 1;
   }
 
-  onWriteCost(documentWrites: number, indexMetadataWrites: number, indexEntryUpdatesCount: number, indexEntryFilesUpdated: string[], flushWaitMs?: number): void {
+  onWriteCost(
+    documentWrites: number,
+    indexMetadataWrites: number,
+    indexEntryUpdatesCount: number,
+    indexEntryFilesUpdated: string[],
+    flushWaitMs?: number,
+    indexWriteDetails?: Array<{
+      indexName: string;
+      filePath: string;
+      updatedEntries: number;
+    }>,
+  ): void {
     const uniqueFiles = Array.from(new Set(indexEntryFilesUpdated)).sort((a, b) => a.localeCompare(b));
     const perFileCount = uniqueFiles.length > 0
       ? Math.max(1, Math.ceil(indexEntryUpdatesCount / uniqueFiles.length))
@@ -530,11 +552,11 @@ export class CollectingExplainSink implements ExplainSink {
       indexMetadataWrites,
       indexEntryUpdatesCount,
       indexEntryFilesUpdated: new Set<string>(uniqueFiles),
-      indexWriteDetails: uniqueFiles.map(indexName => ({
-        indexName,
-        filePath: `${this.state.namespace}/indices/${indexName}/updated.json`,
-        updatedEntries: perFileCount,
-      })),
+      indexWriteDetails: indexWriteDetails ?? uniqueFiles.map(indexName => ({
+          indexName,
+          filePath: `${this.state.namespace}/indices/${indexName}/updated.json`,
+          updatedEntries: perFileCount,
+        })),
       flushWaitMs,
     };
   }

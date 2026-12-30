@@ -54,6 +54,12 @@ export class MemoryCollectionIndex extends BaseCollectionIndex implements Collec
     sink?.onIndexKeys(this.name, keys.length);
     return keys;
   }
+
+  public usesKeyEnumeration(query: Record<string, any>): boolean {
+    const lookupFields = this.keys.length > 1 ? this.keys.slice(0, -1) : this.keys;
+    return lookupFields.some(({ field }) =>
+      this.requiresIndexKeyEnumeration(query[field]));
+  }
 }
 
 export class MemoryCollectionStore<T> implements CollectionStore<T> {
@@ -186,6 +192,83 @@ export class MemoryCollectionStore<T> implements CollectionStore<T> {
       : scanDocs;
     sink?.onTimingPart('scan', Date.now() - scanStartedAtMs, docs.length);
     return Promise.resolve(docs);
+  }
+
+  async findIndexedIntersection(
+    outerQuery: Record<string, any>,
+    necessaryQueries: Record<string, any>[],
+  ): Promise<{
+    matchedIds: Set<string>;
+    candidateIds: Set<string>;
+  } | undefined> {
+    this.checkClosure();
+    const outerAnalysis = QueryOptimizer.analyze(outerQuery);
+    if (outerAnalysis.hasResidual) return undefined;
+    const index = this.findBestIndex(
+      outerAnalysis.indexQuery,
+      undefined,
+      undefined,
+      false,
+    );
+    if (!index) return undefined;
+    const queries = [outerQuery, ...necessaryQueries];
+    const analyses = queries.map(query => QueryOptimizer.analyze(query));
+    if (analyses.some(analysis =>
+      analysis.hasResidual ||
+      this.findBestIndex(
+        analysis.indexQuery,
+        undefined,
+        undefined,
+        false,
+      ) !== index
+    )) {
+      return undefined;
+    }
+
+    const keyLists = await Promise.all(analyses.map(analysis =>
+      index.findKeysForQueryAsync(analysis.indexQuery)
+    ));
+    const outerKeys = new Set(keyLists[0]);
+    if (keyLists.slice(1).some(keys =>
+      keys.length !== outerKeys.size ||
+      keys.some(key => !outerKeys.has(key))
+    )) {
+      return undefined;
+    }
+    if (keyLists[0].length === 0 && !index.usesKeyEnumeration(
+      outerAnalysis.indexQuery,
+    )) {
+      return undefined;
+    }
+
+    const candidates = await index.findCandidatesForKeys(keyLists[0]);
+    const prepared = analyses.map(analysis =>
+      index.prepareCandidates(candidates, analysis.indexQuery)
+    );
+    if (prepared.some((result, position) => !index.fullyCoversQuery(
+      analyses[position].indexQuery,
+      analyses[position].hasResidual,
+      result.finalFieldFiltered,
+    ))) {
+      return undefined;
+    }
+
+    const candidateIds = new Set<string>();
+    for (const result of prepared.slice(1)) {
+      for (const id of result.ids) candidateIds.add(id);
+    }
+    return {
+      matchedIds: new Set(prepared[0].ids),
+      candidateIds,
+    };
+  }
+
+  async findByIds(ids: Iterable<string>): Promise<WithId<T>[]> {
+    this.checkClosure();
+    const selected = new Set(ids);
+    return this.documents.filter(doc =>
+      doc._id !== undefined && selected.has(String(doc._id))
+    ) as WithId<T>[];
   }
 
   /**

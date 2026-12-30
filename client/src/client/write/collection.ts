@@ -7,7 +7,11 @@ import {
   MongoServerError,
   PreconditionFailedError,
 } from '../../errors.js';
-import type { CollectionIndex, CollectionStore } from '../../repository/index';
+import type {
+  CollectionIndex,
+  CollectionStore,
+  IndexUpdateResult,
+} from '../../repository/index';
 import type { FindCursor, OptionalUnlessRequiredId, WithId } from '../../types';
 import { projectDocument } from '../../util/projection';
 import { createExplainSink, type ExplainResult, type ExplainVerbosity } from '../explain';
@@ -16,7 +20,10 @@ import type { CollectionSearch } from '../search/collection';
 import type { FindOptions } from '../search/types';
 import { matchesDocument } from '../search/queryFilter';
 import { assertSupportedQueryOperators } from '../search/queryValidation';
-import { hasPositionalArrayUpdate } from './arrayUpdate';
+import {
+  hasPositionalArrayUpdate,
+  positionalArrayFilterQueries,
+} from './arrayUpdate';
 import { BulkWriteExecutor } from './bulk';
 import { insertBatch, insertDocument, normalizeInsertDocument } from './insert';
 import type {
@@ -49,11 +56,24 @@ import { rollbackUniqueIndexes, serializeStoreWrite } from './write';
 type WriteCollection<T> = {
   readonly name: string;
   readonly store: CollectionStore<T>;
-  find(filter: Record<string, any>): FindCursor<WithId<T>>;
+  find(
+    filter: Record<string, any>,
+    options?: FindOptions,
+  ): FindCursor<WithId<T>>;
   findOne(filter: Record<string, any>): Promise<WithId<T> | null>;
 };
 
 class StaleUpdateSnapshotError extends Error {}
+
+type DocumentModification = {
+  status: 'modified' | 'unchanged' | 'stale';
+  indexUpdates: IndexUpdateResult[];
+};
+
+type IndexedPositionalCandidates = {
+  matchedCount: number;
+  ids: string[];
+};
 
 function validateDeleteFilter(filter: Record<string, any>): void {
   if (filter === null || typeof filter !== 'object' || Array.isArray(filter)) {
@@ -269,7 +289,13 @@ export class CollectionWrite<T> {
         const found = await this.findOneForWrite(filter, options, sink, 'findOneAndUpdate');
         if (!found) {
           if (!options.upsert) {
-            return { result: null, documentWrites: 0, indexNames: [], indexEntryUpdatesCount: 0 };
+            return {
+              result: null,
+              documentWrites: 0,
+              indexNames: [],
+              indexEntryUpdatesCount: 0,
+              indexWriteDetails: [],
+            };
           }
           const inserted = createUpsertDocument(filter, update, {
             operationTime,
@@ -283,6 +309,7 @@ export class CollectionWrite<T> {
             documentWrites: 1,
             indexNames,
             indexEntryUpdatesCount: indexNames.length,
+            indexWriteDetails: [],
           };
         }
 
@@ -292,7 +319,7 @@ export class CollectionWrite<T> {
           arrayFilters: options.arrayFilters,
         });
         const indexes = await this.collection.store.getIndexes();
-        const status = await this.updateDocument(
+        const modification = await this.updateDocument(
           found,
           filter,
           update,
@@ -300,7 +327,8 @@ export class CollectionWrite<T> {
           operationTime,
           options.arrayFilters,
         );
-        const modified = status === 'modified';
+        const modified = modification.status === 'modified';
+        const indexUpdates = modification.indexUpdates;
         return {
           result: this.returnSnapshot(
             options.returnDocument === 'after' ? updated : found,
@@ -308,8 +336,15 @@ export class CollectionWrite<T> {
             options,
           ),
           documentWrites: modified ? 1 : 0,
-          indexNames: modified ? Array.from(indexes.keys()) : [],
-          indexEntryUpdatesCount: modified ? indexes.size : 0,
+          indexNames: indexUpdates.map(update => update.indexName),
+          indexEntryUpdatesCount: indexUpdates.reduce(
+            (count, update) => count + update.entryKeys.length,
+            0,
+          ),
+          indexWriteDetails: explainIndexWriteDetails(
+            this.collection.name,
+            indexUpdates,
+          ),
         };
       });
       sink.onWriteCost(
@@ -318,6 +353,7 @@ export class CollectionWrite<T> {
         outcome.indexEntryUpdatesCount,
         outcome.indexNames,
         0,
+        outcome.indexWriteDetails,
       );
       sink.onOpEnd(true, Date.now() - startMs);
       return sink.finalize(outcome.result) ?? outcome.result;
@@ -372,6 +408,7 @@ export class CollectionWrite<T> {
               documentWrites: 0,
               indexNames: [],
               indexEntryUpdatesCount: 0,
+              indexWriteDetails: [],
             };
           }
 
@@ -390,6 +427,7 @@ export class CollectionWrite<T> {
             documentWrites: 1,
             indexNames,
             indexEntryUpdatesCount: indexNames.length,
+            indexWriteDetails: [],
           };
         }
 
@@ -722,15 +760,23 @@ export class CollectionWrite<T> {
       validateUpdate(update, { arrayFilters: options?.arrayFilters });
       const operationTime = new Date();
       const outcome = await serializeStoreWrite(this.collection.store, async () => {
-        const docs = await this.collection.find(filter).toArray();
+        const indexedCandidates = many
+          ? await this.findIndexedPositionalCandidates(filter, update, options)
+          : undefined;
+        const docs = indexedCandidates
+          ? await this.collection.store.findByIds(indexedCandidates.ids)
+          : await this.collection.find(
+            filter,
+            many ? undefined : { limit: 1 },
+          ).toArray();
         const result: UpdateResult = {
           acknowledged: true,
-          matchedCount: 0,
+          matchedCount: indexedCandidates?.matchedCount ?? 0,
           modifiedCount: 0,
           upsertedCount: 0,
           upsertedId: null,
         };
-        if (docs.length === 0) {
+        if (docs.length === 0 && result.matchedCount === 0) {
           if (!options?.upsert) {
             return {
               result,
@@ -761,6 +807,7 @@ export class CollectionWrite<T> {
         const indexes = await this.collection.store.getIndexes();
         let indexEntryUpdatesCount = 0;
         const updatedIndexNames = new Set<string>();
+        const indexUpdates: IndexUpdateResult[] = [];
 
         for (const doc of many ? docs : docs.slice(0, 1)) {
           const status = await this.updateDocument(
@@ -771,13 +818,17 @@ export class CollectionWrite<T> {
             operationTime,
             options?.arrayFilters,
           );
-          if (status === 'stale') continue;
-          result.matchedCount += 1;
-          if (status === 'unchanged') continue;
+          if (status.status === 'stale') {
+            if (indexedCandidates) result.matchedCount -= 1;
+            continue;
+          }
+          if (!indexedCandidates) result.matchedCount += 1;
+          if (status.status === 'unchanged') continue;
           result.modifiedCount += 1;
-          for (const name of indexes.keys()) {
-            updatedIndexNames.add(name);
-            indexEntryUpdatesCount += 1;
+          for (const update of status.indexUpdates) {
+            updatedIndexNames.add(update.indexName);
+            indexEntryUpdatesCount += update.entryKeys.length;
+            indexUpdates.push(update);
           }
         }
 
@@ -786,6 +837,10 @@ export class CollectionWrite<T> {
           documentWrites: result.modifiedCount,
           indexNames: Array.from(updatedIndexNames),
           indexEntryUpdatesCount,
+          indexWriteDetails: explainIndexWriteDetails(
+            this.collection.name,
+            indexUpdates,
+          ),
         };
       });
 
@@ -795,6 +850,7 @@ export class CollectionWrite<T> {
         outcome.indexEntryUpdatesCount,
         outcome.indexNames,
         0,
+        outcome.indexWriteDetails,
       );
       sink.onOpEnd(true, Date.now() - startMs);
       return sink.finalize(outcome.result) ?? outcome.result;
@@ -829,6 +885,36 @@ export class CollectionWrite<T> {
     );
   }
 
+  private async findIndexedPositionalCandidates(
+    filter: Record<string, any>,
+    update: Record<string, any>,
+    options: UpdateOptions | undefined,
+  ): Promise<IndexedPositionalCandidates | undefined> {
+    const queries = positionalArrayFilterQueries(
+      update,
+      options?.arrayFilters,
+    );
+    if (!queries) return undefined;
+    const combinedQueries: Record<string, any>[] = [];
+    for (const query of queries) {
+      const combined = combineIndexedQueries(filter, query);
+      if (!combined) return undefined;
+      combinedQueries.push(combined);
+    }
+    const intersection = await this.collection.store.findIndexedIntersection(
+      filter,
+      combinedQueries,
+    );
+    if (!intersection) return undefined;
+
+    return {
+      matchedCount: intersection.matchedIds.size,
+      ids: [...intersection.matchedIds].filter(id =>
+        intersection.candidateIds.has(id)
+      ),
+    };
+  }
+
   private returnSnapshot(
     document: WithId<T>,
     filter: Record<string, any>,
@@ -849,7 +935,7 @@ export class CollectionWrite<T> {
     operationTime: Date,
     arrayFilters: Record<string, any>[] | undefined,
     attempt = 0,
-  ): Promise<'modified' | 'unchanged' | 'stale'> {
+  ): Promise<DocumentModification> {
     return this.modifyDocument({
       doc,
       filter,
@@ -873,11 +959,13 @@ export class CollectionWrite<T> {
     skipUnchanged: boolean;
     attempt?: number;
     reuseLoadedSnapshot?: boolean;
-  }): Promise<'modified' | 'unchanged' | 'stale'> {
+  }): Promise<DocumentModification> {
     const { doc, filter, indexes, transform, skipUnchanged } = options;
     const attempt = options.attempt ?? 0;
     const updatedDoc = transform(doc);
-    if (skipUnchanged && isDeepStrictEqual(doc, updatedDoc)) return 'unchanged';
+    if (skipUnchanged && isDeepStrictEqual(doc, updatedDoc)) {
+      return { status: 'unchanged', indexUpdates: [] };
+    }
 
     const claimed: CollectionIndex[] = [];
     try {
@@ -916,12 +1004,14 @@ export class CollectionWrite<T> {
           },
         );
       }
-      if (filterChanged) return 'stale';
+      if (filterChanged) return { status: 'stale', indexUpdates: [] };
       if (snapshotChanged) {
         if (attempt >= 2) {
           throw new PreconditionFailedError('Document changed repeatedly during update');
         }
-        if (!current || !matchesDocument(current, filter)) return 'stale';
+        if (!current || !matchesDocument(current, filter)) {
+          return { status: 'stale', indexUpdates: [] };
+        }
         return this.modifyDocument({
           ...options,
           doc: current,
@@ -931,15 +1021,69 @@ export class CollectionWrite<T> {
       throw error;
     }
 
+    const indexUpdates: IndexUpdateResult[] = [];
     for (const [name, index] of indexes) {
       getLogger().debug('Updating doc in index', {
         name,
         id: String(updatedDoc._id),
       });
-      await index.updateIndexOnDocumentUpdate(doc, updatedDoc);
+      indexUpdates.push(
+        await index.updateIndexOnDocumentUpdate(doc, updatedDoc),
+      );
     }
-    return 'modified';
+    return { status: 'modified', indexUpdates };
   }
+}
+
+function explainIndexWriteDetails(
+  collectionName: string,
+  updates: IndexUpdateResult[],
+): Array<{ indexName: string; filePath: string; updatedEntries: number }> {
+  const details = new Map<string, {
+    indexName: string;
+    filePath: string;
+    updatedEntries: number;
+  }>();
+  for (const update of updates) {
+    for (const entryKey of update.entryKeys) {
+      const encodedKey = entryKey
+        .split('|')
+        .map(value => encodeURIComponent(value))
+        .join('|');
+      const filePath =
+        `${collectionName}/indices/${update.indexName}/${encodedKey}.json`;
+      const existing = details.get(filePath);
+      if (existing) {
+        existing.updatedEntries += 1;
+      } else {
+        details.set(filePath, {
+          indexName: update.indexName,
+          filePath,
+          updatedEntries: 1,
+        });
+      }
+    }
+  }
+  return Array.from(details.values()).sort((left, right) =>
+    left.filePath.localeCompare(right.filePath)
+  );
+}
+
+function combineIndexedQueries(
+  left: Record<string, any>,
+  right: Record<string, any>,
+): Record<string, any> | undefined {
+  const combined = { ...left };
+  for (const [field, value] of Object.entries(right)) {
+    if (
+      Object.prototype.hasOwnProperty.call(combined, field) &&
+      JSON.stringify(combined[field]) !== JSON.stringify(value)
+    ) {
+      return undefined;
+    }
+    combined[field] = value;
+  }
+  return combined;
 }
 
 function validateDocumentFilter(filter: Record<string, any>): void {
