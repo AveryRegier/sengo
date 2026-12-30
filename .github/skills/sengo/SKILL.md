@@ -73,7 +73,7 @@ Skill versioning and update policy are documented in [VERSION.md](./VERSION.md).
   `$firstN`, `$in`, `$indexOfArray`, `$isArray`, `$last`, `$lastN`, `$map`,
   `$objectToArray`, `$range`, `$reduce`, `$reverseArray`, `$size`, `$slice`,
   `$sortArray`, `$toArray`, `$zip`, `$let`, `$literal`, `$convert`, `$cmp`, and
-  `$createObjectId`, and `$mergeObjects`.
+  `$createObjectId`, `$mergeObjects`, and `$setField`.
   `$cond` supports object and array syntax. `$ifNull` selects the first
   non-null result. `$switch` selects the first truthy `case` or uses `default`.
   Trim operators accept `{ input, chars? }`; `$replaceAll` accepts
@@ -84,7 +84,7 @@ Skill versioning and update policy are documented in [VERSION.md](./VERSION.md).
   document; rebinding `CURRENT` in `$let` changes single-dollar field paths
   inside that scope. `$literal` prevents evaluation of expression-shaped
   values. `$convert` uses independent `onError` and `onNull` fallback
-  expressions.
+  expressions. `$setField` uses `$$REMOVE` to remove a field.
 - Direct equality (no operator object) is supported.
 
 Example:
