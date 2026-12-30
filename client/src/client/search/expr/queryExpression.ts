@@ -89,6 +89,7 @@ import { powExpressionOperator } from './arithmetic/pow';
 import { logExpressionOperator } from './arithmetic/log';
 import { roundExpressionOperator } from './arithmetic/round';
 import { truncExpressionOperator } from './arithmetic/trunc';
+import { sigmoidExpressionOperator } from './arithmetic/sigmoid';
 
 const REMOVE_VARIABLE = Symbol('REMOVE');
 
@@ -187,6 +188,7 @@ export class QueryExpressionEvaluator {
     $log: logExpressionOperator,
     $round: roundExpressionOperator,
     $trunc: truncExpressionOperator,
+    $sigmoid: sigmoidExpressionOperator,
   };
 
   private readonly comparisonOperators = new Map<string, ComparisonExpressionOperator>();
