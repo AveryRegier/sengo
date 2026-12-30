@@ -3,6 +3,7 @@ import { MongoClientClosedError, MongoInvalidArgumentError, MongoServerError, Mo
 import type { CollectionIndex } from '../collectionIndex';
 import { validateExistingIndex } from '../collectionIndex';
 import { S3CollectionIndex } from './s3CollectionIndex';
+import { bsonJsonCodec } from '../../util/bsonJson';
 import type { CandidateLoadDocuments, CollectionStore } from '../';
 import {
   S3Client,
@@ -26,7 +27,6 @@ import {
   matchesRegex,
 } from '../../client/search/expr/predicate/regex.js';
 import { matchesDocument } from '../../client/search/queryFilter.js';
-import { Timestamp } from 'bson';
 import { QueryOptimizer } from '../../client/search/queryOptimizer.js';
 import { sort } from '../../util/sort.js';
 
@@ -631,7 +631,8 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
 
     const canStopAtLimit = options?.limit !== undefined &&
       options.limit > 0 &&
-      Object.keys(options.sort ?? {}).length === 0;
+      Object.keys(options.sort ?? {}).length === 0 &&
+      !bsonJsonCodec.containsBsonValue(query);
     if (!canStopAtLimit) {
       const docs = await this.materializeCandidates(keys, 'scan', loadDocuments, false);
       sink?.onTimingPart('scan', Date.now() - scanStartedAtMs, docs.length);
@@ -973,35 +974,11 @@ async function getBodyAsString(result: GetObjectCommandOutput): Promise<string> 
 }
 
 function serializeDocument(document: Record<string, any>): string {
-  return JSON.stringify(document, function (_key, value) {
-    const original = this[_key];
-    if (original instanceof Date) {
-      return { $date: original.toISOString() };
-    }
-    if (original instanceof Timestamp) {
-      return { $timestamp: { t: original.t, i: original.i } };
-    }
-    return value;
-  });
+  return bsonJsonCodec.serialize(document);
 }
 
 function parseDocument<T>(json: string): T {
-  return JSON.parse(json, (_key, value) => {
-    if (value === null || typeof value !== 'object' || Array.isArray(value)) {
-      return value;
-    }
-    const keys = Object.keys(value);
-    if (keys.length === 1 && keys[0] === '$date' && typeof value.$date === 'string') {
-      return new Date(value.$date);
-    }
-    if (keys.length === 1 && keys[0] === '$timestamp'
-        && value.$timestamp !== null && typeof value.$timestamp === 'object'
-        && typeof value.$timestamp.t === 'number'
-        && typeof value.$timestamp.i === 'number') {
-      return new Timestamp({ t: value.$timestamp.t, i: value.$timestamp.i });
-    }
-    return value;
-  });
+  return bsonJsonCodec.parse<T>(json);
 }
 
 function supportsLookupValue(value: any): boolean {

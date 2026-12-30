@@ -15,6 +15,14 @@ import {
 } from '../client/search/expr/predicate/regex';
 import { isDeepStrictEqual } from 'node:util';
 import { bsonSortComparator } from '../util/bsonSort';
+import { bsonJsonCodec } from '../util/bsonJson';
+
+const bsonNumericTypes = new Set([
+  'Int32',
+  'Long',
+  'Double',
+  'Decimal128',
+]);
 
 function areIndexValuesEqual(left: unknown, right: unknown): boolean {
   return encodeUniqueIndexValue(left) === encodeUniqueIndexValue(right);
@@ -215,9 +223,18 @@ export class IndexEntry {
     if (a === undefined) return 1;
     if (b === undefined) return -1;
 
+    const isBsonNumeric = (value: unknown) =>
+      value !== null &&
+      typeof value === 'object' &&
+      bsonNumericTypes.has((value as { _bsontype?: string })._bsontype ?? '');
     let comparison = 0;
-    if (a < b) comparison = -1;
-    else if (a > b) comparison = 1;
+    if (isBsonNumeric(a) || isBsonNumeric(b)) {
+      comparison = bsonSortComparator.compare(a, b);
+    } else if (a < b) {
+      comparison = -1;
+    } else if (a > b) {
+      comparison = 1;
+    }
     const sortKeyOrder = this.keys.length > 1 &&
       this.keys[this.keys.length - 1].order === -1 ? -1 : 1;
     return comparison * sortKeyOrder;
@@ -400,7 +417,7 @@ export class IndexEntry {
   }
 
   private deserialize(serialized: string) {
-    const parsed = JSON.parse(serialized);
+    const parsed = bsonJsonCodec.parse<any>(serialized);
     this.ids = [];
     this.sortValues.clear();
     this.hasCompleteSortValues = serialized === '[]';
@@ -448,9 +465,9 @@ export class IndexEntry {
           ? [id, values[0], true, ...values.slice(1)]
           : [id, values[0]];
       });
-      return JSON.stringify(entries);
+      return bsonJsonCodec.serialize(entries);
     }
-    return JSON.stringify(this.ids);
+    return bsonJsonCodec.serialize(this.ids);
   }
 }
 

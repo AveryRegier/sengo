@@ -44,6 +44,14 @@ export class BsonSortComparator {
     ));
   }
 
+  numericValuesEqual(left: unknown, right: unknown): boolean {
+    const leftNumber = this.numberValue(left);
+    const rightNumber = this.numberValue(right);
+    return leftNumber !== undefined &&
+      rightNumber !== undefined &&
+      leftNumber === rightNumber;
+  }
+
   private typeRank(value: unknown): number {
     if (value === emptyArraySortValue) return 0;
     if (value === undefined || value === null) return 1;
@@ -73,8 +81,8 @@ export class BsonSortComparator {
       toNumber?: () => number;
       toString?: () => string;
     };
-    if (['Int32', 'Long', 'Double'].includes(bson._bsontype ?? '')) {
-      return bson.toNumber?.() ?? Number(bson.toString?.());
+    if (['Int32', 'Long', 'Double', 'Decimal128'].includes(bson._bsontype ?? '')) {
+      return Number(bson.toNumber?.() ?? bson.toString?.());
     }
     return undefined;
   }

@@ -23,11 +23,16 @@ export class NinOperator extends BaseOperator<unknown, unknown[]> {
     const actualValues = this.actualValues(foundValue);
     return !queryValue.some(queryItem => {
       const normalizedQueryItem = fieldKey === '_id'
-        ? this.normalizeIdValue(queryItem)
+        ? this.normalizeIdValue(queryItem, true)
         : queryItem;
-      return actualValues.some(actual => isRegularExpression(normalizedQueryItem)
-        ? matchesRegex(actual, normalizedQueryItem)
-        : equalValues(actual, normalizedQueryItem));
+      return actualValues.some(actual => {
+        const normalizedActual = fieldKey === '_id'
+          ? this.normalizeIdValue(actual, true)
+          : actual;
+        return isRegularExpression(normalizedQueryItem)
+          ? matchesRegex(normalizedActual, normalizedQueryItem)
+          : equalValues(normalizedActual, normalizedQueryItem);
+      });
     });
   }
 

@@ -15,13 +15,15 @@ export class InOperator extends BaseOperator<unknown, unknown[]> {
   match(foundValue: any, queryValue: any, fieldKey?: string): boolean {
     this.validate(queryValue);
     let inValues = queryValue;
+    let actualValue = foundValue;
     if (fieldKey === '_id') {
       inValues = inValues.map(id => this.normalizeIdValue(id, true));
+      actualValue = this.normalizeIdValue(actualValue, true);
     }
-    if (Array.isArray(foundValue)) {
-      return inValues.some((item) => foundValue.some(value => this.matchesValue(value, item)));
+    if (Array.isArray(actualValue)) {
+      return inValues.some((item) => actualValue.some(value => this.matchesValue(value, item)));
     }
-    return inValues.some(item => this.matchesValue(foundValue, item));
+    return inValues.some(item => this.matchesValue(actualValue, item));
   }
 
   compare(actualValue: any, queryValue: any): boolean {

@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
 import { MongoServerError } from '../../errors';
+import { bsonSortComparator } from '../../util/bsonSort';
 import { resolveFieldPath } from '../../util/fieldPath';
 
 export class DistinctValueCollector {
@@ -17,7 +18,10 @@ export class DistinctValueCollector {
         for (const candidate of candidates) {
           if (
             candidate !== undefined &&
-            !values.some(existing => isDeepStrictEqual(existing, candidate))
+            !values.some(existing =>
+              isDeepStrictEqual(existing, candidate) ||
+              bsonSortComparator.numericValuesEqual(existing, candidate)
+            )
           ) {
             values.push(candidate);
           }
