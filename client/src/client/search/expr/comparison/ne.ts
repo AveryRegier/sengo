@@ -1,6 +1,6 @@
-import { BaseOperator } from './operator';
-import type { FieldPathMatchContext } from './operator';
+import type { FieldPathMatchContext } from '../operator';
 import { isDeepStrictEqual } from 'node:util';
+import { ComparisonOperator } from './operator';
 
 export function equalValues(left: unknown, right: unknown): boolean {
   if (left === right) return true;
@@ -21,7 +21,7 @@ export function equalValues(left: unknown, right: unknown): boolean {
   );
 }
 
-export class NeOperator extends BaseOperator {
+export class NeOperator extends ComparisonOperator<unknown> {
   readonly name = '$ne';
 
   match(foundValue: unknown, queryValue: unknown): boolean {
@@ -30,12 +30,8 @@ export class NeOperator extends BaseOperator {
     return !Array.isArray(foundValue) || !foundValue.some(value => equalValues(value, queryValue));
   }
 
-  compare(actualValue: any, queryValue: any): boolean {
-    return actualValue !== queryValue;
-  }
-
-  expression(left: any, right: any): boolean {
-    return left !== right;
+  protected compareValues(left: unknown, right: unknown): boolean {
+    return !equalValues(left, right);
   }
 
   indexPredicate(): { predicate?: Record<string, unknown>; residual: boolean } {

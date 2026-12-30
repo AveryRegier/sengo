@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { NeOperator } from '../../../../src/client/search/expr/ne';
+import { NeOperator } from '../../../../../src/client/search/expr/comparison/ne';
 
 describe('NeOperator', () => {
   const op = new NeOperator();

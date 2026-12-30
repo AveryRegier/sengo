@@ -1,4 +1,3 @@
-import { isDeepStrictEqual } from 'node:util';
 import { resolveFieldPath } from '../../../util/fieldPath';
 import type { BaseOperator } from './operator';
 import type {
@@ -13,30 +12,7 @@ import { modExpressionOperator } from './arithmetic/mod';
 import { absExpressionOperator } from './arithmetic/abs';
 import { sumExpressionOperator } from './arithmetic/sum';
 import { multiplyExpressionOperator } from './arithmetic/multiply';
-
-class ComparisonExpressionOperator implements ExpressionOperator {
-  constructor(
-    readonly name: string,
-    private readonly operator: BaseOperator,
-  ) {}
-
-  children(operand: unknown): unknown[] {
-    this.validate(operand);
-    return operand;
-  }
-
-  evaluate(operand: unknown, context: ExpressionContext): unknown {
-    const [left, right] = this.children(operand)
-      .map(argument => context.evaluator.evaluate(context.document, argument));
-    return this.operator.expression(left, right);
-  }
-
-  validate(operand: unknown): asserts operand is [unknown, unknown] {
-    if (!Array.isArray(operand) || operand.length !== 2) {
-      throw expressionError(16020, `Expression ${this.name} takes exactly 2 arguments`);
-    }
-  }
-}
+import { ComparisonExpressionOperator } from './comparison/operator';
 
 class ConditionalExpressionOperator implements ExpressionOperator {
   readonly name = '$cond';
@@ -67,7 +43,6 @@ class ConditionalExpressionOperator implements ExpressionOperator {
     }
   }
 }
-
 export class QueryExpressionEvaluator {
   private static readonly comparisonNames = new Set(['$eq', '$gt', '$gte']);
 
@@ -84,7 +59,10 @@ export class QueryExpressionEvaluator {
 
   private readonly comparisonOperators = new Map<string, ComparisonExpressionOperator>();
 
-  constructor(private readonly resolveOperator: (name: string) => BaseOperator | undefined) {}
+  constructor(
+    private readonly resolveOperator:
+      (name: string) => BaseOperator<any, any> | undefined,
+  ) {}
 
   evaluate(document: Record<string, unknown>, expression: unknown): unknown {
     if (Array.isArray(expression)) {
@@ -135,7 +113,6 @@ export class QueryExpressionEvaluator {
       operator.children(operand).forEach(child => this.validate(child));
     }
   }
-
   matches(document: Record<string, unknown>, expression: unknown): boolean {
     return Boolean(this.evaluate(document, expression));
   }
@@ -158,8 +135,4 @@ export class QueryExpressionEvaluator {
     this.comparisonOperators.set(name, expressionOperator);
     return expressionOperator;
   }
-}
-
-export function expressionValuesEqual(left: unknown, right: unknown): boolean {
-  return isDeepStrictEqual(left, right);
 }

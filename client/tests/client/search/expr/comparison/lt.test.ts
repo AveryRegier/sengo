@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { LtOperator } from '../../../../src/client/search/expr/lt';
+import { LtOperator } from '../../../../../src/client/search/expr/comparison/lt';
 
 describe('LtOperator', () => {
   const op = new LtOperator();

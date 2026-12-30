@@ -1,6 +1,6 @@
 import { BaseOperator } from './operator';
 import type { FieldPathMatchContext } from './operator';
-import { equalValues } from './ne';
+import { equalValues } from './comparison/ne';
 import { isRegularExpression, matchesRegex } from './regex';
 
 export class NinOperator extends BaseOperator {

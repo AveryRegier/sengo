@@ -1,10 +1,10 @@
 import { BaseOperator } from './operator';
-import { EqOperator } from './eq';
-import { NeOperator } from './ne';
-import { GtOperator } from './gt';
-import { GteOperator } from './gte';
-import { LtOperator } from './lt';
-import { LteOperator } from './lte';
+import { EqOperator } from './comparison/eq';
+import { NeOperator } from './comparison/ne';
+import { GtOperator } from './comparison/gt';
+import { GteOperator } from './comparison/gte';
+import { LtOperator } from './comparison/lt';
+import { LteOperator } from './comparison/lte';
 import { InOperator } from './in';
 import { NinOperator } from './nin';
 import { ExistsOperator } from './exists';

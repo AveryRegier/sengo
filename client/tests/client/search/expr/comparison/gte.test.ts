@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { GteOperator } from '../../../../src/client/search/expr/gte';
+import { GteOperator } from '../../../../../src/client/search/expr/comparison/gte';
 
 describe('GteOperator', () => {
   const op = new GteOperator();

@@ -1,27 +1,25 @@
-import { BaseOperator } from './operator';
-import { expressionValuesEqual } from './queryExpression';
+import {
+  ComparisonOperator,
+  expressionValuesEqual,
+} from './operator';
 
-export class EqOperator extends BaseOperator {
+export class EqOperator extends ComparisonOperator<unknown> {
   readonly name = '$eq';
 
-  match(foundValue: any, queryValue: any): boolean {
+  match(foundValue: unknown, queryValue: unknown): boolean {
     if (Array.isArray(foundValue)) {
       if (Array.isArray(queryValue) && arraysEqual(foundValue, queryValue)) {
         return true;
       }
       return (
         foundValue.includes(queryValue) ||
-        foundValue.map((fv) => fv?.toString()).includes(queryValue?.toString())
+        foundValue.map(stringifyNullable).includes(stringifyNullable(queryValue))
       );
     }
-    return foundValue?.toString() === queryValue?.toString();
+    return stringifyNullable(foundValue) === stringifyNullable(queryValue);
   }
 
-  compare(actualValue: any, queryValue: any): boolean {
-    return actualValue === queryValue;
-  }
-
-  expression(left: any, right: any): boolean {
+  protected compareValues(left: unknown, right: unknown): boolean {
     return expressionValuesEqual(left, right);
   }
 
@@ -60,4 +58,8 @@ function isEqualityValue(value: unknown): boolean {
     value !== null &&
     value !== '' &&
     typeof value !== 'object';
+}
+
+function stringifyNullable(value: unknown): string | undefined {
+  return value === null || value === undefined ? undefined : value.toString();
 }

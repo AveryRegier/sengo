@@ -3,7 +3,7 @@ import type { Order } from '../../../types';
 import { MongoServerError } from '../../../errors';
 import { isDeepStrictEqual } from 'node:util';
 
-export type OperatorResolver = (name: string) => BaseOperator | undefined;
+export type OperatorResolver = (name: string) => BaseOperator<any, any> | undefined;
 
 export type FieldPathMatchContext = {
   values: readonly unknown[];
@@ -25,17 +25,25 @@ export type EqualityIndexPlan = {
   coversExpression: boolean;
 };
 
-export abstract class BaseOperator {
+export abstract class BaseOperator<TValue = any, TQueryValue = TValue> {
   abstract readonly name: string;
   readonly canApplyAt: 'index' | 'postLoad' = 'index';
 
-  abstract match(foundValue: any, queryValue: any, fieldKey?: string): boolean;
+  abstract match(
+    foundValue: TValue,
+    queryValue: TQueryValue,
+    fieldKey?: string,
+  ): boolean;
 
-  compare(actualValue: any, queryValue: any): boolean {
+  compare(actualValue: TValue, queryValue: TQueryValue): boolean {
     return this.match(actualValue, queryValue);
   }
 
-  expression(left: any, right: any, fieldKey?: string): boolean {
+  expression(
+    left: TValue,
+    right: TQueryValue,
+    fieldKey?: string,
+  ): boolean {
     return this.compare(left, right);
   }
 
@@ -93,7 +101,7 @@ export abstract class BaseOperator {
 
   matchFieldPath(
     context: FieldPathMatchContext,
-    queryValue: any,
+    queryValue: TQueryValue,
     fieldKey?: string,
   ): boolean {
     const candidates = context.values.length > 0 ? context.values : [undefined];
@@ -102,10 +110,12 @@ export abstract class BaseOperator {
 
   matchFieldPathValues(
     fieldValues: readonly unknown[],
-    queryValue: any,
+    queryValue: TQueryValue,
     fieldKey?: string,
   ): boolean {
-    return fieldValues.some(value => this.match(value, queryValue, fieldKey));
+    return fieldValues.some(value =>
+      this.match(value as TValue, queryValue, fieldKey),
+    );
   }
 
   validate(_queryValue: unknown): void {}
