@@ -1,4 +1,4 @@
-import { MongoInvalidArgumentError } from '../../../../errors';
+import { MongoServerError } from '../../../../errors';
 import { BaseOperator } from './operator';
 import type { FieldPathMatchContext, OperatorResolver } from './operator';
 import { isRegularExpression, normalizeRegexExpression } from './regex';
@@ -12,7 +12,7 @@ export function validateNotExpression(value: unknown): asserts value is Record<s
     Object.keys(value).length === 0 ||
     Object.keys(value).some(operator => !operator.startsWith('$'))
   ) {
-    throw new MongoInvalidArgumentError('$not requires a non-empty operator expression');
+    throw predicateError('$not requires a non-empty operator expression', 2);
   }
 }
 
@@ -28,7 +28,7 @@ export function matchesNotExpression(
   return !entries.every(([name, operand]) => {
     const operator = name === '$not' ? undefined : resolveOperator(name);
     if (!operator) {
-      throw new MongoInvalidArgumentError(`$not does not support operator ${name} in Sengo`);
+      throw predicateError(`$not does not support operator ${name} in Sengo`, 2);
     }
     return matches(operator, operand);
   });
@@ -65,11 +65,11 @@ export class NotOperator extends BaseOperator<
       : normalizeRegexExpression(queryValue as Record<string, unknown>);
     for (const [name, operand] of entries) {
       if (name === '$not') {
-        throw new MongoInvalidArgumentError('$not does not support operator $not in Sengo');
+        throw predicateError('$not does not support operator $not in Sengo', 2);
       }
       const operator = this.resolveOperator(name);
       if (!operator) {
-        throw new MongoInvalidArgumentError(`$not does not support operator ${name} in Sengo`);
+        throw predicateError(`$not does not support operator ${name} in Sengo`, 2);
       }
       operator.validate(operand);
     }
@@ -147,4 +147,10 @@ export class NotOperator extends BaseOperator<
       (operator, operand) => operator.matchFieldPath(context, operand, fieldKey),
     );
   }
+}
+
+function predicateError(message: string, code: number): MongoServerError {
+  const error = new MongoServerError(message);
+  error.code = code;
+  return error;
 }
