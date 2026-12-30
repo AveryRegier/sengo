@@ -15,55 +15,39 @@ export type ConditionalOperand<
 };
 
 export abstract class ConditionalExpressionOperator<
-  TCondition = unknown,
-  TThen = unknown,
-  TElse = unknown,
-  TResult = unknown,
+  TOperand = unknown,
 > implements ExpressionOperator {
   abstract readonly name: string;
 
-  children(
-    operand: unknown,
-  ): [TCondition, TThen, TElse] {
+  children(operand: unknown): unknown[] {
     this.validate(operand);
-    return [operand.if, operand.then, operand.else];
+    return this.childrenOf(this.normalize(operand));
   }
 
-  evaluate(operand: unknown, context: ExpressionContext): TResult {
+  evaluate(operand: unknown, context: ExpressionContext): unknown {
     this.validate(operand);
-    const condition = context.evaluator.evaluate(
-      context.document,
-      operand.if,
-    ) as TCondition;
-    return this.selectResult(condition, operand, context);
+    return this.evaluateNormalized(this.normalize(operand), context);
   }
 
-  validate(operand: unknown): asserts operand is ConditionalOperand<
-    TCondition,
-    TThen,
-    TElse
-  > {
-    if (
-      operand === null ||
-      typeof operand !== 'object' ||
-      Array.isArray(operand) ||
-      !hasConditionalBranches(operand)
-    ) {
-      throw expressionError(
-        17080,
-        `Expression ${this.name} requires if, then, and else`,
-      );
-    }
+  validate(operand: unknown): void {
+    this.normalize(operand);
   }
 
-  protected abstract selectResult(
-    condition: TCondition,
-    operand: ConditionalOperand<TCondition, TThen, TElse>,
+  protected abstract childrenOf(operand: TOperand): unknown[];
+
+  protected abstract evaluateNormalized(
+    operand: TOperand,
     context: ExpressionContext,
-  ): TResult;
+  ): unknown;
+
+  protected abstract normalize(operand: unknown): TOperand;
+
+  protected invalid(code: number, message: string): never {
+    throw expressionError(code, message);
+  }
 }
 
-function hasConditionalBranches(
+export function hasConditionalBranches(
   operand: object,
 ): operand is ConditionalOperand {
   return Object.prototype.hasOwnProperty.call(operand, 'if') &&
