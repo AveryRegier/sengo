@@ -14,6 +14,7 @@ import { multiplyExpressionOperator } from './arithmetic/multiply';
 import { ComparisonExpressionOperator } from './predicate/comparison/operator';
 import { condExpressionOperator } from './conditional/cond';
 import { ifNullExpressionOperator } from './conditional/ifNull';
+import { switchExpressionOperator } from './conditional/switch';
 
 export class QueryExpressionEvaluator {
   private static readonly comparisonNames = new Set(['$eq', '$gt', '$gte']);
@@ -21,6 +22,7 @@ export class QueryExpressionEvaluator {
   private readonly specialOperators: Record<string, ExpressionOperator> = {
     $cond: condExpressionOperator,
     $ifNull: ifNullExpressionOperator,
+    $switch: switchExpressionOperator,
     $multiply: multiplyExpressionOperator,
     $add: addExpressionOperator,
     $subtract: subtractExpressionOperator,
