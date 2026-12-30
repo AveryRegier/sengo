@@ -24,7 +24,6 @@ const partNames = [
   'hour',
   'minute',
   'second',
-  'fractionalSecond',
 ] as const;
 
 export function isRecordOperand(
@@ -94,7 +93,6 @@ export function dateTimeParts(
     hour: '2-digit',
     minute: '2-digit',
     second: '2-digit',
-    fractionalSecondDigits: 3,
     hourCycle: 'h23',
   });
   for (const part of formatter.formatToParts(date)) {
@@ -109,7 +107,7 @@ export function dateTimeParts(
     hour: values.hour,
     minute: values.minute,
     second: values.second,
-    millisecond: values.fractionalSecond,
+    millisecond: date.getUTCMilliseconds(),
   };
 }
 
