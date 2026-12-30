@@ -38,7 +38,12 @@ This reference is scoped to code generation for Sengo client users.
   `$arrayElemAt`, `$arrayToObject`, `$concatArrays`, `$filter`, `$first`,
   `$firstN`, `$in`, `$indexOfArray`, `$isArray`, `$last`, `$lastN`, `$map`,
   `$objectToArray`, `$range`, `$reduce`, `$reverseArray`, `$size`, `$slice`,
-  `$sortArray`, `$toArray`, and `$zip`
+  `$sortArray`, `$toArray`, `$zip`, `$let`, `$literal`, `$convert`, `$cmp`,
+  `$createObjectId`, `$mergeObjects`, `$setField`, `$dateAdd`, `$dateDiff`,
+  `$dateSubtract`, `$dateTrunc`, `$dateFromParts`, `$dateFromString`,
+  `$dateToParts`, `$dateToString`, `$toDate`, `$year`, `$month`, `$week`,
+  `$dayOfMonth`, `$dayOfWeek`, `$dayOfYear`, `$hour`, `$minute`, `$second`,
+  `$millisecond`, `$isoWeekYear`, `$isoWeek`, and `$isoDayOfWeek`
 - Direct equality is supported (for example `{ status: 'active' }`).
 
 `$expr` is evaluated after candidate documents load. Use indexed regular
@@ -50,6 +55,11 @@ predicates alongside it to minimize S3 document fetches.
 - Array expressions accept field references and nested expressions. `$map` and
   `$filter` default to `$$this`; named `as` variables and `$reduce`'s
   `$$value`/`$$this` variables support dotted field paths.
+- Date expressions accept `Date` values, field references, and nested
+  expressions. Timezone-aware operators accept IANA timezone names, `UTC`, or
+  fixed offsets such as `+05:30`. Date construction, arithmetic, formatting,
+  conversion, calendar-part, and ISO-week-part operations evaluate after
+  candidate documents load.
 - `$and` accepts an array of query expressions and matches only when every expression matches.
 - `$nor` accepts a non-empty array and matches when no clause matches.
 - `$ne` checks scalar membership in arrays and exact arrays, including nested array elements. Queries containing `$ne` scan unless a safe exact `_id` lookup is available.

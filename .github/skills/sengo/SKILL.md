@@ -73,7 +73,11 @@ Skill versioning and update policy are documented in [VERSION.md](./VERSION.md).
   `$firstN`, `$in`, `$indexOfArray`, `$isArray`, `$last`, `$lastN`, `$map`,
   `$objectToArray`, `$range`, `$reduce`, `$reverseArray`, `$size`, `$slice`,
   `$sortArray`, `$toArray`, `$zip`, `$let`, `$literal`, `$convert`, `$cmp`, and
-  `$createObjectId`, `$mergeObjects`, and `$setField`.
+  `$createObjectId`, `$mergeObjects`, `$setField`, `$dateAdd`, `$dateDiff`,
+  `$dateSubtract`, `$dateTrunc`, `$dateFromParts`, `$dateFromString`,
+  `$dateToParts`, `$dateToString`, `$toDate`, `$year`, `$month`, `$week`,
+  `$dayOfMonth`, `$dayOfWeek`, `$dayOfYear`, `$hour`, `$minute`, `$second`,
+  `$millisecond`, `$isoWeekYear`, `$isoWeek`, and `$isoDayOfWeek`.
   `$cond` supports object and array syntax. `$ifNull` selects the first
   non-null result. `$switch` selects the first truthy `case` or uses `default`.
   Trim operators accept `{ input, chars? }`; `$replaceAll` accepts
@@ -84,7 +88,8 @@ Skill versioning and update policy are documented in [VERSION.md](./VERSION.md).
   document; rebinding `CURRENT` in `$let` changes single-dollar field paths
   inside that scope. `$literal` prevents evaluation of expression-shaped
   values. `$convert` uses independent `onError` and `onNull` fallback
-  expressions. `$setField` uses `$$REMOVE` to remove a field.
+  expressions. `$setField` uses `$$REMOVE` to remove a field. Date operators
+  support IANA timezone names, `UTC`, and fixed offsets such as `+05:30`.
 - Direct equality (no operator object) is supported.
 
 Example:
@@ -163,6 +168,28 @@ const withLiteralCode = await collection.find({
     $eq: [
       { $setField: { field: 'code.type', input: '$details', value: 'local' } },
       { code: 'local', 'code.type': 'local' }
+    ]
+  }
+}).toArray();
+const leapDayReleases = await collection.find({
+  $expr: {
+    $eq: [
+      {
+        $dateToString: {
+          date: '$releasedAt',
+          format: '%Y-%m-%d',
+          timezone: 'America/New_York'
+        }
+      },
+      '2024-02-29'
+    ]
+  }
+}).toArray();
+const nextWeekReleases = await collection.find({
+  $expr: {
+    $eq: [
+      { $dateAdd: { startDate: '$releasedAt', unit: 'week', amount: 1 } },
+      '$expectedAt'
     ]
   }
 }).toArray();
