@@ -13,12 +13,14 @@ import { sumExpressionOperator } from './arithmetic/sum';
 import { multiplyExpressionOperator } from './arithmetic/multiply';
 import { ComparisonExpressionOperator } from './predicate/comparison/operator';
 import { condExpressionOperator } from './conditional/cond';
+import { ifNullExpressionOperator } from './conditional/ifNull';
 
 export class QueryExpressionEvaluator {
   private static readonly comparisonNames = new Set(['$eq', '$gt', '$gte']);
 
   private readonly specialOperators: Record<string, ExpressionOperator> = {
     $cond: condExpressionOperator,
+    $ifNull: ifNullExpressionOperator,
     $multiply: multiplyExpressionOperator,
     $add: addExpressionOperator,
     $subtract: subtractExpressionOperator,
