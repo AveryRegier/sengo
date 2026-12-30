@@ -145,6 +145,27 @@ const nearbyOffers = await collection.find({
     ]
   }
 }).toArray();
+const adjustedTotal = await collection.find({
+  $expr: {
+    $eq: [
+      {
+        $let: {
+          vars: { total: { $add: ['$subtotal', '$fee'] } },
+          in: { $multiply: ['$$total', '$multiplier'] }
+        }
+      },
+      20
+    ]
+  }
+}).toArray();
+const withLiteralCode = await collection.find({
+  $expr: {
+    $eq: [
+      { $setField: { field: 'code.type', input: '$details', value: 'local' } },
+      { code: 'local', 'code.type': 'local' }
+    ]
+  }
+}).toArray();
 ```
 
 ## Supported Options by Command
