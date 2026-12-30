@@ -1,4 +1,5 @@
 import type { ExpressionContext } from '../expressionOperator';
+import { isRemoveVariable } from '../queryExpression';
 import { ConditionalExpressionOperator } from './operator';
 
 export class IfNullExpressionOperator extends ConditionalExpressionOperator<
@@ -16,7 +17,13 @@ export class IfNullExpressionOperator extends ConditionalExpressionOperator<
   ): unknown {
     for (const operand of operands) {
       const value = context.evaluate(operand);
-      if (value !== null && value !== undefined) return value;
+      if (
+        value !== null &&
+        value !== undefined &&
+        !isRemoveVariable(value)
+      ) {
+        return value;
+      }
     }
     return null;
   }

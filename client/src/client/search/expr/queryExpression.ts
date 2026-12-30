@@ -47,6 +47,9 @@ import { sliceExpressionOperator } from './array/slice';
 import { sortArrayExpressionOperator } from './array/sortArray';
 import { toArrayExpressionOperator } from './array/toArray';
 import { zipExpressionOperator } from './array/zip';
+import { letExpressionOperator } from './conditional/let';
+
+const REMOVE_VARIABLE = Symbol('REMOVE');
 
 export class QueryExpressionEvaluator {
   private static readonly comparisonNames = new Set(['$eq', '$gt', '$gte']);
@@ -55,6 +58,7 @@ export class QueryExpressionEvaluator {
     $cond: condExpressionOperator,
     $ifNull: ifNullExpressionOperator,
     $switch: switchExpressionOperator,
+    $let: letExpressionOperator,
     $multiply: multiplyExpressionOperator,
     $add: addExpressionOperator,
     $subtract: subtractExpressionOperator,
@@ -106,25 +110,46 @@ export class QueryExpressionEvaluator {
   evaluate(
     document: Record<string, unknown>,
     expression: unknown,
-    variables: Readonly<Record<string, unknown>> = {},
+    variables: Readonly<Record<string, unknown>> = {
+      ROOT: document,
+      CURRENT: document,
+    },
     nested = false,
   ): unknown {
+    const scopedVariables: Readonly<Record<string, unknown>> = {
+      ROOT: document,
+      CURRENT: document,
+      ...variables,
+    };
+
     if (Array.isArray(expression)) {
       return expression.map(value =>
-        this.evaluate(document, value, variables, nested),
+        this.evaluate(document, value, scopedVariables, nested),
       );
     }
 
     if (typeof expression === 'string' && expression.startsWith('$$')) {
       const [variable, ...path] = expression.slice(2).split('.');
-      const value = variables[variable];
+      if (variable === 'REMOVE') {
+        return path.length === 0 ? REMOVE_VARIABLE : undefined;
+      }
+      if (!Object.prototype.hasOwnProperty.call(scopedVariables, variable)) {
+        throw expressionError(
+          17276,
+          `Use of undefined variable: ${variable}`,
+        );
+      }
+      const value = scopedVariables[variable];
       if (path.length === 0) return value;
       const resolution = resolveFieldPath(value, path.join('.'));
       return resolution.exists ? resolution.values[0]?.value : undefined;
     }
 
     if (typeof expression === 'string' && expression.startsWith('$')) {
-      const resolution = resolveFieldPath(document, expression.slice(1));
+      const resolution = resolveFieldPath(
+        scopedVariables.CURRENT,
+        expression.slice(1),
+      );
       return resolution.exists ? resolution.values[0]?.value : undefined;
     }
 
@@ -144,7 +169,7 @@ export class QueryExpressionEvaluator {
     if (expressionEntries.length === 0) {
       return Object.fromEntries(
         entries.map(([name, value]) =>
-          [name, this.evaluate(document, value, variables, nested)],
+          [name, this.evaluate(document, value, scopedVariables, nested)],
         ),
       );
     }
@@ -155,7 +180,7 @@ export class QueryExpressionEvaluator {
     ) {
       return Object.fromEntries(
         entries.map(([name, value]) =>
-          [name, this.evaluate(document, value, variables, nested)],
+          [name, this.evaluate(document, value, scopedVariables, nested)],
         ),
       );
     }
@@ -163,11 +188,11 @@ export class QueryExpressionEvaluator {
     const [name, operand] = expressionEntries[0];
     const operator = this.getOperator(name);
     return operator.evaluate(operand, {
-      variables,
+      variables: scopedVariables,
       nested,
       evaluate: (
         childExpression,
-        childVariables = variables,
+        childVariables = scopedVariables,
       ) => this.evaluate(
         document,
         childExpression,
@@ -198,6 +223,7 @@ export class QueryExpressionEvaluator {
       operator.children(operand).forEach(child => this.validate(child));
     }
   }
+
   matches(document: Record<string, unknown>, expression: unknown): boolean {
     return Boolean(this.evaluate(document, expression));
   }
@@ -220,4 +246,8 @@ export class QueryExpressionEvaluator {
     this.comparisonOperators.set(name, expressionOperator);
     return expressionOperator;
   }
+}
+
+export function isRemoveVariable(value: unknown): boolean {
+  return value === REMOVE_VARIABLE;
 }

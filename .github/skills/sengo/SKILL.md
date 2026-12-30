@@ -72,14 +72,16 @@ Skill versioning and update policy are documented in [VERSION.md](./VERSION.md).
   `$arrayElemAt`, `$arrayToObject`, `$concatArrays`, `$filter`, `$first`,
   `$firstN`, `$in`, `$indexOfArray`, `$isArray`, `$last`, `$lastN`, `$map`,
   `$objectToArray`, `$range`, `$reduce`, `$reverseArray`, `$size`, `$slice`,
-  `$sortArray`, `$toArray`, and `$zip`.
+  `$sortArray`, `$toArray`, `$zip`, and `$let`.
   `$cond` supports object and array syntax. `$ifNull` selects the first
   non-null result. `$switch` selects the first truthy `case` or uses `default`.
   Trim operators accept `{ input, chars? }`; `$replaceAll` accepts
   `{ input, find, replacement }`. Companion regular predicates can still use
   indexes to limit S3 document reads.
   Array transforms support nested expressions and scoped `$$` variables for
-  `$map`, `$filter`, and `$reduce`.
+  `$map`, `$filter`, `$reduce`, and `$let`. `$$ROOT` remains the processed
+  document; rebinding `CURRENT` in `$let` changes single-dollar field paths
+  inside that scope.
 - Direct equality (no operator object) is supported.
 
 Example:
