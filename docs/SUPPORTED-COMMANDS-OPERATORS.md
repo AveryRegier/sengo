@@ -62,6 +62,7 @@ This section lists options supported by each client command, including commands 
 - SengoCollection.insertOne(doc)
   - Supports `options.explain`.
   - TypeScript infers `insertedId` from the collection's `_id` type, or `ObjectId` when omitted from the schema. Required schema IDs must be supplied.
+  - Sengo intentionally treats `_id` values as string-backed storage identities. An `ObjectId` and its hexadecimal string form match the same document, including exact equality, `$in`, and `$nin`. This Sengo-specific exception does not apply to other fields; see [Sengo Design Decisions](SENGO-DESIGN-DECISIONS.md#_id-is-a-string-backed-storage-identity).
   - If an optional custom `_id` is omitted, Sengo generates an `ObjectId`; include `ObjectId` in the schema's `_id` union when relying on generated IDs.
   - Implementation: [client/src/client/write/collection.ts](../client/src/client/write/collection.ts)
   - Test: insertOne API in [client/tests/index.test.ts](../client/tests/index.test.ts#L12)

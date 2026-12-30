@@ -454,6 +454,14 @@ const docs = await collection.find({
 
 7. **Explain Mode Continuity**: Ensure explain mode produces meaningful output for your feature (Rule 10).
 
+8. **Sengo Decisions Override**: Read
+   [Sengo Design Decisions](../../docs/SENGO-DESIGN-DECISIONS.md) before changing
+   BSON equality, `_id`, serialization, or index keys. MongoDB compatibility is
+   the default target, but documented Sengo architecture decisions take
+   precedence. `_id` is intentionally a string-backed storage identity;
+   `normalizeSengoId` must remain scoped to `_id` operations rather than being
+   generalized into BSON field equality.
+
 ## Common Pitfalls
 
 - **Premature optimization**: Get it working first, then optimize with indexes.

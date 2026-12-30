@@ -15,6 +15,11 @@ The index key definition is ordered. Every declared field participates in the lo
 - Contents: The full document, including `_id`.
 - `_id` lookups use this path directly.
 
+The path is derived from the string form of `_id`. This intentionally means an
+`ObjectId` and its hexadecimal string representation address the same Sengo
+document. This is a storage-identity decision, not general BSON equality; see
+[Sengo Design Decisions](SENGO-DESIGN-DECISIONS.md#_id-is-a-string-backed-storage-identity).
+
 ### Index metadata
 
 - Path: `collection/indices/<indexName>.json`

@@ -26,6 +26,10 @@ Sengo is a subset of MongoDB's Node.js client behavior.
 - Implement explain in a way that trends toward MongoDB compatibility.
 - If you identify an incompatibility, fix compatibility first or explicitly scope/defer explain behavior behind a documented limitation.
 - Do not introduce new permanent API differences if a compatible path is feasible.
+- Respect explicit architectural exceptions in
+  [Sengo Design Decisions](../../docs/SENGO-DESIGN-DECISIONS.md). The
+  string-backed `_id` identity rule is one such exception and must not be
+  reported or redesigned as an accidental divergence.
 
 ## Required Scope
 

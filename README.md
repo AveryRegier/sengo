@@ -21,6 +21,10 @@ Sengo supports
 * Is compatible with a subset of MongoDB syntax, so you can easily switch to it as your needs grow.
 * All the basic CRUD operations and logical expressions are supported.
 
+Sengo targets MongoDB-compatible client behavior while preserving its S3 cost
+model. Intentional incompatibilities are architectural contracts, not parity
+backlog; see [Sengo Design Decisions](docs/SENGO-DESIGN-DECISIONS.md).
+
 
 ## Getting Started
 

@@ -8,6 +8,14 @@ This project is a TypeScript Node.js library called 'sengo'. It is an open sourc
 - Ensure all code is original and does not copy MongoDB source.
 - Prioritize clean, readable, and well-documented TypeScript code.
 
+## Design Decisions Override (CRITICAL)
+- Read [docs/SENGO-DESIGN-DECISIONS.md](../docs/SENGO-DESIGN-DECISIONS.md) before changing BSON equality, sorting, serialization, `_id`, or index keys.
+- MongoDB compatibility is the default, but documented Sengo storage decisions take precedence when parity would add S3 scans or requests.
+- `_id` is intentionally a string-backed S3 identity. Use `normalizeSengoId` only for `_id` path and identity operations.
+- Never generalize `_id` string coercion into non-`_id` BSON equality.
+- A new compatibility mode may narrow this behavior only if it is explicit,
+  tested, and does not add cost to Sengo's default mode.
+
 ## Git Workflow - CRITICAL
 - ❌ **DO NOT PUSH** to git - let user decide when to push
 - ❌ **DO NOT COMMIT** without explicit user request or completion verification
@@ -28,6 +36,7 @@ This project is a TypeScript Node.js library called 'sengo'. It is an open sourc
 ### Document Storage
 - Path: `collection/data/<_id>.json`
 - `_id` is naturally indexed via S3 path - no separate index needed for `_id` lookups
+- An `ObjectId` and its hexadecimal string form intentionally select the same S3 object; this is the deliberate consequence of `_id` being a string-backed identity.
 
 ### Single-Key Indexes
 - Example: `{ name: 1 }` 
