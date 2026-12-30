@@ -83,6 +83,7 @@ import { ceilExpressionOperator } from './arithmetic/ceil';
 import { expExpressionOperator } from './arithmetic/exp';
 import { floorExpressionOperator } from './arithmetic/floor';
 import { lnExpressionOperator } from './arithmetic/ln';
+import { log10ExpressionOperator } from './arithmetic/log10';
 
 const REMOVE_VARIABLE = Symbol('REMOVE');
 
@@ -175,6 +176,7 @@ export class QueryExpressionEvaluator {
     $exp: expExpressionOperator,
     $floor: floorExpressionOperator,
     $ln: lnExpressionOperator,
+    $log10: log10ExpressionOperator,
   };
 
   private readonly comparisonOperators = new Map<string, ComparisonExpressionOperator>();
