@@ -60,6 +60,7 @@ import { dateDiffExpressionOperator } from './date/dateDiff';
 import { dateTruncExpressionOperator } from './date/dateTrunc';
 import { dateFromPartsExpressionOperator } from './date/dateFromParts';
 import { dateFromStringExpressionOperator } from './date/dateFromString';
+import { dateToStringExpressionOperator } from './date/dateToString';
 
 const REMOVE_VARIABLE = Symbol('REMOVE');
 
@@ -122,6 +123,7 @@ export class QueryExpressionEvaluator {
     $dateTrunc: dateTruncExpressionOperator,
     $dateFromParts: dateFromPartsExpressionOperator,
     $dateFromString: dateFromStringExpressionOperator,
+    $dateToString: dateToStringExpressionOperator,
   };
 
   private readonly comparisonOperators = new Map<string, ComparisonExpressionOperator>();
