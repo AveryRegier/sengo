@@ -48,6 +48,7 @@ import { sortArrayExpressionOperator } from './array/sortArray';
 import { toArrayExpressionOperator } from './array/toArray';
 import { zipExpressionOperator } from './array/zip';
 import { letExpressionOperator } from './conditional/let';
+import { literalExpressionOperator } from './conditional/literal';
 
 const REMOVE_VARIABLE = Symbol('REMOVE');
 
@@ -59,6 +60,7 @@ export class QueryExpressionEvaluator {
     $ifNull: ifNullExpressionOperator,
     $switch: switchExpressionOperator,
     $let: letExpressionOperator,
+    $literal: literalExpressionOperator,
     $multiply: multiplyExpressionOperator,
     $add: addExpressionOperator,
     $subtract: subtractExpressionOperator,
