@@ -34,7 +34,11 @@ This reference is scoped to code generation for Sengo client users.
 - Document expressions: `$expr` with `$eq`, `$ne`, `$gt`, `$gte`, `$lt`, `$lte`,
   `$and`, `$or`, `$not`, `$cond`, `$ifNull`,
   `$switch`, `$multiply`, `$sum`, `$add`, `$subtract`, `$divide`, `$mod`,
-  `$abs`, `$concat`, `$indexOfCP`, `$ltrim`, `$replaceAll`, `$rtrim`,
+  `$abs`, `$ceil`, `$exp`, `$floor`, `$ln`, `$log`, `$log10`, `$pow`,
+  `$round`, `$sigmoid`, `$sqrt`, `$trunc`, `$sin`, `$cos`, `$tan`, `$asin`,
+  `$acos`, `$atan`, `$atan2`, `$sinh`, `$cosh`, `$tanh`, `$asinh`, `$acosh`,
+  `$atanh`, `$degreesToRadians`, `$radiansToDegrees`, `$concat`,
+  `$indexOfCP`, `$ltrim`, `$replaceAll`, `$rtrim`,
   `$strLenCP`, `$substrCP`, `$toLower`, `$toString`, `$toUpper`, `$trim`,
   `$arrayElemAt`, `$arrayToObject`, `$concatArrays`, `$filter`, `$first`,
   `$firstN`, `$in`, `$indexOfArray`, `$isArray`, `$last`, `$lastN`, `$map`,
@@ -44,7 +48,9 @@ This reference is scoped to code generation for Sengo client users.
   `$dateSubtract`, `$dateTrunc`, `$dateFromParts`, `$dateFromString`,
   `$dateToParts`, `$dateToString`, `$toDate`, `$year`, `$month`, `$week`,
   `$dayOfMonth`, `$dayOfWeek`, `$dayOfYear`, `$hour`, `$minute`, `$second`,
-  `$millisecond`, `$isoWeekYear`, `$isoWeek`, and `$isoDayOfWeek`
+  `$millisecond`, `$isoWeekYear`, `$isoWeek`, `$isoDayOfWeek`,
+  `$allElementsTrue`, `$anyElementTrue`, `$setDifference`, `$setEquals`,
+  `$setIntersection`, `$setIsSubset`, and `$setUnion`
 - Direct equality is supported (for example `{ status: 'active' }`).
 
 `$expr` is evaluated after candidate documents load. Use indexed regular
@@ -64,6 +70,11 @@ predicates alongside it to minimize S3 document fetches.
   fixed offsets such as `+05:30`. Date construction, arithmetic, formatting,
   conversion, calendar-part, and ISO-week-part operations evaluate after
   candidate documents load.
+- Numeric and trigonometric expressions accept field references and nested
+  expressions, propagate null or missing operands, and reject invalid types.
+  `$round` and `$trunc` accept an optional decimal place.
+- Set expressions use deep value equality, remove duplicate values from their
+  result sets, and support nested expressions as operands.
 - `$and` accepts an array of query expressions and matches only when every expression matches.
 - `$nor` accepts a non-empty array and matches when no clause matches.
 - `$ne` checks scalar membership in arrays and exact arrays, including nested array elements. Queries containing `$ne` scan unless a safe exact `_id` lookup is available.

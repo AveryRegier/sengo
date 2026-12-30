@@ -310,13 +310,19 @@ These fields are the contract the AI skill should use when deciding whether a qu
 - Supported expression operators in the delivered contract: `$eq`, `$ne`, `$gt`,
   `$gte`, `$lt`, `$lte`, `$and`, `$or`, `$not`, `$cond`, `$ifNull`, `$switch`,
   `$multiply`, `$sum`, `$add`,
-  `$subtract`, `$divide`, `$mod`, `$abs`, `$concat`, `$indexOfCP`, `$ltrim`,
+  `$subtract`, `$divide`, `$mod`, `$abs`, `$ceil`, `$exp`, `$floor`, `$ln`,
+  `$log`, `$log10`, `$pow`, `$round`, `$sigmoid`, `$sqrt`, `$trunc`, `$sin`,
+  `$cos`, `$tan`, `$asin`, `$acos`, `$atan`, `$atan2`, `$sinh`, `$cosh`,
+  `$tanh`, `$asinh`, `$acosh`, `$atanh`, `$degreesToRadians`,
+  `$radiansToDegrees`, `$concat`, `$indexOfCP`, `$ltrim`,
   `$replaceAll`, `$rtrim`, `$strLenCP`, `$substrCP`, `$toLower`, `$toString`,
   `$toUpper`, `$trim`, `$arrayElemAt`, `$arrayToObject`, `$concatArrays`,
   `$filter`, `$first`, `$firstN`, `$in`, `$indexOfArray`, `$isArray`, `$last`,
   `$lastN`, `$map`, `$objectToArray`, `$range`, `$reduce`, `$reverseArray`,
   `$size`, `$slice`, `$sortArray`, `$toArray`, `$zip`, `$let`, `$literal`, and
-  `$convert`, `$cmp`, `$createObjectId`, `$mergeObjects`, and `$setField`.
+  `$convert`, `$cmp`, `$createObjectId`, `$mergeObjects`, `$setField`,
+  `$allElementsTrue`, `$anyElementTrue`, `$setDifference`, `$setEquals`,
+  `$setIntersection`, `$setIsSubset`, and `$setUnion`.
 - `$cond` accepts either `{ if, then, else }` or a three-item array.
 - `$ifNull` accepts two or more expressions and returns the first non-null,
   non-missing result.
@@ -339,6 +345,10 @@ These fields are the contract the AI skill should use when deciding whether a qu
   string and numeric type identifiers.
 - `$cmp` returns `-1`, `0`, or `1` using BSON-like comparison ordering.
   `$createObjectId` accepts `{}` and creates a fresh ObjectId per evaluation.
+- Numeric and trigonometric expressions propagate null or missing values and
+  reject non-numeric values. `$round` and `$trunc` accept an optional decimal
+  place. Set expressions use deep value equality; set-producing operators
+  return de-duplicated arrays.
 - Comparison expressions use BSON-like ordering across mixed types. `$and`
   and `$or` evaluate operand truthiness, including empty-array identities;
   `$not` accepts one expression and negates its truthiness.

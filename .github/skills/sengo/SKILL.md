@@ -68,7 +68,11 @@ Skill versioning and update policy are documented in [VERSION.md](./VERSION.md).
   Supported expression operators: `$eq`, `$ne`, `$gt`, `$gte`, `$lt`, `$lte`,
   `$and`, `$or`, `$not`, `$cond`, `$ifNull`,
   `$switch`, `$multiply`, `$sum`, `$add`, `$subtract`, `$divide`, `$mod`,
-  `$abs`, `$concat`, `$indexOfCP`, `$ltrim`, `$replaceAll`, `$rtrim`,
+  `$abs`, `$ceil`, `$exp`, `$floor`, `$ln`, `$log`, `$log10`, `$pow`,
+  `$round`, `$sigmoid`, `$sqrt`, `$trunc`, `$sin`, `$cos`, `$tan`, `$asin`,
+  `$acos`, `$atan`, `$atan2`, `$sinh`, `$cosh`, `$tanh`, `$asinh`, `$acosh`,
+  `$atanh`, `$degreesToRadians`, `$radiansToDegrees`, `$concat`,
+  `$indexOfCP`, `$ltrim`, `$replaceAll`, `$rtrim`,
   `$strLenCP`, `$substrCP`, `$toLower`, `$toString`, `$toUpper`, `$trim`,
   `$arrayElemAt`, `$arrayToObject`, `$concatArrays`, `$filter`, `$first`,
   `$firstN`, `$in`, `$indexOfArray`, `$isArray`, `$last`, `$lastN`, `$map`,
@@ -78,7 +82,9 @@ Skill versioning and update policy are documented in [VERSION.md](./VERSION.md).
   `$dateSubtract`, `$dateTrunc`, `$dateFromParts`, `$dateFromString`,
   `$dateToParts`, `$dateToString`, `$toDate`, `$year`, `$month`, `$week`,
   `$dayOfMonth`, `$dayOfWeek`, `$dayOfYear`, `$hour`, `$minute`, `$second`,
-  `$millisecond`, `$isoWeekYear`, `$isoWeek`, and `$isoDayOfWeek`.
+  `$millisecond`, `$isoWeekYear`, `$isoWeek`, `$isoDayOfWeek`,
+  `$allElementsTrue`, `$anyElementTrue`, `$setDifference`, `$setEquals`,
+  `$setIntersection`, `$setIsSubset`, and `$setUnion`.
   `$cond` supports object and array syntax. `$ifNull` selects the first
   non-null result. `$switch` selects the first truthy `case` or uses `default`.
   Expression comparisons use BSON-like mixed-type ordering. `$and` and `$or`
@@ -94,6 +100,9 @@ Skill versioning and update policy are documented in [VERSION.md](./VERSION.md).
   values. `$convert` uses independent `onError` and `onNull` fallback
   expressions. `$setField` uses `$$REMOVE` to remove a field. Date operators
   support IANA timezone names, `UTC`, and fixed offsets such as `+05:30`.
+  Numeric expressions propagate null or missing operands; `$round` and
+  `$trunc` accept an optional decimal place. Set expressions use deep value
+  equality and produce de-duplicated result sets.
 - Direct equality (no operator object) is supported.
 
 Example:
