@@ -132,6 +132,9 @@ predicates alongside it to minimize S3 document fetches.
   - Updates every matching document using the same update operators as `updateOne`.
   - `options.upsert: true` inserts one document when no document matches; `$setOnInsert` applies only to that insert.
   - `options.arrayFilters` selects array elements referenced by `$[identifier]` update paths.
+  - A compound index fully covering the outer filter and array-filter fields can
+    avoid loading documents that cannot be modified without adding separate
+    index reads; unsupported or residual cases retain document filtering.
   - `options.explain`
 - `findOneAndUpdate(filter, update, options?)`
   - Selects one match with optional `sort`, updates it, and returns it.
