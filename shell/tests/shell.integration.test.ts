@@ -4,9 +4,17 @@ import path from 'path';
 
 describe('Sengo Shell exit/quit commands', () => {
   const shellPath = path.resolve(__dirname, '../dist/index.js');
+  const isolatedEnvironment = (): NodeJS.ProcessEnv => {
+    const env = { ...process.env };
+    delete env.S3_BUCKET;
+    return env;
+  };
   const runShell = (inputs: string[]) => {
     return new Promise<{ output: string, code: number | null }>((resolve) => {
-      const proc = spawn('node', [shellPath], { stdio: ['pipe', 'pipe', 'pipe'] });
+      const proc = spawn('node', [shellPath], {
+        stdio: ['pipe', 'pipe', 'pipe'],
+        env: isolatedEnvironment(),
+      });
       let output = '';
       proc.stdout.on('data', (data) => { output += data.toString(); });
       proc.stderr.on('data', (data) => { output += data.toString(); });

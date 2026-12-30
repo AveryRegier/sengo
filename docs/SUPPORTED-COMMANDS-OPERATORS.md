@@ -246,6 +246,12 @@ Important:
   - find option handling: [client/src/client/search/collection.ts](../client/src/client/search/collection.ts)
   - findOne forced single-result behavior: [client/src/client/search/collection.ts](../client/src/client/search/collection.ts)
   - tests: [client/tests/client/search/find/find-with-limit.test.ts](../client/tests/client/search/find/find-with-limit.test.ts#L53), [client/tests/client/search/index-optimization-operators.test.ts](../client/tests/client/search/index-optimization-operators.test.ts#L56)
+- Unsupported query operators throw `MongoNotImplementedError` before document
+  loading. In explain mode, they remain unimplemented expressions with
+  `appliedAt: 'notApplied'` instead of silently producing an empty result.
+  This includes bitwise, `$jsonSchema`, `$where`, and geospatial operators.
+  - Validation: [queryValidation.ts](../client/src/client/search/queryValidation.ts)
+  - Tests: [find-unsupported-operators.test.ts](../client/tests/client/search/find/find-unsupported-operators.test.ts)
 
 ### Explain-guided index advice
 
@@ -457,6 +463,9 @@ These fields are the contract the AI skill should use when deciding whether a qu
 Current limitation:
 
 - Replacement documents, update pipelines, and positional update operators are rejected.
+- `bypassDocumentValidation: true` is unsupported and throws
+  `MongoNotImplementedError` before a write. Explain mode still returns write
+  explain output; `false` leaves normal write behavior unchanged.
 
 ## Query Options
 

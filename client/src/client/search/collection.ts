@@ -14,6 +14,7 @@ import { getLogger } from '../logger';
 import { LoadCursor } from './cursor.js';
 import { DistinctValueCollector } from './distinct';
 import { describeQueryExpressions } from './expr/explain';
+import { assertSupportedQueryOperators } from './queryValidation';
 import { filterMatchingDocuments } from './queryFilter';
 import type { CountDocumentsOptions, FindOptions } from './types';
 
@@ -39,6 +40,7 @@ export class CollectionSearch<T> {
     field: keyof T | string,
     filter: Record<string, any> = {},
   ): Promise<unknown[]> {
+    assertSupportedQueryOperators(filter);
     const fieldPath = String(field);
     const collector = new DistinctValueCollector(fieldPath);
     let indexedValue: unknown[] | undefined;
@@ -286,6 +288,7 @@ export class CollectionSearch<T> {
     loadDocuments?: CandidateLoadDocuments<T>,
     candidatesAlreadyFiltered = false,
   ): Promise<WithId<T>[]> {
+    if (!options?.explain) assertSupportedQueryOperators(query);
     if (options?.projection) validateProjection(options.projection);
     const skip = options?.skip ?? 0;
     const candidateOptions: FindOptions | undefined = options

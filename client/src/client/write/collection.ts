@@ -3,6 +3,7 @@ import {
   MongoBulkWriteError,
   MongoClientClosedError,
   MongoInvalidArgumentError,
+  MongoNotImplementedError,
   MongoServerError,
   PreconditionFailedError,
 } from '../../errors.js';
@@ -14,6 +15,7 @@ import { getLogger } from '../logger';
 import type { CollectionSearch } from '../search/collection';
 import type { FindOptions } from '../search/types';
 import { matchesDocument } from '../search/queryFilter';
+import { assertSupportedQueryOperators } from '../search/queryValidation';
 import { BulkWriteExecutor } from './bulk';
 import { insertBatch, insertDocument, normalizeInsertDocument } from './insert';
 import type {
@@ -28,6 +30,7 @@ import type {
   FindOneAndUpdateOptions,
   InsertManyOptions,
   InsertManyResult,
+  InsertOneOptions,
   InsertOneResult,
   ReplaceOptions,
   ReplaceResult,
@@ -55,6 +58,7 @@ function validateDeleteFilter(filter: Record<string, any>): void {
   if (filter === null || typeof filter !== 'object' || Array.isArray(filter)) {
     throw new MongoInvalidArgumentError('filter must be a document');
   }
+  assertSupportedQueryOperators(filter);
 }
 
 export class CollectionWrite<T> {
@@ -67,6 +71,26 @@ export class CollectionWrite<T> {
     operations: BulkWriteOperation<T>[],
     options?: BulkWriteOptions,
   ): Promise<BulkWriteResult> {
+    assertSupportedWriteOptions(options);
+    if (Array.isArray(operations)) {
+      for (const operation of operations) {
+        if (operation && typeof operation === 'object') {
+          const payload = Object.values(operation)[0];
+          if (
+            payload &&
+            typeof payload === 'object' &&
+            'filter' in payload &&
+            payload.filter !== null &&
+            typeof payload.filter === 'object' &&
+            !Array.isArray(payload.filter)
+          ) {
+            assertSupportedQueryOperators(
+              payload.filter as Record<string, unknown>,
+            );
+          }
+        }
+      }
+    }
     return new BulkWriteExecutor<T>(this).execute(
       operations,
       options?.ordered !== false,
@@ -75,15 +99,15 @@ export class CollectionWrite<T> {
 
   insertOne(
     doc: OptionalUnlessRequiredId<T>,
-    options: { explain: ExplainVerbosity },
+    options: InsertOneOptions & { explain: ExplainVerbosity },
   ): Promise<ExplainResult<InsertOneResult<T>>>;
   insertOne(
     doc: OptionalUnlessRequiredId<T>,
-    options?: { explain?: ExplainVerbosity },
+    options?: InsertOneOptions,
   ): Promise<InsertOneResult<T>>;
   async insertOne(
     doc: OptionalUnlessRequiredId<T>,
-    options?: { explain?: ExplainVerbosity },
+    options?: InsertOneOptions,
   ): Promise<InsertOneResult<T> | ExplainResult<InsertOneResult<T>>> {
     const sink = createExplainSink({
       opType: 'insertOne',
@@ -95,6 +119,7 @@ export class CollectionWrite<T> {
     });
     const startMs = Date.now();
     try {
+      assertSupportedWriteOptions(options);
       if (this.collection.store.isClosed()) {
         throw new MongoClientClosedError('Store is closed');
       }
@@ -139,6 +164,7 @@ export class CollectionWrite<T> {
     const startMs = Date.now();
 
     try {
+      assertSupportedWriteOptions(options);
       if (this.collection.store.isClosed()) {
         throw new MongoClientClosedError('Store is closed');
       }
@@ -236,6 +262,7 @@ export class CollectionWrite<T> {
     });
     const startMs = Date.now();
     try {
+      assertSupportedWriteOptions(options);
       const operationTime = new Date();
       const outcome = await serializeStoreWrite(this.collection.store, async () => {
         const found = await this.findOneForWrite(filter, options, sink, 'findOneAndUpdate');
@@ -317,6 +344,8 @@ export class CollectionWrite<T> {
     const startMs = Date.now();
 
     try {
+      assertSupportedWriteOptions(options);
+      validateDocumentFilter(filter);
       validateReplacement(replacement);
       const outcome = await serializeStoreWrite(this.collection.store, async () => {
         const result: ReplaceResult = {
@@ -419,6 +448,7 @@ export class CollectionWrite<T> {
     });
     const startMs = Date.now();
     try {
+      assertSupportedWriteOptions(options);
       const outcome = await serializeStoreWrite(this.collection.store, async () => {
         const found = await this.findOneForWrite(filter, options, sink, 'findOneAndReplace');
         if (!found) {
@@ -676,6 +706,8 @@ export class CollectionWrite<T> {
     const startMs = Date.now();
 
     try {
+      assertSupportedWriteOptions(options);
+      validateDocumentFilter(filter);
       validateUpdate(update);
       const operationTime = new Date();
       const outcome = await serializeStoreWrite(this.collection.store, async () => {
@@ -886,6 +918,22 @@ export class CollectionWrite<T> {
 function validateDocumentFilter(filter: Record<string, any>): void {
   if (filter === null || typeof filter !== 'object' || Array.isArray(filter)) {
     throw new MongoInvalidArgumentError('filter must be a document');
+  }
+  assertSupportedQueryOperators(filter);
+}
+
+function assertSupportedWriteOptions(options?: {
+  bypassDocumentValidation?: boolean;
+  explain?: ExplainVerbosity;
+}): void {
+  if (
+    options !== undefined &&
+    Object.prototype.hasOwnProperty.call(options, 'bypassDocumentValidation') &&
+    !options.explain
+  ) {
+    throw new MongoNotImplementedError(
+      'bypassDocumentValidation is not implemented in Sengo',
+    );
   }
 }
 

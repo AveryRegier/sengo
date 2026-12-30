@@ -26,6 +26,7 @@ import type {
   FindOneAndReplaceOptions,
   FindOneAndUpdateOptions,
   InsertManyOptions,
+  InsertOneOptions,
   InsertManyResult,
   InsertOneResult,
   ReplaceOptions,
@@ -51,6 +52,7 @@ export type {
   FindOneAndReplaceOptions,
   FindOneAndUpdateOptions,
   InsertManyOptions,
+  InsertOneOptions,
   InsertManyResult,
   InsertOneResult,
   ReplaceOptions,
@@ -128,15 +130,15 @@ export class SengoCollection<T> {
 
   insertOne(
     doc: OptionalUnlessRequiredId<T>,
-    options: { explain: ExplainVerbosity },
+    options: InsertOneOptions & { explain: ExplainVerbosity },
   ): Promise<ExplainResult<InsertOneResult<T>>>;
   insertOne(
     doc: OptionalUnlessRequiredId<T>,
-    options?: { explain?: ExplainVerbosity },
+    options?: InsertOneOptions,
   ): Promise<InsertOneResult<T>>;
   insertOne(
     doc: OptionalUnlessRequiredId<T>,
-    options?: { explain?: ExplainVerbosity },
+    options?: InsertOneOptions,
   ): Promise<InsertOneResult<T> | ExplainResult<InsertOneResult<T>>> {
     return this.writes.insertOne(doc, options);
   }

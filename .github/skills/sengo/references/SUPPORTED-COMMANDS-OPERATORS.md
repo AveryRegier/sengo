@@ -51,6 +51,10 @@ predicates alongside it to minimize S3 document fetches.
 - `$regex` accepts string patterns or `RegExp` values. `$options` supports `i`, `m`, `s`, and `x`; inline `i` case toggles are supported. Matching applies only to strings and immediate string elements of arrays.
 - `$regex` and direct `RegExp` values can use matching single-field, compound lookup-key, and compound final-field indexes. Unindexed regex predicates are evaluated after document load.
 - `$not` supports other supported field operators, including `$regex` and direct `RegExp` values.
+- Unsupported query operators throw `MongoNotImplementedError` before document
+  loading. Explain mode reports them as unimplemented with
+  `appliedAt: 'notApplied'`. This includes bitwise, `$jsonSchema`, `$where`,
+  and geospatial query operators.
 
 ## Supported Update Operators
 
@@ -69,6 +73,8 @@ predicates alongside it to minimize S3 document fetches.
   - `documents` must be a non-empty array
   - `options.ordered` defaults to `true`; `false` continues after duplicate-key errors
   - `options.explain`
+- `bypassDocumentValidation: true` is unsupported on write options and throws
+  `MongoNotImplementedError` before the operation. `false` is ignored.
 - `bulkWrite(operations, options?)`
   - operations must be a non-empty array
   - supported operations: `insertOne`, `updateOne`, `updateMany`, `replaceOne`, `deleteOne`, and `deleteMany`

@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import { QueryOptimizer } from '../queryOptimizer';
 import { getOperator, operatorExpressionEntries } from './index';
+import { getDocumentOperator } from './logical';
 import { norIndexPredicates } from './nor';
 import { isRegularExpression } from './regex';
 
@@ -21,6 +22,16 @@ export function describeQueryExpressions(
   const fieldIsIndexed =
     Object.prototype.hasOwnProperty.call(indexPredicates, field) &&
     isDeepStrictEqual(indexValue, value);
+
+  if (field.startsWith('$') && !getDocumentOperator(field)) {
+    return [queryStat(
+      field,
+      field,
+      false,
+      'notApplied',
+      `unsupported operator ${field} in Sengo`,
+    )];
+  }
 
   if (field === '$expr') {
     return [queryStat(field, field, true, 'postLoad', 'expression evaluated after load')];

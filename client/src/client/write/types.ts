@@ -5,6 +5,7 @@ import type { ExplainVerbosity } from '../explain';
 
 export type UpdateOptions = {
   upsert?: boolean;
+  bypassDocumentValidation?: boolean;
   explain?: ExplainVerbosity;
 };
 
@@ -21,6 +22,12 @@ export type ReplaceResult = UpdateResult;
 
 export type InsertManyOptions = {
   ordered?: boolean;
+  bypassDocumentValidation?: boolean;
+  explain?: ExplainVerbosity;
+};
+
+export type InsertOneOptions = {
+  bypassDocumentValidation?: boolean;
   explain?: ExplainVerbosity;
 };
 
@@ -73,6 +80,7 @@ export type BulkWriteOperation<T = Record<string, any>> =
 
 export type BulkWriteOptions = {
   ordered?: boolean;
+  bypassDocumentValidation?: boolean;
 };
 
 export type BulkWriteResult = {
