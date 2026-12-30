@@ -1,9 +1,9 @@
-import { notImplementedMongo } from '../../../utils';
-import type { Order } from '../../../types';
-import { MongoServerError } from '../../../errors';
+import { notImplementedMongo } from '../../../../utils';
+import { MongoServerError } from '../../../../errors';
 import { isDeepStrictEqual } from 'node:util';
 
-export type OperatorResolver = (name: string) => BaseOperator<any, any> | undefined;
+export type OperatorResolver =
+  (name: string) => BaseOperator<unknown, unknown> | undefined;
 
 export type FieldPathMatchContext = {
   values: readonly unknown[];
@@ -25,7 +25,7 @@ export type EqualityIndexPlan = {
   coversExpression: boolean;
 };
 
-export abstract class BaseOperator<TValue = any, TQueryValue = TValue> {
+export abstract class BaseOperator<TValue = unknown, TQueryValue = unknown> {
   abstract readonly name: string;
   readonly canApplyAt: 'index' | 'postLoad' = 'index';
 
@@ -47,13 +47,13 @@ export abstract class BaseOperator<TValue = any, TQueryValue = TValue> {
     return this.compare(left, right);
   }
 
-  requiresPostLoad(_queryValue: unknown): boolean {
+  requiresPostLoad(_queryValue: TQueryValue): boolean {
     return this.canApplyAt === 'postLoad';
   }
 
   indexPredicate(
     _expression: Record<string, unknown>,
-    queryValue: unknown,
+    queryValue: TQueryValue,
     _fieldKey?: string,
   ): OperatorIndexPredicate {
     const residual = this.requiresPostLoad(queryValue);
@@ -63,16 +63,16 @@ export abstract class BaseOperator<TValue = any, TQueryValue = TValue> {
     };
   }
 
-  equalityIndexPlan(_queryValue: unknown): EqualityIndexPlan | undefined {
+  equalityIndexPlan(_queryValue: TQueryValue): EqualityIndexPlan | undefined {
     return undefined;
   }
 
-  literalEqualityValue(_queryValue: unknown): { value: unknown } | undefined {
+  literalEqualityValue(_queryValue: TQueryValue): { value: unknown } | undefined {
     return undefined;
   }
 
   idLookup(
-    _queryValue: unknown,
+    _queryValue: TQueryValue,
     _expression?: Record<string, unknown>,
   ): OperatorIdLookup | undefined {
     return undefined;
@@ -80,7 +80,7 @@ export abstract class BaseOperator<TValue = any, TQueryValue = TValue> {
 
   appliedAtIndex(
     indexValue: unknown,
-    queryValue: unknown,
+    queryValue: TQueryValue,
   ): boolean {
     return indexValue !== null &&
       typeof indexValue === 'object' &&
@@ -120,7 +120,10 @@ export abstract class BaseOperator<TValue = any, TQueryValue = TValue> {
 
   validate(_queryValue: unknown): void {}
 
-  validateExpression(_expression: Record<string, unknown>, operand: unknown): void {
+  validateExpression(
+    _expression: Record<string, unknown>,
+    operand: TQueryValue,
+  ): void {
     this.validate(operand);
   }
 

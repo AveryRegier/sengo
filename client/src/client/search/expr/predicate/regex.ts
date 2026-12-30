@@ -1,4 +1,4 @@
-import { MongoServerError } from '../../../errors';
+import { MongoServerError } from '../../../../errors';
 import { BaseOperator } from './operator';
 
 const supportedFlags = new Set(['i', 'm', 's', 'x']);
@@ -42,7 +42,10 @@ export function matchesRegex(value: unknown, operand: unknown): boolean {
   return candidates.some(candidate => typeof candidate === 'string' && regex.test(candidate));
 }
 
-export class RegexOperator extends BaseOperator {
+export class RegexOperator extends BaseOperator<
+  unknown,
+  string | RegExp | RegexOperatorOperand
+> {
   readonly name = '$regex';
   readonly canApplyAt = 'index' as const;
 

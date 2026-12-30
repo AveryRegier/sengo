@@ -9,8 +9,8 @@ import {
   validateQueryExpression,
 } from './expr';
 import { norIndexPredicates, validateNor } from './expr/logical/nor';
-import { isOperatorRecord } from './expr/operator';
-import type { OperatorIdLookup } from './expr/operator';
+import { isOperatorRecord } from './expr/predicate/operator';
+import type { OperatorIdLookup } from './expr/predicate/operator';
 
 export type QueryIdLookup = OperatorIdLookup;
 

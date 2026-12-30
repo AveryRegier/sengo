@@ -1,11 +1,11 @@
-import { MongoServerError } from '../../../errors';
-import { resolveFieldPath } from '../../../util/fieldPath';
-import { isOperatorRecord, type OperatorResolver, BaseOperator } from './operator';
-import { normalizeRegexExpression } from './regex';
+import { MongoServerError } from '../../../../../errors';
+import { resolveFieldPath } from '../../../../../util/fieldPath';
+import { isOperatorRecord, type OperatorResolver, BaseOperator } from '../operator';
+import { normalizeRegexExpression } from '../regex';
 
 type Query = Record<string, unknown>;
 
-export class ElemMatchOperator extends BaseOperator {
+export class ElemMatchOperator extends BaseOperator<unknown[], Query> {
   readonly name = '$elemMatch';
   readonly canApplyAt = 'postLoad' as const;
 

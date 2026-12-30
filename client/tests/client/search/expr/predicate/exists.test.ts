@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { ExistsOperator } from '../../../../src/client/search/expr/exists';
+import { ExistsOperator } from '../../../../../src/client/search/expr/predicate/exists';
 
 describe('ExistsOperator', () => {
   const op = new ExistsOperator();

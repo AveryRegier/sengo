@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { NinOperator } from '../../../../src/client/search/expr/nin';
+import { NinOperator } from '../../../../../../src/client/search/expr/predicate/membership/nin';
 
 describe('NinOperator', () => {
   const op = new NinOperator();

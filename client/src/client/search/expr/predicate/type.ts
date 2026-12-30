@@ -1,6 +1,7 @@
 import { BaseOperator } from './operator';
 
 type SupportedType = 'array' | 'bool' | 'null' | 'number' | 'object' | 'string';
+type TypeOperand = string | number | Array<string | number>;
 
 const typeAliases: Readonly<Record<string, SupportedType>> = {
   array: 'array',
@@ -19,7 +20,7 @@ const numericTypes: Readonly<Record<number, SupportedType>> = {
   10: 'null',
 };
 
-export class TypeOperator extends BaseOperator {
+export class TypeOperator extends BaseOperator<unknown, TypeOperand> {
   readonly name = '$type';
   readonly canApplyAt = 'postLoad' as const;
 

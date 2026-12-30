@@ -2,7 +2,7 @@ import { BaseOperator } from './operator';
 
 export type ModOperands = [number, number];
 
-export class ModOperator extends BaseOperator {
+export class ModOperator extends BaseOperator<number, ModOperands> {
   readonly name = '$mod';
   readonly canApplyAt = 'index' as const;
 

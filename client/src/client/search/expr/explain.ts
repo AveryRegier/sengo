@@ -3,7 +3,7 @@ import { QueryOptimizer } from '../queryOptimizer';
 import { getOperator, operatorExpressionEntries } from './index';
 import { getDocumentOperator } from './logical';
 import { norIndexPredicates } from './logical/nor';
-import { isRegularExpression } from './regex';
+import { isRegularExpression } from './predicate/regex';
 
 type QueryExpressionStat = {
   field: string;

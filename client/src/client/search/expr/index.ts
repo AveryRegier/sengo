@@ -1,28 +1,31 @@
-import { BaseOperator } from './operator';
-import { EqOperator } from './comparison/eq';
-import { NeOperator } from './comparison/ne';
-import { GtOperator } from './comparison/gt';
-import { GteOperator } from './comparison/gte';
-import { LtOperator } from './comparison/lt';
-import { LteOperator } from './comparison/lte';
-import { InOperator } from './in';
-import { NinOperator } from './nin';
-import { ExistsOperator } from './exists';
-import { NotOperator } from './logical/not';
-import { AllOperator } from './all';
-import { SizeOperator } from './size';
-import { ElemMatchOperator } from './elemMatch';
-import { TypeOperator } from './type';
-import { RegexOperator } from './regex';
-import { ModOperator } from './mod';
+import { BaseOperator } from './predicate/operator';
+import { EqOperator } from './predicate/comparison/eq';
+import { NeOperator } from './predicate/comparison/ne';
+import { GtOperator } from './predicate/comparison/gt';
+import { GteOperator } from './predicate/comparison/gte';
+import { LtOperator } from './predicate/comparison/lt';
+import { LteOperator } from './predicate/comparison/lte';
+import { InOperator } from './predicate/membership/in';
+import { NinOperator } from './predicate/membership/nin';
+import { ExistsOperator } from './predicate/exists';
+import { NotOperator } from './predicate/not';
+import { AllOperator } from './predicate/membership/all';
+import { SizeOperator } from './predicate/array/size';
+import { ElemMatchOperator } from './predicate/array/elemMatch';
+import { TypeOperator } from './predicate/type';
+import { RegexOperator } from './predicate/regex';
+import { ModOperator } from './predicate/mod';
 import { QueryExpressionEvaluator } from './queryExpression';
 import {
   isOperatorRecord,
   type EqualityIndexPlan,
   type FieldPathMatchContext,
   type OperatorIdLookup,
-} from './operator';
-import { normalizeRegexExpression, validateRegexExpression } from './regex';
+} from './predicate/operator';
+import {
+  normalizeRegexExpression,
+  validateRegexExpression,
+} from './predicate/regex';
 
 export {
   BaseOperator,

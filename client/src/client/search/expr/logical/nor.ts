@@ -1,6 +1,6 @@
 import { MongoInvalidArgumentError, MongoNotImplementedError } from '../../../../errors';
 import { getOperator, operatorExpressionEntries, validateOperatorExpression } from '../index';
-import { getNotIndexPredicate } from './not';
+import { getNotIndexPredicate } from '../predicate/not';
 import {
   ArrayDocumentOperator,
   type DocumentMatcher,

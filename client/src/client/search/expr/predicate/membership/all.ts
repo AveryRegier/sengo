@@ -1,7 +1,7 @@
-import { BaseOperator } from './operator';
-import { isOperatorRecord, type OperatorResolver } from './operator';
+import { BaseOperator } from '../operator';
+import { isOperatorRecord, type OperatorResolver } from '../operator';
 
-export class AllOperator extends BaseOperator {
+export class AllOperator extends BaseOperator<unknown, unknown[]> {
   readonly name = '$all';
   readonly canApplyAt = 'postLoad' as const;
 

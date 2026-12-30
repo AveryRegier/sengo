@@ -1,10 +1,10 @@
-import { BaseOperator } from './operator';
-import { matchesRegex } from './regex';
+import { BaseOperator } from '../operator';
+import { matchesRegex } from '../regex';
 
-export class InOperator extends BaseOperator {
+export class InOperator extends BaseOperator<unknown, unknown[]> {
   readonly name = '$in';
 
-  requiresPostLoad(queryValue: unknown): boolean {
+  requiresPostLoad(queryValue: unknown[]): boolean {
     return this.containsRegularExpression(queryValue);
   }
 

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { InOperator } from '../../../../src/client/search/expr/in';
+import { InOperator } from '../../../../../../src/client/search/expr/predicate/membership/in';
 
 describe('InOperator', () => {
   const op = new InOperator();

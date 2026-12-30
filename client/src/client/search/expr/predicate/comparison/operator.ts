@@ -3,8 +3,8 @@ import { isDeepStrictEqual } from 'node:util';
 import type {
   ExpressionContext,
   ExpressionOperator,
-} from '../expressionOperator';
-import { expressionError } from '../expressionOperator';
+} from '../../expressionOperator';
+import { expressionError } from '../../expressionOperator';
 
 export abstract class ComparisonOperator<
   TValue = unknown,
@@ -31,7 +31,7 @@ export abstract class ComparisonOperator<
 export class ComparisonExpressionOperator implements ExpressionOperator {
   constructor(
     readonly name: string,
-    private readonly operator: BaseOperator<any, any>,
+    private readonly operator: BaseOperator<unknown, unknown>,
   ) {}
 
   children(operand: unknown): unknown[] {

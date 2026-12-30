@@ -1,7 +1,6 @@
 import { resolveFieldPath } from '../../../util/fieldPath';
-import type { BaseOperator } from './operator';
+import type { BaseOperator } from './predicate/operator';
 import type {
-  ExpressionContext,
   ExpressionOperator,
 } from './expressionOperator';
 import { expressionError } from './expressionOperator';
@@ -12,42 +11,14 @@ import { modExpressionOperator } from './arithmetic/mod';
 import { absExpressionOperator } from './arithmetic/abs';
 import { sumExpressionOperator } from './arithmetic/sum';
 import { multiplyExpressionOperator } from './arithmetic/multiply';
-import { ComparisonExpressionOperator } from './comparison/operator';
+import { ComparisonExpressionOperator } from './predicate/comparison/operator';
+import { condExpressionOperator } from './conditional/cond';
 
-class ConditionalExpressionOperator implements ExpressionOperator {
-  readonly name = '$cond';
-
-  children(operand: unknown): unknown[] {
-    this.validate(operand);
-    return [operand.if, operand.then, operand.else];
-  }
-
-  evaluate(operand: unknown, context: ExpressionContext): unknown {
-    this.validate(operand);
-    const branch = context.evaluator.evaluate(context.document, operand.if)
-      ? operand.then
-      : operand.else;
-    return context.evaluator.evaluate(context.document, branch);
-  }
-
-  validate(operand: unknown): asserts operand is {
-    if: unknown;
-    then: unknown;
-    else: unknown;
-  } {
-    if (operand === null || typeof operand !== 'object' || Array.isArray(operand) ||
-      !Object.prototype.hasOwnProperty.call(operand, 'if') ||
-      !Object.prototype.hasOwnProperty.call(operand, 'then') ||
-      !Object.prototype.hasOwnProperty.call(operand, 'else')) {
-      throw expressionError(17080, 'Expression $cond requires if, then, and else');
-    }
-  }
-}
 export class QueryExpressionEvaluator {
   private static readonly comparisonNames = new Set(['$eq', '$gt', '$gte']);
 
   private readonly specialOperators: Record<string, ExpressionOperator> = {
-    $cond: new ConditionalExpressionOperator(),
+    $cond: condExpressionOperator,
     $multiply: multiplyExpressionOperator,
     $add: addExpressionOperator,
     $subtract: subtractExpressionOperator,
@@ -61,7 +32,7 @@ export class QueryExpressionEvaluator {
 
   constructor(
     private readonly resolveOperator:
-      (name: string) => BaseOperator<any, any> | undefined,
+      (name: string) => BaseOperator<unknown, unknown> | undefined,
   ) {}
 
   evaluate(document: Record<string, unknown>, expression: unknown): unknown {

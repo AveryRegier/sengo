@@ -1,7 +1,7 @@
 import { MongoInvalidArgumentError } from '../../../../errors';
-import { BaseOperator } from '../operator';
-import type { FieldPathMatchContext, OperatorResolver } from '../operator';
-import { isRegularExpression, normalizeRegexExpression } from '../regex';
+import { BaseOperator } from './operator';
+import type { FieldPathMatchContext, OperatorResolver } from './operator';
+import { isRegularExpression, normalizeRegexExpression } from './regex';
 
 export function validateNotExpression(value: unknown): asserts value is Record<string, unknown> {
   if (isRegularExpression(value)) return;
@@ -48,7 +48,10 @@ export function getNotIndexPredicate(value: unknown): { $eq: string | number | b
   return undefined;
 }
 
-export class NotOperator extends BaseOperator<unknown, unknown> {
+export class NotOperator extends BaseOperator<
+  unknown,
+  Record<string, unknown> | RegExp
+> {
   readonly name = '$not';
 
   constructor(private readonly resolveOperator: OperatorResolver) {

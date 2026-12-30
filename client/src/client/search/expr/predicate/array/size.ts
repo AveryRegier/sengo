@@ -1,6 +1,6 @@
-import { BaseOperator } from './operator';
+import { BaseOperator } from '../operator';
 
-export class SizeOperator extends BaseOperator {
+export class SizeOperator extends BaseOperator<unknown[], number> {
   readonly name = '$size';
   readonly canApplyAt = 'postLoad' as const;
 

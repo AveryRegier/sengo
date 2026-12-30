@@ -1,5 +1,5 @@
 import { getOperator, matchesFieldPathExpression, matchesQueryValue } from './expr/index';
-import { isOperatorRecord } from './expr/operator';
+import { isOperatorRecord } from './expr/predicate/operator';
 import { resolveFieldPath } from '../../util/fieldPath';
 
 /**

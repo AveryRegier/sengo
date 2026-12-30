@@ -1,12 +1,12 @@
-import { BaseOperator } from './operator';
-import type { FieldPathMatchContext } from './operator';
-import { equalValues } from './comparison/ne';
-import { isRegularExpression, matchesRegex } from './regex';
+import { BaseOperator } from '../operator';
+import type { FieldPathMatchContext } from '../operator';
+import { equalValues } from '../comparison/ne';
+import { isRegularExpression, matchesRegex } from '../regex';
 
-export class NinOperator extends BaseOperator {
+export class NinOperator extends BaseOperator<unknown, unknown[]> {
   readonly name = '$nin';
 
-  requiresPostLoad(queryValue: unknown): boolean {
+  requiresPostLoad(queryValue: unknown[]): boolean {
     return this.containsRegularExpression(queryValue);
   }
 

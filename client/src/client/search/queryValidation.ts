@@ -1,7 +1,7 @@
 import { MongoNotImplementedError } from '../../errors';
 import { getOperator } from './expr/index';
 import { getDocumentOperator } from './expr/logical';
-import { isOperatorRecord } from './expr/operator';
+import { isOperatorRecord } from './expr/predicate/operator';
 
 const nestedQueryOperators = new Set(['$and', '$or', '$nor']);
 

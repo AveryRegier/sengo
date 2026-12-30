@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
 import { MongoServerError } from '../../../errors';
-import { isOperatorRecord } from '../../search/expr/operator';
+import { isOperatorRecord } from '../../search/expr/predicate/operator';
 import { matchesQueryValue } from '../../search/expr';
 import type { UpdateOperator } from './operator';
 

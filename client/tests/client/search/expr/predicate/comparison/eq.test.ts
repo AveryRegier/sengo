@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { EqOperator } from '../../../../../src/client/search/expr/comparison/eq';
+import { EqOperator } from '../../../../../../src/client/search/expr/predicate/comparison/eq';
 
 describe('EqOperator', () => {
   const op = new EqOperator();

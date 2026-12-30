@@ -21,7 +21,10 @@ import { FindOptions } from '../../index.js';
 import { addContext } from 'clox';
 import type { ExplainSink } from '../../client/explain.js';
 import { getOperator } from '../../client/search/expr/index.js';
-import { isRegularExpression, matchesRegex } from '../../client/search/expr/regex.js';
+import {
+  isRegularExpression,
+  matchesRegex,
+} from '../../client/search/expr/predicate/regex.js';
 import { matchesDocument } from '../../client/search/queryFilter.js';
 import { Timestamp } from 'bson';
 import { QueryOptimizer } from '../../client/search/queryOptimizer.js';

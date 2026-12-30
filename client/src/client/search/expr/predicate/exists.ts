@@ -1,7 +1,7 @@
 import { BaseOperator } from './operator';
 import type { FieldPathMatchContext } from './operator';
 
-export class ExistsOperator extends BaseOperator {
+export class ExistsOperator extends BaseOperator<unknown, boolean> {
   readonly name = '$exists';
 
   match(foundValue: any, queryValue: any): boolean {
