@@ -109,6 +109,7 @@ import { allElementsTrueExpressionOperator } from './set/allElementsTrue';
 import { anyElementTrueExpressionOperator } from './set/anyElementTrue';
 import { setDifferenceExpressionOperator } from './set/setDifference';
 import { setEqualsExpressionOperator } from './set/setEquals';
+import { setIntersectionExpressionOperator } from './set/setIntersection';
 
 const REMOVE_VARIABLE = Symbol('REMOVE');
 
@@ -227,6 +228,7 @@ export class QueryExpressionEvaluator {
     $anyElementTrue: anyElementTrueExpressionOperator,
     $setDifference: setDifferenceExpressionOperator,
     $setEquals: setEqualsExpressionOperator,
+    $setIntersection: setIntersectionExpressionOperator,
   };
 
   private readonly comparisonOperators = new Map<string, ComparisonExpressionOperator>();
