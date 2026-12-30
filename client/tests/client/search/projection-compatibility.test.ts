@@ -180,7 +180,7 @@ describe('dotted and array projection compatibility', () => {
       scores: [95, 61],
     }]);
     expect(skipped).toEqual([{
-      _id: 'journal',
+      ...items[0],
       scores: [91, 88, 95],
     }]);
     expect(zero).toEqual([{ ...items[0], scores: [] }]);
