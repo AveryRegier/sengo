@@ -18,17 +18,9 @@ export class CondExpressionOperator extends ConditionalExpressionOperator<
     operand: ConditionalOperand,
     context: ExpressionContext,
   ): unknown {
-    const condition = context.evaluator.evaluate(
-      context.document,
-      operand.if,
-    );
+    const condition = context.evaluate(operand.if);
     const branch = condition ? operand.then : operand.else;
-    return context.evaluator.evaluate(
-      context.document,
-      branch,
-      context.variables,
-      true,
-    );
+    return context.evaluate(branch);
   }
 
   protected normalize(operand: unknown): ConditionalOperand {

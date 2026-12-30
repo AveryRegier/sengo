@@ -1,11 +1,12 @@
 import { MongoServerError } from '../../../errors';
-import type { QueryExpressionEvaluator } from './queryExpression';
 
 export type ExpressionContext = {
-  document: Record<string, unknown>;
-  evaluator: QueryExpressionEvaluator;
   variables: Readonly<Record<string, unknown>>;
   nested: boolean;
+  evaluate(
+    expression: unknown,
+    variables?: Readonly<Record<string, unknown>>,
+  ): unknown;
 };
 
 export interface ExpressionOperator {

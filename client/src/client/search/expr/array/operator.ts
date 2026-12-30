@@ -40,14 +40,7 @@ export function evaluated(
   context: ExpressionContext,
   expressions: readonly unknown[],
 ): unknown[] {
-  return expressions.map(expression =>
-    context.evaluator.evaluate(
-      context.document,
-      expression,
-      context.variables,
-      true,
-    ),
-  );
+  return expressions.map(expression => context.evaluate(expression));
 }
 
 export function evaluateExpression(
@@ -55,7 +48,7 @@ export function evaluateExpression(
   expression: unknown,
   variables = context.variables,
 ): unknown {
-  return context.evaluator.evaluate(context.document, expression, variables, true);
+  return context.evaluate(expression, variables);
 }
 
 export function withVariable(

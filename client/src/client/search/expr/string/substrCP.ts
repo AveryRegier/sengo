@@ -22,12 +22,7 @@ class SubstrCpExpressionOperator
     context: ExpressionContext,
   ): unknown {
     const [rawInput, rawStart, rawCount] = operand.map(value =>
-      context.evaluator.evaluate(
-        context.document,
-        value,
-        context.variables,
-        true,
-      ),
+      context.evaluate(value),
     );
     const input = isNullish(rawInput)
       ? ''

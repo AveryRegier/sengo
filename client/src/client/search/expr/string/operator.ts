@@ -40,14 +40,7 @@ export function evaluated(
   context: ExpressionContext,
   operands: unknown[],
 ): unknown[] {
-  return operands.map(operand =>
-    context.evaluator.evaluate(
-      context.document,
-      operand,
-      context.variables,
-      true,
-    ),
-  );
+  return operands.map(operand => context.evaluate(operand));
 }
 
 export function isNullish(value: unknown): value is null | undefined {

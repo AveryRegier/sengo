@@ -163,10 +163,17 @@ export class QueryExpressionEvaluator {
     const [name, operand] = expressionEntries[0];
     const operator = this.getOperator(name);
     return operator.evaluate(operand, {
-      document,
-      evaluator: this,
       variables,
       nested,
+      evaluate: (
+        childExpression,
+        childVariables = variables,
+      ) => this.evaluate(
+        document,
+        childExpression,
+        childVariables,
+        true,
+      ),
     });
   }
 

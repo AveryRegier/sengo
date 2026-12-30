@@ -18,12 +18,7 @@ class ConcatExpressionOperator
   ): unknown {
     let result = '';
     for (const expression of operand) {
-      const value = context.evaluator.evaluate(
-        context.document,
-        expression,
-        context.variables,
-        true,
-      );
+      const value = context.evaluate(expression);
       if (isNullish(value)) return null;
       if (typeof value !== 'string') {
         throw expressionError(

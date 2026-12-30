@@ -55,12 +55,7 @@ export class ComparisonExpressionOperator implements ExpressionOperator {
 
   evaluate(operand: unknown, context: ExpressionContext): unknown {
     const [left, right] = this.children(operand).map(argument =>
-      context.evaluator.evaluate(
-        context.document,
-        argument,
-        context.variables,
-        true,
-      ),
+      context.evaluate(argument),
     );
     return this.operator.expression(left, right);
   }

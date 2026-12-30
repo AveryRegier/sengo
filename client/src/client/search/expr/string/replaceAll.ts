@@ -26,12 +26,7 @@ class ReplaceAllExpressionOperator
     context: ExpressionContext,
   ): unknown {
     const values = this.childrenOf(operand).map(value =>
-      context.evaluator.evaluate(
-        context.document,
-        value,
-        context.variables,
-        true,
-      ),
+      context.evaluate(value),
     );
     const [input, find, replacement] = values;
     this.requireString(input, 'input', 51746);
