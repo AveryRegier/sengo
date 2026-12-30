@@ -6,6 +6,7 @@ import type {
 } from '../expressionOperator';
 import { expressionError } from '../expressionOperator';
 import { bsonTypeName } from '../string/operator';
+import { bsonSortComparator } from '../../../../util/bsonSort';
 
 export abstract class ArrayExpressionOperator<TOperand>
   implements ExpressionOperator {
@@ -117,24 +118,9 @@ export function requireUnaryOperand(
 }
 
 export function compareUnknown(left: unknown, right: unknown): number {
-  if (isDeepStrictEqual(left, right)) return 0;
-  if (left === undefined || left === null) return -1;
-  if (right === undefined || right === null) return 1;
-  if (left instanceof Date && right instanceof Date) {
-    return left.getTime() - right.getTime();
-  }
-  if (typeof left === 'number' && typeof right === 'number') {
-    return left - right;
-  }
-  if (typeof left === 'string' && typeof right === 'string') {
-    return left < right ? -1 : 1;
-  }
-  if (typeof left === 'boolean' && typeof right === 'boolean') {
-    return left === right ? 0 : left ? 1 : -1;
-  }
-  const leftText = `${bsonTypeName(left)}:${JSON.stringify(left)}`;
-  const rightText = `${bsonTypeName(right)}:${JSON.stringify(right)}`;
-  return leftText < rightText ? -1 : 1;
+  return isDeepStrictEqual(left, right)
+    ? 0
+    : bsonSortComparator.compare(left, right);
 }
 
 export function fieldValue(document: unknown, path: string): unknown {

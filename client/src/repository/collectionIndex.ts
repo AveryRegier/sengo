@@ -14,6 +14,7 @@ import {
   matchesRegex,
 } from '../client/search/expr/predicate/regex';
 import { isDeepStrictEqual } from 'node:util';
+import { bsonSortComparator } from '../util/bsonSort';
 
 function areIndexValuesEqual(left: unknown, right: unknown): boolean {
   return encodeUniqueIndexValue(left) === encodeUniqueIndexValue(right);
@@ -210,19 +211,16 @@ export class IndexEntry {
   }
 
   private compareValues(a: any, b: any): number {
-    // Handle undefined values (put at end)
     if (a === undefined && b === undefined) return 0;
     if (a === undefined) return 1;
     if (b === undefined) return -1;
-    
-    // Compare values
+
     let comparison = 0;
     if (a < b) comparison = -1;
     else if (a > b) comparison = 1;
-    
-    // Apply sort order from the last key (the sorting key in compound indexes)
-    const sortKeyOrder = this.keys.length > 1 ? this.keys[this.keys.length - 1].order : 1;
-    return sortKeyOrder === -1 ? -comparison : comparison;
+    const sortKeyOrder = this.keys.length > 1 &&
+      this.keys[this.keys.length - 1].order === -1 ? -1 : 1;
+    return comparison * sortKeyOrder;
   }
 
   public remove(id: string, recordMutation = true): boolean {
@@ -555,12 +553,7 @@ export abstract class BaseCollectionIndex implements CollectionIndex {
     const ordered = [...keys].sort((left, right) => {
       const leftValue = decodeSortIndexValue(left);
       const rightValue = decodeSortIndexValue(right);
-      if (leftValue === null && rightValue === null) return 0;
-      if (leftValue === null) return -1;
-      if (rightValue === null) return 1;
-      if (leftValue < rightValue) return -1;
-      if (leftValue > rightValue) return 1;
-      return 0;
+      return bsonSortComparator.compare(leftValue, rightValue);
     });
     return direction === -1 ? ordered.reverse() : ordered;
   }
@@ -593,7 +586,7 @@ export abstract class BaseCollectionIndex implements CollectionIndex {
       typeof finalFieldQuery === 'object' &&
       !Array.isArray(finalFieldQuery) &&
       Object.prototype.hasOwnProperty.call(finalFieldQuery, '$mod');
-    const valuesSafe = this.keys.length > 1 && !finalField.includes('.') && !this.finalFieldUnsafe &&
+    const valuesSafe = this.keys.length > 1 && !this.finalFieldUnsafe &&
       candidates.every(candidate =>
         candidate.hasSortValue &&
         (!finalFieldUsesMod || candidate.hasCompleteSortValues));
@@ -612,7 +605,7 @@ export abstract class BaseCollectionIndex implements CollectionIndex {
       : candidates;
     const sortFields = Object.keys(options?.sort ?? {});
     const sortById = sortFields.length === 1 && sortFields[0] === '_id';
-    const sortByFinal = valuesSafe && !finalField.includes('.') && sortFields.length === 1 &&
+    const sortByFinal = valuesSafe && sortFields.length === 1 &&
       sortFields[0] === finalField;
     const sortBySingleIndex = this.keys.length === 1 && sortFields.length === 1 &&
       sortFields[0] === finalField;
@@ -621,16 +614,20 @@ export abstract class BaseCollectionIndex implements CollectionIndex {
     // null/empty state as persisted entries. Avoiding full scans keeps S3 read cost
     // bounded, even though MongoDB can distinguish every missing-value case.
     const canUseStoredOrder = !valuesSafe && !this.finalFieldUnsafe && this.keys.length > 1 &&
-      !finalField.includes('.') && sortFields.length === 1 && sortFields[0] === finalField &&
+      sortFields.length === 1 && sortFields[0] === finalField &&
       sortFields[0] !== '_id' && (indexOrder === 1 || indexOrder === -1);
     const sortByStoredOrder = canUseStoredOrder && entries.length === 1;
     const ordered = sortById || sortByFinal || sortBySingleIndex || sortByStoredOrder;
     if (sortById || sortByFinal) {
       const direction = options!.sort![sortFields[0]];
       filtered.sort((a, b) => {
-        const left = (sortById ? a.id : a.sortValue) as string | number;
-        const right = (sortById ? b.id : b.sortValue) as string | number;
-        return left < right ? -direction : left > right ? direction : 0;
+        const left = sortById
+          ? a.id
+          : bsonSortComparator.extreme(a.sortValues, direction);
+        const right = sortById
+          ? b.id
+          : bsonSortComparator.extreme(b.sortValues, direction);
+        return bsonSortComparator.compare(left, right) * direction;
       });
     } else if (sortByStoredOrder && options!.sort![finalField] !== indexOrder) {
       filtered.reverse();
