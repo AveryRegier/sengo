@@ -105,6 +105,7 @@ import { atanhExpressionOperator } from './math/atanh';
 import { atan2ExpressionOperator } from './math/atan2';
 import { degreesToRadiansExpressionOperator } from './math/degreesToRadians';
 import { radiansToDegreesExpressionOperator } from './math/radiansToDegrees';
+import { allElementsTrueExpressionOperator } from './set/allElementsTrue';
 
 const REMOVE_VARIABLE = Symbol('REMOVE');
 
@@ -219,6 +220,7 @@ export class QueryExpressionEvaluator {
     $atan2: atan2ExpressionOperator,
     $degreesToRadians: degreesToRadiansExpressionOperator,
     $radiansToDegrees: radiansToDegreesExpressionOperator,
+    $allElementsTrue: allElementsTrueExpressionOperator,
   };
 
   private readonly comparisonOperators = new Map<string, ComparisonExpressionOperator>();
