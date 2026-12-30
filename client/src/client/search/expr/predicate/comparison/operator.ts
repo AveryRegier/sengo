@@ -16,15 +16,29 @@ export abstract class ComparisonOperator<
   ): boolean;
 
   match(foundValue: TValue, queryValue: TQueryValue): boolean {
-    return this.compareValues(foundValue, queryValue);
+    return haveComparableTypes(foundValue, queryValue) &&
+      this.compareValues(foundValue, queryValue);
   }
 
   compare(actualValue: TValue, queryValue: TQueryValue): boolean {
-    return this.compareValues(actualValue, queryValue);
+    return haveComparableTypes(actualValue, queryValue) &&
+      this.compareValues(actualValue, queryValue);
   }
 
   expression(left: TValue, right: TQueryValue): boolean {
     return this.compareValues(left, right);
+  }
+
+  matchFieldPathValues(
+    fieldValues: readonly unknown[],
+    queryValue: TQueryValue,
+    _fieldKey?: string,
+  ): boolean {
+    return fieldValues.some(value =>
+      Array.isArray(value)
+        ? value.some(item => this.match(item as TValue, queryValue))
+        : this.match(value as TValue, queryValue),
+    );
   }
 }
 
@@ -66,3 +80,14 @@ export type ComparableValue =
   | string
   | boolean
   | Date;
+
+function haveComparableTypes(left: unknown, right: unknown): boolean {
+  if (left instanceof Date || right instanceof Date) {
+    return left instanceof Date && right instanceof Date;
+  }
+  return typeof left === typeof right &&
+    left !== null &&
+    right !== null &&
+    !Array.isArray(left) &&
+    !Array.isArray(right);
+}

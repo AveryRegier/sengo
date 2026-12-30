@@ -1,4 +1,4 @@
-import { MongoInvalidArgumentError } from '../../../../errors';
+import { MongoServerError } from '../../../../errors';
 
 export type QueryDocument<T = unknown> = Record<string, T>;
 export type DocumentMatcher<
@@ -44,18 +44,31 @@ export abstract class ArrayDocumentOperator<
   ): boolean;
 
   protected clauses(operand: unknown): TDocument[] {
-    if (!Array.isArray(operand) || operand.length === 0) {
-      throw new MongoInvalidArgumentError(
-        `${this.name} requires a non-empty array of query expressions`,
-      );
-    }
-    return operand.map(clause => {
+    return validateQueryClauses(this.name, operand);
+  }
+}
+
+export function validateQueryClauses<TDocument extends QueryDocument = QueryDocument>(
+  name: string,
+  operand: unknown,
+): TDocument[] {
+  if (!Array.isArray(operand) || operand.length === 0) {
+    throw logicalError(
+      `${name} requires a non-empty array of query expressions`,
+    );
+  }
+  return operand.map(clause => {
       if (clause === null || typeof clause !== 'object' || Array.isArray(clause)) {
-        throw new MongoInvalidArgumentError(
-          `${this.name} expressions must be query objects`,
+        throw logicalError(
+          `${name} expressions must be query objects`,
         );
       }
       return clause as TDocument;
     });
-  }
+}
+
+function logicalError(message: string): MongoServerError {
+  const error = new MongoServerError(message);
+  error.code = 2;
+  return error;
 }

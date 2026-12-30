@@ -1,4 +1,3 @@
-import { MongoInvalidArgumentError } from '../../errors';
 import {
   equalityIndexPlan,
   getOperator,
@@ -9,6 +8,7 @@ import {
   validateQueryExpression,
 } from './expr';
 import { norIndexPredicates, validateNor } from './expr/logical/nor';
+import { validateQueryClauses } from './expr/logical/operator';
 import { isOperatorRecord } from './expr/predicate/operator';
 import type { OperatorIdLookup } from './expr/predicate/operator';
 
@@ -133,13 +133,8 @@ function validateAndExpressions(query: Record<string, any>): void {
       validateNor(value);
       for (const clause of value) validateAndExpressions(clause);
     } else if (field === '$and') {
-      if (!Array.isArray(value) || value.length === 0) {
-        throw new MongoInvalidArgumentError('$and requires a non-empty array of query expressions');
-      }
-      for (const clause of value) {
-        if (!isQueryObject(clause)) {
-          throw new MongoInvalidArgumentError('$and expressions must be query objects');
-        }
+      const clauses = validateQueryClauses('$and', value);
+      for (const clause of clauses) {
         validateAndExpressions(clause);
       }
     } else if (field === '$or' && Array.isArray(value)) {
