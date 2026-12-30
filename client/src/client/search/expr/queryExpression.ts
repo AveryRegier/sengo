@@ -64,6 +64,7 @@ import { dateToStringExpressionOperator } from './date/dateToString';
 import { toDateExpressionOperator } from './date/toDate';
 import { dateToPartsExpressionOperator } from './date/dateToParts';
 import { yearExpressionOperator } from './date/year';
+import { monthExpressionOperator } from './date/month';
 
 const REMOVE_VARIABLE = Symbol('REMOVE');
 
@@ -130,6 +131,7 @@ export class QueryExpressionEvaluator {
     $toDate: toDateExpressionOperator,
     $dateToParts: dateToPartsExpressionOperator,
     $year: yearExpressionOperator,
+    $month: monthExpressionOperator,
   };
 
   private readonly comparisonOperators = new Map<string, ComparisonExpressionOperator>();
