@@ -79,6 +79,7 @@ import { isoDayOfWeekExpressionOperator } from './date/isoDayOfWeek';
 import { andExpressionOperator } from './logical/and';
 import { notExpressionOperator } from './logical/not';
 import { orExpressionOperator } from './logical/or';
+import { ceilExpressionOperator } from './arithmetic/ceil';
 
 const REMOVE_VARIABLE = Symbol('REMOVE');
 
@@ -167,6 +168,7 @@ export class QueryExpressionEvaluator {
     $and: andExpressionOperator,
     $not: notExpressionOperator,
     $or: orExpressionOperator,
+    $ceil: ceilExpressionOperator,
   };
 
   private readonly comparisonOperators = new Map<string, ComparisonExpressionOperator>();
