@@ -15,6 +15,17 @@ import { ComparisonExpressionOperator } from './predicate/comparison/operator';
 import { condExpressionOperator } from './conditional/cond';
 import { ifNullExpressionOperator } from './conditional/ifNull';
 import { switchExpressionOperator } from './conditional/switch';
+import { concatExpressionOperator } from './string/concat';
+import { indexOfCpExpressionOperator } from './string/indexOfCP';
+import { ltrimExpressionOperator } from './string/ltrim';
+import { replaceAllExpressionOperator } from './string/replaceAll';
+import { rtrimExpressionOperator } from './string/rtrim';
+import { strLenCpExpressionOperator } from './string/strLenCP';
+import { substrCpExpressionOperator } from './string/substrCP';
+import { toLowerExpressionOperator } from './string/toLower';
+import { toStringExpressionOperator } from './string/toString';
+import { toUpperExpressionOperator } from './string/toUpper';
+import { trimExpressionOperator } from './string/trim';
 
 export class QueryExpressionEvaluator {
   private static readonly comparisonNames = new Set(['$eq', '$gt', '$gte']);
@@ -30,6 +41,17 @@ export class QueryExpressionEvaluator {
     $mod: modExpressionOperator,
     $abs: absExpressionOperator,
     $sum: sumExpressionOperator,
+    $concat: concatExpressionOperator,
+    $indexOfCP: indexOfCpExpressionOperator,
+    $ltrim: ltrimExpressionOperator,
+    $replaceAll: replaceAllExpressionOperator,
+    $rtrim: rtrimExpressionOperator,
+    $strLenCP: strLenCpExpressionOperator,
+    $substrCP: substrCpExpressionOperator,
+    $toLower: toLowerExpressionOperator,
+    $toString: toStringExpressionOperator,
+    $toUpper: toUpperExpressionOperator,
+    $trim: trimExpressionOperator,
   };
 
   private readonly comparisonOperators = new Map<string, ComparisonExpressionOperator>();
@@ -52,7 +74,10 @@ export class QueryExpressionEvaluator {
     if (
       expression === null ||
       typeof expression !== 'object' ||
-      expression instanceof Date
+      expression instanceof Date ||
+      (
+        typeof (expression as { _bsontype?: unknown })._bsontype === 'string'
+      )
     ) {
       return expression;
     }

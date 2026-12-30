@@ -66,10 +66,14 @@ Skill versioning and update policy are documented in [VERSION.md](./VERSION.md).
 - `$not` negates a supported operator expression, including `$regex` and direct `RegExp` values.
 - `$expr` compares values or field references from one document after load.
   Supported expression operators: `$eq`, `$gt`, `$gte`, `$cond`, `$ifNull`,
-  `$switch`, `$multiply`, `$sum`, `$add`, `$subtract`, `$divide`, `$mod`, and
-  `$abs`. `$cond` supports object and array syntax. `$ifNull` selects the first
+  `$switch`, `$multiply`, `$sum`, `$add`, `$subtract`, `$divide`, `$mod`,
+  `$abs`, `$concat`, `$indexOfCP`, `$ltrim`, `$replaceAll`, `$rtrim`,
+  `$strLenCP`, `$substrCP`, `$toLower`, `$toString`, `$toUpper`, and `$trim`.
+  `$cond` supports object and array syntax. `$ifNull` selects the first
   non-null result. `$switch` selects the first truthy `case` or uses `default`.
-  Companion regular predicates can still use indexes to limit S3 document reads.
+  Trim operators accept `{ input, chars? }`; `$replaceAll` accepts
+  `{ input, find, replacement }`. Companion regular predicates can still use
+  indexes to limit S3 document reads.
 - Direct equality (no operator object) is supported.
 
 Example:
@@ -107,6 +111,14 @@ const quickDesserts = await collection.find({
 const guestFavorites = await collection.find({
   category: 'savory',
   $expr: { $gt: ['$guestScore', '$chefScore'] }
+}).toArray();
+const normalizedNames = await collection.find({
+  $expr: {
+    $eq: [
+      { $trim: { input: { $toLower: '$displayName' } } },
+      'cedar risotto'
+    ]
+  }
 }).toArray();
 ```
 

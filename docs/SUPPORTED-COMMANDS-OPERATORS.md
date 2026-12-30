@@ -309,12 +309,20 @@ These fields are the contract the AI skill should use when deciding whether a qu
 - Evaluates a boolean or expression tree against each loaded document.
 - Supported expression operators in the delivered contract: `$eq`, `$gt`,
   `$gte`, `$cond`, `$ifNull`, `$switch`, `$multiply`, `$sum`, `$add`,
-  `$subtract`, `$divide`, `$mod`, and `$abs`.
+  `$subtract`, `$divide`, `$mod`, `$abs`, `$concat`, `$indexOfCP`, `$ltrim`,
+  `$replaceAll`, `$rtrim`, `$strLenCP`, `$substrCP`, `$toLower`, `$toString`,
+  `$toUpper`, and `$trim`.
 - `$cond` accepts either `{ if, then, else }` or a three-item array.
 - `$ifNull` accepts two or more expressions and returns the first non-null,
   non-missing result.
 - `$switch` accepts a non-empty `branches` array plus an optional `default`.
   Branches run in order and only the selected branch or default is evaluated.
+- String expressions support field references, literals, and nested expressions.
+  `CP` operators count Unicode code points rather than UTF-16 code units.
+- `$trim`, `$ltrim`, and `$rtrim` accept `{ input, chars? }`. The optional
+  character string is a set of code points removed from selected edges.
+- `$replaceAll` accepts `{ input, find, replacement }` and uses exact,
+  case-sensitive, non-normalizing string replacement.
 - Field references use strings beginning with `$`, such as `'$guestScore'`.
 - `$expr` is applied after document loading. Regular companion predicates can still use indexes to reduce candidate documents and S3 reads.
 - Explain reports `$expr` as implemented and applied at `postLoad`.
@@ -322,11 +330,22 @@ These fields are the contract the AI skill should use when deciding whether a qu
 - Test: [client/tests/client/search/find/find-expr.test.ts](../client/tests/client/search/find/find-expr.test.ts)
 - Arithmetic tests:
   [client/tests/client/search/expr/arithmetic](../client/tests/client/search/expr/arithmetic)
+- String-expression tests:
+  [client/tests/client/search/expr/string](../client/tests/client/search/expr/string)
 - Example:
   ```typescript
   collection.find({
     category: 'savory',
     $expr: { $gte: [{ $add: ['$guestScore', '$bonus'] }, 12] }
+  })
+
+  collection.find({
+    $expr: {
+      $eq: [
+        { $trim: { input: { $concat: ['$prefix', ' ', '$name'] } } },
+        'Cedar Risotto'
+      ]
+    }
   })
   ```
 
