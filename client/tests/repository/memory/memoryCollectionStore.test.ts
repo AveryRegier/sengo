@@ -26,16 +26,6 @@ describe('MemoryCollectionStore', () => {
     await expect(store.dropIndex('nonexistent')).resolves.toBeUndefined();
   });
 
-  // Skipped: Index state is not observable/persistent in memory store, only test observable doc behavior
-  it.skip('removes all index data after dropIndex', async () => {
-    /* Skipped: Index state is not observable/persistent in memory store, only test observable doc behavior */
-  });
-
-  // Skipped: Index state is not observable/persistent in memory store, only test observable doc behavior
-  it.skip('removes document ID from old index entry and adds to new one when indexed field changes on update', async () => {
-    /* Skipped: Index state is not observable/persistent in memory store, only test observable doc behavior */
-  });
-
   it('can insert and delete a document by _id', async () => {
     const doc = { _id: 'del1', foo: 123 };
     await store.replaceOne({ _id: doc._id }, doc);
