@@ -99,6 +99,7 @@ import { tanExpressionOperator } from './math/tan';
 import { sinhExpressionOperator } from './math/sinh';
 import { coshExpressionOperator } from './math/cosh';
 import { tanhExpressionOperator } from './math/tanh';
+import { asinhExpressionOperator } from './math/asinh';
 
 const REMOVE_VARIABLE = Symbol('REMOVE');
 
@@ -207,6 +208,7 @@ export class QueryExpressionEvaluator {
     $sinh: sinhExpressionOperator,
     $cosh: coshExpressionOperator,
     $tanh: tanhExpressionOperator,
+    $asinh: asinhExpressionOperator,
   };
 
   private readonly comparisonOperators = new Map<string, ComparisonExpressionOperator>();
