@@ -80,7 +80,12 @@ import { isoDayOfWeekExpressionOperator } from './date/isoDayOfWeek';
 const REMOVE_VARIABLE = Symbol('REMOVE');
 
 export class QueryExpressionEvaluator {
-  private static readonly comparisonNames = new Set(['$eq', '$gt', '$gte']);
+  private static readonly comparisonNames = new Set([
+    '$eq',
+    '$gt',
+    '$gte',
+    '$lt',
+  ]);
 
   private readonly specialOperators: Record<string, ExpressionOperator> = {
     $cond: condExpressionOperator,

@@ -5,6 +5,7 @@ import type {
   ExpressionOperator,
 } from '../../expressionOperator';
 import { expressionError } from '../../expressionOperator';
+import { compareUnknown } from '../../array/operator';
 
 export abstract class ComparisonOperator<
   TValue = unknown,
@@ -40,6 +41,15 @@ export abstract class ComparisonOperator<
         : this.match(value as TValue, queryValue),
     );
   }
+}
+
+export abstract class OrderedComparisonOperator
+  extends ComparisonOperator<ComparableValue> {
+  expression(left: ComparableValue, right: ComparableValue): boolean {
+    return this.compareOrder(compareUnknown(left, right));
+  }
+
+  protected abstract compareOrder(order: number): boolean;
 }
 
 export class ComparisonExpressionOperator implements ExpressionOperator {
