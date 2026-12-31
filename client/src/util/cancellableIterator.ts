@@ -142,3 +142,26 @@ export abstract class CancellableIterator<T>
     }
   }
 }
+
+class CancellableIterableIterator<T> extends CancellableIterator<T> {
+  private readonly source: Iterator<T>;
+
+  constructor(source: Iterable<T>) {
+    super();
+    this.source = source[Symbol.iterator]();
+  }
+
+  protected async readNext(): Promise<IteratorResult<T>> {
+    return this.source.next();
+  }
+
+  protected async onCancel(): Promise<void> {
+    this.source.return?.();
+  }
+}
+
+export function toCancellableIterable<T>(
+  source: Iterable<T>,
+): CancellableAsyncIterable<T> {
+  return new CancellableIterableIterator(source);
+}

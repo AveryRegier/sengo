@@ -2,6 +2,7 @@ import { S3CollectionStore } from '../../../src/repository/s3/s3CollectionStore'
 import type { S3CollectionStoreOptions } from '../../../src/repository/s3/s3CollectionStore';
 import { vi, describe, it, expect, beforeEach } from 'vitest';
 import { S3BucketSimulator } from './S3BucketSimulator';
+import { toCancellableIterable } from '../../../src/util/cancellableIterator';
 // S3Client is now a class with a send method (from our vi.mock above)
 // No need for mockImplementation; just use the mock as provided
 
@@ -57,11 +58,13 @@ describe('S3CollectionStore', () => {
     });
     (store as any).loadRecordByKey = loadRecordByKey;
 
-    const iterator = (store as any).iterateTheseDocuments([
-      `${collection}/data/first.json`,
-      `${collection}/data/second.json`,
-      `${collection}/data/third.json`,
-    ]);
+    const iterator = (store as any).iterateTheseDocuments(
+      toCancellableIterable([
+        `${collection}/data/first.json`,
+        `${collection}/data/second.json`,
+        `${collection}/data/third.json`,
+      ]),
+    );
 
     await expect(iterator.next()).resolves.toEqual({
       done: false,
@@ -92,12 +95,67 @@ describe('S3CollectionStore', () => {
       name: key,
     }));
     (store as any).loadRecordByKey = loadRecordByKey;
-    const keys = Array.from({ length: 10 }, (_, index) =>
-      `${collection}/data/${index}.json`);
+    let position = 0;
+    const keys = {
+      async next() {
+        if (position >= 10) return { done: true as const, value: undefined };
+        return {
+          done: false as const,
+          value: `${collection}/data/${position++}.json`,
+        };
+      },
+      async cancel() {
+        return;
+      },
+      [Symbol.asyncIterator]() {
+        return this;
+      },
+    };
     const iterator = (store as any).iterateTheseDocuments(keys);
 
     await iterator.next();
     expect(loadRecordByKey).toHaveBeenCalledTimes(4);
+  });
+
+  it('stops document refill and closes keys when cancelled', async () => {
+    const store = new S3CollectionStore<{ name: string }>(
+      collection,
+      bucket,
+      { ...opts, documentLoadConcurrency: 2 },
+    );
+    const loadRecordByKey = vi.fn(async (key: string) => ({
+      _id: key.split('/').at(-1)!.replace('.json', ''),
+      name: key,
+    }));
+    (store as any).loadRecordByKey = loadRecordByKey;
+    let position = 0;
+    const closeKeys = vi.fn((): IteratorResult<string> =>
+      ({ done: true, value: undefined }));
+    const keys: Iterable<string> = {
+      [Symbol.iterator]() {
+        return {
+          next(): IteratorResult<string> {
+            if (position >= 10) return { done: true, value: undefined };
+            return {
+              done: false,
+              value: `${collection}/data/${position++}.json`,
+            };
+          },
+          return: closeKeys,
+        };
+      },
+    };
+    const iterator = (store as any).iterateTheseDocuments(
+      toCancellableIterable(keys),
+    );
+
+    await expect(iterator.next()).resolves.toMatchObject({ done: false });
+    expect(loadRecordByKey).toHaveBeenCalledTimes(3);
+
+    await iterator.cancel();
+    await expect(iterator.next()).resolves.toEqual({ done: true, value: undefined });
+    expect(loadRecordByKey).toHaveBeenCalledTimes(3);
+    expect(closeKeys).toHaveBeenCalledTimes(1);
   });
 
   it('keeps eager document loading fully concurrent', async () => {

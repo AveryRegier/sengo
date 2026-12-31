@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   CancellableIterator,
   CancellableIteratorError,
+  toCancellableIterable,
 } from '../../src/util/cancellableIterator';
 
 class ArrayIterator<T> extends CancellableIterator<T> {
@@ -88,6 +89,33 @@ describe('CancellableIterator', () => {
 
     expect(cancellation).toHaveBeenCalledTimes(1);
     await expect(iterator.next()).resolves.toEqual({ done: true, value: undefined });
+  });
+
+  it('adapts a synchronous iterable to cancellable async iteration', async () => {
+    const closeSource = vi.fn((): IteratorResult<number> =>
+      ({ done: true, value: undefined }));
+    const source: Iterable<number> = {
+      [Symbol.iterator]() {
+        let position = 0;
+        return {
+          next() {
+            return position < 2
+              ? { done: false as const, value: ++position }
+              : { done: true as const, value: undefined };
+          },
+          return: closeSource,
+        };
+      },
+    };
+    const iterator = toCancellableIterable(source);
+
+    await expect(iterator[Symbol.asyncIterator]().next()).resolves.toEqual({
+      done: false,
+      value: 1,
+    });
+    await iterator.cancel();
+
+    expect(closeSource).toHaveBeenCalledTimes(1);
   });
 
   it('cancels through for-await break', async () => {

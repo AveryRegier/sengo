@@ -31,6 +31,92 @@ import { QueryOptimizer } from '../../client/search/queryOptimizer.js';
 import { sort } from '../../util/sort.js';
 import { normalizeSengoId } from '../../util/bsonValue.js';
 import { DEFAULT_DOCUMENT_LOAD_CONCURRENCY } from './s3Concurrency.js';
+import {
+  CancellableIterator,
+  toCancellableIterable,
+  type CancellableAsyncIterable,
+} from '../../util/cancellableIterator.js';
+
+type DocumentLoadResult<T> =
+  | { document: WithId<T> | null }
+  | { error: unknown }
+  | { keysDone: true };
+
+class S3DocumentIterator<T> extends CancellableIterator<WithId<T>> {
+  private readonly keyIterator: AsyncIterator<string>;
+  private readonly pending: (Promise<DocumentLoadResult<T>> | undefined)[];
+  private head = 0;
+  private tail = 0;
+  private pendingCount = 0;
+  private initialized = false;
+  private cancelled = false;
+  private keysDone = false;
+
+  constructor(
+    keys: CancellableAsyncIterable<string>,
+    concurrency: number,
+    private readonly loadDocument: (key: string) => Promise<WithId<T> | null>,
+  ) {
+    super([keys]);
+    this.keyIterator = this.upstream<string>();
+    this.pending = new Array(Math.max(1, concurrency));
+  }
+
+  protected async readNext(): Promise<IteratorResult<WithId<T>>> {
+    if (!this.initialized) {
+      this.initialized = true;
+      for (let index = 0; index < this.pending.length; index++) {
+        if (!this.loadNext()) break;
+      }
+    }
+
+    while (this.pendingCount > 0 && !this.cancelled) {
+      const pendingIndex = this.head;
+      const result = await this.pending[pendingIndex]!;
+      if (this.cancelled) return { done: true, value: undefined };
+
+      this.pending[pendingIndex] = undefined;
+      this.head = (this.head + 1) % this.pending.length;
+      this.pendingCount--;
+      if ('keysDone' in result) {
+        this.keysDone = true;
+      } else {
+        this.loadNext();
+      }
+
+      if ('error' in result) throw result.error;
+      if ('document' in result && result.document !== null) {
+        return { done: false, value: result.document };
+      }
+    }
+    return { done: true, value: undefined };
+  }
+
+  protected async onCancel(): Promise<void> {
+    this.cancelled = true;
+    this.pending.fill(undefined);
+    this.pendingCount = 0;
+  }
+
+  private loadNext(): boolean {
+    if (this.cancelled || this.keysDone) return false;
+    this.pending[this.tail] = this.loadNextDocument();
+    this.tail = (this.tail + 1) % this.pending.length;
+    this.pendingCount++;
+    return true;
+  }
+
+  private async loadNextDocument(): Promise<DocumentLoadResult<T>> {
+    try {
+      const next = await this.keyIterator.next();
+      if (next.done) return { keysDone: true };
+      const document = await this.loadDocument(next.value);
+      return { document };
+    } catch (error: any) {
+      return error.name === 'NoSuchKey' ? { document: null } : { error };
+    }
+  }
+}
 
 export interface S3CollectionStoreOptions {
   region?: string;
@@ -525,7 +611,7 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
     canUseKeysAsResult: boolean,
     indexName?: string,
   ): Promise<WithId<T>[]> {
-    const loadDefault = () => this.loadTheseDocuments<T>(keys);
+    const loadDefault = () => this.loadTheseDocuments(keys);
     if (!loadDocuments) {
       return loadDefault();
     }
@@ -777,52 +863,21 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
     }
   }
 
-  private async *iterateTheseDocuments<T>(
-    keys: Iterable<string>,
+  private iterateTheseDocuments(
+    keys: CancellableAsyncIterable<string>,
     concurrency = this.documentLoadConcurrency,
-  ): AsyncGenerator<WithId<T>, void, unknown> {
-    type LoadResult =
-      | { document: WithId<T> | null }
-      | { error: unknown };
-    const keyIterator = keys[Symbol.iterator]();
-    const pending: (Promise<LoadResult> | undefined)[] =
-      new Array(Math.max(1, concurrency));
-    let head = 0;
-    let tail = 0;
-    let pendingCount = 0;
-
-    const loadNext = (): boolean => {
-      const next = keyIterator.next();
-      if (next.done) return false;
-      pending[tail] = this.loadRecordByKey(next.value)
-        .then(document => ({ document: document as WithId<T> | null }))
-        .catch((error: any) => error.name === 'NoSuchKey'
-          ? { document: null }
-          : { error });
-      tail = (tail + 1) % pending.length;
-      pendingCount++;
-      return true;
-    };
-
-    for (let index = 0; index < pending.length; index++) {
-      if (!loadNext()) break;
-    }
-
-    while (pendingCount > 0) {
-      const result = await pending[head]!;
-      pending[head] = undefined;
-      head = (head + 1) % pending.length;
-      pendingCount--;
-      loadNext();
-      if ('error' in result) throw result.error;
-      if (result.document !== null) yield result.document;
-    }
+  ): CancellableIterator<WithId<T>> {
+    return new S3DocumentIterator(
+      keys,
+      concurrency,
+      key => this.loadRecordByKey(key),
+    );
   }
 
-  private async loadTheseDocuments<T>(keys: string[]): Promise<WithId<T>[]> {
+  private async loadTheseDocuments(keys: string[]): Promise<WithId<T>[]> {
     const documents: WithId<T>[] = [];
-    for await (const document of this.iterateTheseDocuments<T>(
-      keys,
+    for await (const document of this.iterateTheseDocuments(
+      toCancellableIterable(keys),
       keys.length,
     )) {
       documents.push(document);
