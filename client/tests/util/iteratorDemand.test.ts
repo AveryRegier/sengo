@@ -37,7 +37,7 @@ describe('IteratorDemand', () => {
     if (typeof second !== 'string') void second.accept();
     if (typeof third !== 'string') void third.accept();
 
-    expect(events).toEqual([2, 1, 0]);
+    expect(events).toEqual([2, 2, 1, 0]);
     expect(demand.remaining).toBe(0);
   });
 
@@ -53,7 +53,7 @@ describe('IteratorDemand', () => {
       item.skip();
     }
 
-    expect(listener).toHaveBeenCalledTimes(1);
+    expect(listener).toHaveBeenCalledTimes(2);
     expect(demand.remaining).toBe(0);
   });
 
@@ -66,7 +66,7 @@ describe('IteratorDemand', () => {
 
     if (typeof item !== 'string') void item.accept();
 
-    expect(listener).not.toHaveBeenCalled();
+    expect(listener).toHaveBeenCalledTimes(1);
   });
 
   it('validates finite non-negative limits', () => {

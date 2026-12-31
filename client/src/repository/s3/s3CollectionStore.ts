@@ -36,6 +36,10 @@ import {
   toCancellableIterable,
   type CancellableAsyncIterable,
 } from '../../util/cancellableIterator.js';
+import {
+  IteratorDemand,
+  type Skippable,
+} from '../../util/iteratorDemand.js';
 
 type DocumentLoadResult<T> =
   | { document: WithId<T> | null }
@@ -139,6 +143,7 @@ class S3DocumentIterator<T> extends CancellableIterator<WithId<T>> {
   private keysDone = false;
   private readonly abortController = new AbortController();
   private readonly activeLoads = new Set<Promise<unknown>>();
+  private unsubscribeDemand?: () => void;
 
   constructor(
     keys: CancellableAsyncIterable<string>,
@@ -147,6 +152,7 @@ class S3DocumentIterator<T> extends CancellableIterator<WithId<T>> {
       key: string,
       signal: AbortSignal,
     ) => Promise<WithId<T> | null>,
+    private readonly refillAfterYield = true,
   ) {
     super([keys]);
     this.keyIterator = this.upstream<string>();
@@ -156,6 +162,15 @@ class S3DocumentIterator<T> extends CancellableIterator<WithId<T>> {
   protected async readNext(): Promise<IteratorResult<WithId<T>>> {
     if (!this.initialized) {
       this.initialized = true;
+      for (let index = 0; index < this.pending.length; index++) {
+        if (!this.loadNext()) break;
+      }
+    }
+    if (
+      !this.refillAfterYield &&
+      this.pendingCount === 0 &&
+      !this.keysDone
+    ) {
       for (let index = 0; index < this.pending.length; index++) {
         if (!this.loadNext()) break;
       }
@@ -171,7 +186,7 @@ class S3DocumentIterator<T> extends CancellableIterator<WithId<T>> {
       this.pendingCount--;
       if ('keysDone' in result) {
         this.keysDone = true;
-      } else {
+      } else if (this.refillAfterYield) {
         this.loadNext();
       }
 
@@ -185,6 +200,8 @@ class S3DocumentIterator<T> extends CancellableIterator<WithId<T>> {
 
   protected async onCancel(reason: unknown): Promise<void> {
     this.cancelled = true;
+    this.unsubscribeDemand?.();
+    this.unsubscribeDemand = undefined;
     this.abortController.abort(reason);
     const activeLoads = [...this.activeLoads];
     this.pending.fill(undefined);
@@ -193,7 +210,13 @@ class S3DocumentIterator<T> extends CancellableIterator<WithId<T>> {
   }
 
   private loadNext(): boolean {
-    if (this.cancelled || this.keysDone) return false;
+    if (
+      this.cancelled ||
+      this.keysDone ||
+      this.pendingCount >= this.pending.length
+    ) {
+      return false;
+    }
     const load = this.loadNextDocument();
     this.activeLoads.add(load);
     void load.then(
@@ -218,6 +241,20 @@ class S3DocumentIterator<T> extends CancellableIterator<WithId<T>> {
     } catch (error: any) {
       return error.name === 'NoSuchKey' ? { document: null } : { error };
     }
+  }
+
+  public useDemand(demand: IteratorDemand<WithId<T>>): void {
+    this.unsubscribeDemand?.();
+    this.unsubscribeDemand = demand.subscribe(event => {
+      while (
+        !this.cancelled &&
+        !this.keysDone &&
+        this.pendingCount < this.pending.length &&
+        this.pendingCount < event.remaining
+      ) {
+        if (!this.loadNext()) break;
+      }
+    });
   }
 }
 
@@ -818,6 +855,53 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
   ): Promise<WithId<T>[]> {
     const prefix = `${this.collection}/data/`;
     const scanStartedAtMs = Date.now();
+    const canStopAtLimit = options?.limit !== undefined &&
+      options.limit > 0 &&
+      Object.keys(options.sort ?? {}).length === 0 &&
+      !bsonJsonCodec.containsBsonValue(query);
+
+    if (!loadDocuments) {
+      const limitedConcurrency = canStopAtLimit
+        ? Math.min(this.documentLoadConcurrency, options!.limit!)
+        : this.documentLoadConcurrency;
+      const documents = this.iterateTheseDocuments(
+        this.iterateObjectKeys(prefix),
+        limitedConcurrency,
+        !canStopAtLimit,
+      );
+      const demand = canStopAtLimit
+        ? new IteratorDemand<WithId<T>>(documents, options.limit)
+        : undefined;
+      if (demand) documents.useDemand(demand);
+      const results: WithId<T>[] = [];
+      try {
+        for await (const document of documents) {
+          const item = demand?.item(document) as Skippable<WithId<T>> | undefined;
+          if (!canStopAtLimit || matchesDocument(document, query)) {
+            results.push(document);
+            await item?.accept();
+          } else {
+            item?.skip();
+          }
+          if (demand?.remaining === 0) break;
+        }
+      } catch (error: any) {
+        if (error.name === 'NoSuchBucket') return [];
+        if (
+          error.name === 'TimeoutError' ||
+          error.name === 'NetworkingError' ||
+          /network|timeout|etimedout|econnrefused/i.test(error.message ?? '')
+        ) {
+          throw new MongoNetworkError(error.message || 'Network error');
+        }
+        throw error;
+      } finally {
+        await documents.cancel();
+      }
+      sink?.onTimingPart('scan', Date.now() - scanStartedAtMs, results.length);
+      return results;
+    }
+
     let keys: string[];
     try {
       keys = await this.listObjectKeys(prefix);
@@ -829,10 +913,6 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
       throw err;
     }
 
-    const canStopAtLimit = options?.limit !== undefined &&
-      options.limit > 0 &&
-      Object.keys(options.sort ?? {}).length === 0 &&
-      !bsonJsonCodec.containsBsonValue(query);
     if (!canStopAtLimit) {
       const docs = await this.materializeCandidates(keys, 'scan', loadDocuments, false);
       sink?.onTimingPart('scan', Date.now() - scanStartedAtMs, docs.length);
@@ -971,11 +1051,13 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
   private iterateTheseDocuments(
     keys: CancellableAsyncIterable<string>,
     concurrency = this.documentLoadConcurrency,
-  ): CancellableIterator<WithId<T>> {
+    refillAfterYield = true,
+  ): S3DocumentIterator<T> {
     return new S3DocumentIterator(
       keys,
       concurrency,
       (key, signal) => this.loadRecordByKey(key, signal),
+      refillAfterYield,
     );
   }
 

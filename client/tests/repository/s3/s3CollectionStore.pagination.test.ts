@@ -27,6 +27,44 @@ function setup(pageSize: number) {
 }
 
 describe('S3 collection listing pagination', () => {
+  it('stops paginated key loading when a scan limit is satisfied', async () => {
+    const { simulator, store, requests } = setup(1);
+    for (const id of ['a', 'b', 'c']) {
+      simulator.putObject(`items/data/${id}.json`, JSON.stringify({
+        _id: id,
+        value: 'target',
+      }));
+    }
+
+    const docs = await store.findCandidates({}, { limit: 1 });
+
+    expect(docs).toHaveLength(1);
+    expect(requests.filter(request => request.prefix === 'items/data/'))
+      .toHaveLength(1);
+  });
+
+  it('continues paging until enough filtered documents satisfy a limit', async () => {
+    const { simulator, store, requests } = setup(1);
+    simulator.putObject('items/data/a.json', JSON.stringify({
+      _id: 'a',
+      value: 'skip',
+    }));
+    simulator.putObject('items/data/b.json', JSON.stringify({
+      _id: 'b',
+      value: 'target',
+    }));
+    simulator.putObject('items/data/c.json', JSON.stringify({
+      _id: 'c',
+      value: 'target',
+    }));
+
+    const docs = await store.findCandidates({ value: 'target' }, { limit: 1 });
+
+    expect(docs).toMatchObject([{ _id: 'b' }]);
+    expect(requests.filter(request => request.prefix === 'items/data/'))
+      .toHaveLength(2);
+  });
+
   it('preserves S3 key order across pages', async () => {
     const { simulator, store } = setup(2);
     for (const id of ['c', 'a', 'b', 'd']) {
@@ -180,9 +218,11 @@ describe('S3 collection listing pagination', () => {
   });
 
   it('propagates failure on a later page rather than returning a partial scan', async () => {
-    const { store } = setup(2);
+    const { store, simulator } = setup(2);
     (store as any).s3.send = async (command: any) => {
-      if (!(command instanceof ListObjectsV2Command)) throw new Error('unexpected command');
+      if (!(command instanceof ListObjectsV2Command)) {
+        return simulator.handleCommand(command);
+      }
       if (command.input.Prefix === 'items/indices/') return { Contents: [], IsTruncated: false };
       if (!command.input.ContinuationToken) return { Contents: [{ Key: 'items/data/a.json' }], IsTruncated: true, NextContinuationToken: 'next' };
       throw new Error('listing failed');

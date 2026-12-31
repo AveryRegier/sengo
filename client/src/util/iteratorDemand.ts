@@ -40,6 +40,7 @@ export class IteratorDemand<T> {
   public subscribe(listener: DemandListener): () => void {
     if (!this.enabled) return () => undefined;
     this.listeners.add(listener);
+    listener(this.event());
     return () => this.listeners.delete(listener);
   }
 
@@ -66,12 +67,20 @@ export class IteratorDemand<T> {
   private async publish(): Promise<void> {
     const remaining = this.remaining;
     if (remaining === undefined) return;
-    const event = { accepted: this.accepted, skipped: this.skipped, remaining };
+    const event = this.event();
     for (const listener of [...this.listeners]) listener(event);
     if (remaining === 0) {
       this.cancellation ??= this.source.cancel('iterator demand exhausted');
       await this.cancellation;
     }
+  }
+
+  private event(): IteratorDemandEvent {
+    return {
+      accepted: this.accepted,
+      skipped: this.skipped,
+      remaining: this.remaining ?? 0,
+    };
   }
 }
 import type { CancellableAsyncIterable } from './cancellableIterator';

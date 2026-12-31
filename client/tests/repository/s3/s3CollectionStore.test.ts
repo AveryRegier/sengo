@@ -3,6 +3,7 @@ import type { S3CollectionStoreOptions } from '../../../src/repository/s3/s3Coll
 import { vi, describe, it, expect, beforeEach } from 'vitest';
 import { S3BucketSimulator } from './S3BucketSimulator';
 import { toCancellableIterable } from '../../../src/util/cancellableIterator';
+import { IteratorDemand, type Skippable } from '../../../src/util/iteratorDemand';
 // S3Client is now a class with a send method (from our vi.mock above)
 // No need for mockImplementation; just use the mock as provided
 
@@ -202,6 +203,40 @@ describe('S3CollectionStore', () => {
     await expect(iterator.next()).resolves.toEqual({ done: true, value: undefined });
     expect(loadRecordByKey).toHaveBeenCalledTimes(3);
     expect(closeKeys).toHaveBeenCalledTimes(1);
+  });
+
+  it('refills skipped limited-demand slots without exceeding remaining demand', async () => {
+    const store = new S3CollectionStore<{ name: string }>(
+      collection,
+      bucket,
+      { ...opts, documentLoadConcurrency: 3 },
+    );
+    const loadRecordByKey = vi.fn(async (key: string) => ({
+      _id: key,
+      name: key,
+    }));
+    (store as any).loadRecordByKey = loadRecordByKey;
+    const iterator = (store as any).iterateTheseDocuments(
+      toCancellableIterable(['one', 'two', 'three', 'four', 'five']),
+      3,
+      false,
+    );
+    const demand = new IteratorDemand(iterator, 3);
+    iterator.useDemand(demand);
+    await vi.waitFor(() => expect(loadRecordByKey).toHaveBeenCalledTimes(3));
+    const first = await iterator.next();
+    const skipped = demand.item(first.value) as Skippable<
+      { _id: string; name: string }
+    >;
+
+    skipped.skip();
+    await vi.waitFor(() => expect(loadRecordByKey).toHaveBeenCalledTimes(4));
+
+    const second = demand.item((await iterator.next()).value) as Skippable<
+      { _id: string; name: string }
+    >;
+    await second.accept();
+    expect(loadRecordByKey).toHaveBeenCalledTimes(4);
   });
 
   it('aborts and drains active document reads before cancellation resolves', async () => {
