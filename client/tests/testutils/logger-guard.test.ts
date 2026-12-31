@@ -29,14 +29,14 @@ describe('test logger guard', () => {
     expect(programmingError({ message: 'undefined is a valid test value' })).toBeUndefined();
   });
 
-  it.skipIf(Boolean(probe))('fails a test even when the logged error is caught', () => {
+  it('fails a test even when the logged error is caught', () => {
     const result = runProbe('fatal');
     expect(result.status).not.toBe(0);
     expect(result.output).toContain('Logger recorded programming errors');
     expect(result.output).toContain("Cannot read properties of undefined");
   });
 
-  it.skipIf(Boolean(probe))('suppresses normal logs by default and restores them in debug mode', () => {
+  it('suppresses normal logs by default and restores them in debug mode', () => {
     const quiet = runProbe('normal');
     expect(quiet.status).toBe(0);
     expect(quiet.output).not.toContain('logger-probe-output');
@@ -50,20 +50,24 @@ describe('test logger guard', () => {
     expect(fatalDebug.output).toContain('Logger recorded programming errors');
   }, 20000);
 
-  it.runIf(probe === 'fatal')('probe: logs a caught programming error', () => {
-    try {
-      const missing = JSON.parse('{}').missing;
-      missing.field;
-    } catch (error) {
-      getLogger().child({}).error(error);
-    }
-  });
+  if (probe === 'fatal') {
+    it('probe: logs a caught programming error', () => {
+      try {
+        const missing = JSON.parse('{}').missing;
+        missing.field;
+      } catch (error) {
+        getLogger().child({}).error(error);
+      }
+    });
+  }
 
-  it.runIf(probe === 'normal')('probe: logs an expected error', () => {
-    const logger = getLogger();
-    logger.info('logger-probe-output');
-    logger.error(new Error('expected operational error'));
-  });
+  if (probe === 'normal') {
+    it('probe: logs an expected error', () => {
+      const logger = getLogger();
+      logger.info('logger-probe-output');
+      logger.error(new Error('expected operational error'));
+    });
+  }
 });
 
 function runProbe(kind: string, debug = false) {
