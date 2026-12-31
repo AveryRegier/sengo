@@ -1,5 +1,10 @@
 import { BaseOperator } from '../operator';
 import type {
+  IndexEffect,
+  OperatorIndexCandidateContext,
+  OperatorIndexEffectContext,
+} from '../operator';
+import type {
   ExpressionContext,
   ExpressionOperator,
 } from '../../expressionOperator';
@@ -55,6 +60,31 @@ export abstract class OrderedComparisonOperator
 
   expression(left: ComparableValue, right: ComparableValue): boolean {
     return this.compareOrder(compareUnknown(left, right));
+  }
+
+  canContributeIndexCandidates(
+    context: OperatorIndexCandidateContext,
+  ): boolean {
+    return !context.lookupField ||
+      context.index.unique ||
+      typeof context.queryValue === 'string';
+  }
+
+  indexEffect(context: OperatorIndexEffectContext): IndexEffect {
+    const selectedIndex = context.selectedIndex;
+    if (!selectedIndex) return { kind: 'none' };
+    const finalField = selectedIndex.fields[selectedIndex.fields.length - 1];
+    const lookupField =
+      selectedIndex.fields.length === 1 || context.fieldKey !== finalField;
+    if (!lookupField || selectedIndex.unique) {
+      return super.indexEffect(context);
+    }
+    return typeof context.queryValue === 'string'
+      ? {
+          kind: 'narrowing',
+          entryKeys: [...selectedIndex.entryKeys],
+        }
+      : { kind: 'none' };
   }
 
   protected abstract compareOrder(order: number): boolean;

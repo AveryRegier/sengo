@@ -53,6 +53,39 @@ describe('Index optimization: limit and comparison operators (S3)', () => {
   });
 
   describe('$gt operator with limit optimization', () => {
+    it('falls back from non-unique stringified numeric range indexes on every backend', async () => {
+      for (const backend of ['memory', 's3']) {
+        const ranged = client.db(backend).collection<{ value: unknown }>(
+          `numeric-range-${backend}`,
+        );
+        if (backend === 's3') {
+          (ranged.store as any).s3 = s3Client;
+        }
+        await ranged.insertMany([
+          { _id: 'low', value: 2 },
+          { _id: 'high', value: 7 },
+          { _id: 'string', value: '9' },
+        ]);
+        await ranged.createIndex({ value: 1 });
+
+        const explain = await ranged.find(
+          { value: { $gt: 5 } },
+          { explain: 'executionStats' },
+        );
+        expect(explain.result?.map(document => document._id)).toEqual(['high']);
+        expect(explain.executionStats?.stage).toBe('COLLECTION_SCAN');
+        expect(explain.executionStats?.expressionStats).toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({
+              field: 'value',
+              operator: '$gt',
+              indexEffect: { kind: 'none' },
+            }),
+          ]),
+        );
+      }
+    });
+
     it('should load only limited documents when using $gt with matching sort', async () => {
       s3sim.clearLogs();
       
