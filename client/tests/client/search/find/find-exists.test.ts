@@ -134,7 +134,7 @@ describe('$exists query operator (S3)', () => {
     ]);
   });
 
-  it('uses an index to load only the limited present-field match', async () => {
+  it('scans incomplete indexes before applying limited presence-sensitive results', async () => {
     // Sengo enumerates present index keys but intentionally treats missing and
     // null final values as equivalent until post-load $exists validation. This
     // differs where MongoDB can distinguish every case, but bounds S3 GET costs.
@@ -158,7 +158,7 @@ describe('$exists query operator (S3)', () => {
     const documentGets = s3sim
       .getLogs()
       .filter(log => log.command === 'getObject' && log.key.includes('/data/'));
-    expect(documentGets).toHaveLength(1);
+    expect(documentGets).toHaveLength(4);
   });
 
   it('reports $exists as implemented in explain output', async () => {

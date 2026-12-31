@@ -589,6 +589,35 @@ describe('query optimizer S3 scenario contract', () => {
     expect(metrics().documentGets).toBe(DOCUMENT_COUNT);
   });
 
+  it('does not restrict $exists candidates with incomplete index values', async () => {
+    await collection.createIndex({ score: 1 });
+
+    for (const exists of [true, false]) {
+      clearRequests();
+      const filter = { score: { $exists: exists } };
+      const result = await collection.find(
+        filter,
+        { explain: 'executionStats' },
+      );
+
+      expect(result.result?.map(document => document._id).sort()).toEqual(
+        expected(filter).map(document => document._id).sort(),
+      );
+      expect(result.executionStats?.stage).toBe('COLLECTION_SCAN');
+      expect(result.executionStats?.expressionStats).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            field: 'score',
+            operator: '$exists',
+            indexEffect: { kind: 'none' },
+            postLoadVerification: true,
+          }),
+        ]),
+      );
+      expect(metrics().documentGets).toBe(DOCUMENT_COUNT);
+    }
+  });
+
   it('separates exact, narrowing, and no candidate contribution', async () => {
     const exact = await collection.find(
       { status: 'active' },

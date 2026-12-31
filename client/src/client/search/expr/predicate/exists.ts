@@ -13,6 +13,10 @@ export class ExistsOperator extends BaseOperator<unknown, boolean> {
     return context.exists === Boolean(queryValue);
   }
 
+  indexPredicate(): { residual: true } {
+    return { residual: true };
+  }
+
   expression(): boolean {
     return this.notImplemented('expression');
   }

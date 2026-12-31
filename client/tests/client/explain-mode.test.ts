@@ -143,6 +143,27 @@ describe('explain mode', () => {
     );
   });
 
+  it('keeps standalone $exists on the memory scan path', async () => {
+    await collection.createIndex({ priority: 1 });
+
+    const result = await collection.find(
+      { priority: { $exists: false } },
+      { explain: 'executionStats' },
+    ) as any;
+
+    expect(result.result).toEqual([]);
+    expect(result.executionStats.stage).toBe('COLLECTION_SCAN');
+    expect(result.executionStats.expressionStats).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          field: 'priority',
+          operator: '$exists',
+          indexEffect: { kind: 'none' },
+        }),
+      ]),
+    );
+  });
+
   it('reports $regex alongside other implemented predicates in the same query', async () => {
     await collection.createIndex({ priority: 1 });
 
