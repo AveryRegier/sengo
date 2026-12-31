@@ -572,6 +572,23 @@ describe('query optimizer S3 scenario contract', () => {
     expect(metrics().documentGets).toBe(expectedIds.length + 1);
   });
 
+  it('falls back safely for null-bearing $in on non-unique indexes', async () => {
+    await collection.createIndex({ score: 1 });
+    clearRequests();
+
+    const filter = { score: { $in: [null, 3] } };
+    const result = await collection.find(
+      filter,
+      { explain: 'executionStats' },
+    );
+
+    expect(result.result?.map(document => document._id).sort()).toEqual(
+      expected(filter).map(document => document._id).sort(),
+    );
+    expect(result.executionStats?.stage).toBe('COLLECTION_SCAN');
+    expect(metrics().documentGets).toBe(DOCUMENT_COUNT);
+  });
+
   it('separates exact, narrowing, and no candidate contribution', async () => {
     const exact = await collection.find(
       { status: 'active' },

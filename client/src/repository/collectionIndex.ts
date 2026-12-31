@@ -1223,6 +1223,12 @@ export abstract class BaseCollectionIndex implements CollectionIndex {
 
     if (typeof valueToFind === 'object' && !Array.isArray(valueToFind)) {
       if (Array.isArray(valueToFind.$in)) {
+        if (
+          !this.unique &&
+          valueToFind.$in.some((value: unknown) => value == null || value === '')
+        ) {
+          return null;
+        }
         return valueToFind.$in.map((v: any) => this.unique ? encodeUniqueIndexPathComponent(v) : `${v}`);
       }
 
