@@ -10,8 +10,9 @@ type IndexDescription = {
 
 export class RebuildIndexCommand {
   name = 'rebuildIndex';
-  description = 'Rebuild an existing collection index.';
-  usage = 'rebuildIndex <indexName>';
+  description = 'Rebuild an index, or refresh stats for all collection indexes.';
+  usage = 'rebuildIndex <indexName|--all>';
+  details = ['--all rebuilds every existing secondary index to refresh build-time stats.'];
 
   async run(args: string[], shell: SengoShell) {
     const [indexArg, ...extraArgs] = args;
@@ -32,6 +33,25 @@ export class RebuildIndexCommand {
 
     try {
       const indexes = await shell.currentCollection.listIndexes() as IndexDescription[];
+      if (indexName === '--all') {
+        const secondaryIndexes = indexes.filter(candidate => candidate.name !== '_id_');
+        let rebuilt = 0;
+        for (const index of secondaryIndexes) {
+          try {
+            await this.rebuild(index, shell);
+            rebuilt += 1;
+            console.log(`Refreshed index stats: ${index.name}`);
+          } catch (err) {
+            console.error(
+              `Error refreshing index stats for ${index.name}:`,
+              err instanceof Error ? err.message : err,
+            );
+            getLogger().error(err, 'Error refreshing index stats', { indexName: index.name });
+          }
+        }
+        console.log(`Refreshed index stats for ${rebuilt} of ${secondaryIndexes.length} index(es).`);
+        return;
+      }
       const index = indexes.find(candidate => candidate.name === indexName);
       if (!index) {
         console.log(`Index not found: ${indexName}`);
@@ -42,17 +62,21 @@ export class RebuildIndexCommand {
         return;
       }
 
-      await shell.currentCollection.dropIndex(index.name);
-      await shell.currentCollection.createIndex(index.key, {
-        ...(index.unique !== undefined ? { unique: index.unique } : {}),
-        ...(index.finalFieldUnsafe !== undefined
-          ? { finalFieldUnsafe: index.finalFieldUnsafe }
-          : {}),
-      });
+      await this.rebuild(index, shell);
       console.log(`Rebuilt index: ${index.name}`);
     } catch (err) {
       console.error(`Error rebuilding index ${indexName}:`, err instanceof Error ? err.message : err);
       getLogger().error(err, 'Error rebuilding index', { indexName });
     }
+  }
+
+  private async rebuild(index: IndexDescription, shell: SengoShell): Promise<void> {
+    await shell.currentCollection!.dropIndex(index.name);
+    await shell.currentCollection!.createIndex(index.key, {
+      ...(index.unique !== undefined ? { unique: index.unique } : {}),
+      ...(index.finalFieldUnsafe !== undefined
+        ? { finalFieldUnsafe: index.finalFieldUnsafe }
+        : {}),
+    });
   }
 }

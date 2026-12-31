@@ -226,6 +226,15 @@ sengo> rebuildIndex "status_1"
 The command preserves the index key, uniqueness, and `finalFieldUnsafe`
 metadata. It reports an error if the named index does not exist.
 
+Refresh build-time statistics on every existing secondary index:
+```
+sengo> rebuildIndex --all
+```
+
+This is an explicit maintenance operation that rebuilds each index from the
+collection's current documents. Statistics remain stale-safe metadata and are
+not used for planning in this phase.
+
 ## Query Operators
 
 Supported operators in filters and queries:

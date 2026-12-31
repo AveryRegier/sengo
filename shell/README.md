@@ -127,6 +127,16 @@ Rebuild an existing collection index from its current document data:
 sengo> rebuildIndex status_1
 ```
 
+Refresh stale build-time statistics on every existing secondary index by
+rebuilding each one:
+
+```text
+sengo> rebuildIndex --all
+```
+
+The refresh is an explicit maintenance scan and does not use statistics for
+query planning.
+
 ---
 
 For more details, see the main README or the client package documentation.

@@ -42,7 +42,12 @@ describe('Sengo Shell exit/quit commands', () => {
     { name: 'help after connect', cmds: ['connect', 'help'], expect: /Available commands:[\s\S]*connect[\s\S]*close[\s\S]*use[\s\S]*help[\s\S]*exit[\s\S]*quit/, exit: false },
     { name: 'help after use', cmds: ['connect', 'use test', 'help'], expect: /Available commands:[\s\S]*connect[\s\S]*close[\s\S]*use[\s\S]*help[\s\S]*explain[\s\S]*rebuildIndex[\s\S]*exit[\s\S]*quit[\s\S]*Collection methods:[\s\S]*deleteMany[\s\S]*deleteOne[\s\S]*find[\s\S]*findOne[\s\S]*insertMany[\s\S]*insertOne[\s\S]*updateMany/, exit: false },
     { name: 'explain help', cmds: ['help explain'], expect: /Usage: explain \[queryPlanner\|executionStats\|allPlansExecution\] <command> \[arguments\][\s\S]*executionStats/, exit: false },
-    { name: 'rebuild index help', cmds: ['help rebuildIndex'], expect: /Usage: rebuildIndex <indexName>/, exit: false },
+    {
+      name: 'rebuild index help',
+      cmds: ['help rebuildIndex'],
+      expect: /Usage: rebuildIndex <indexName\|--all>[\s\S]*refresh build-time stats/,
+      exit: false,
+    },
   ];
 
   for (const { name, cmds, expect: expected, exit } of scenarios) {
@@ -169,5 +174,24 @@ describe('Sengo Shell exit/quit commands', () => {
     expect(code).toBe(0);
     expect(output).toContain('Index not found: missing_1');
     expect(output).not.toContain('"name": "missing_1"');
+  });
+
+  it('refreshes build-time stats for every secondary index', async () => {
+    const { output, code } = await runShell([
+      'connect memory',
+      'use tasks',
+      'insertOne {"_id":"a","status":"active","priority":2}',
+      'insertOne {"_id":"b","status":"done","priority":1}',
+      'createIndex {"status":1}',
+      'createIndex {"priority":1}',
+      'rebuildIndex --all',
+      'listIndexes',
+    ]);
+
+    expect(code).toBe(0);
+    expect(output).toContain('Refreshed index stats: status_1');
+    expect(output).toContain('Refreshed index stats: priority_1');
+    expect(output).toContain('Refreshed index stats for 2 of 2 index(es).');
+    expect(output.match(/"collectionDocumentCount": 2/g)).toHaveLength(2);
   });
 });
