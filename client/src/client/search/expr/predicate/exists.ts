@@ -1,5 +1,9 @@
 import { BaseOperator } from './operator';
-import type { FieldPathMatchContext } from './operator';
+import type {
+  FieldPathMatchContext,
+  IndexEffect,
+  OperatorIndexCandidateContext,
+} from './operator';
 
 export class ExistsOperator extends BaseOperator<unknown, boolean> {
   readonly name = '$exists';
@@ -15,6 +19,16 @@ export class ExistsOperator extends BaseOperator<unknown, boolean> {
 
   indexPredicate(): { residual: true } {
     return { residual: true };
+  }
+
+  canContributeIndexCandidates(
+    _context: OperatorIndexCandidateContext,
+  ): boolean {
+    return false;
+  }
+
+  indexEffect(): IndexEffect {
+    return { kind: 'none' };
   }
 
   expression(): boolean {

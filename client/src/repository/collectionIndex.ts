@@ -7,6 +7,7 @@ import { matchesDocument } from '../client/search/queryFilter';
 import type { FindOptions } from '../client/search/types';
 import type { ExplainSink } from '../client/explain';
 import type { SelectedIndexEffectContext } from '../client/search/expr/predicate/operator';
+import { getOperator } from '../client/search/expr';
 import logger from "../client/logger";
 import { addContext, addContexts, MetaDataValue } from "clox";
 import { expandFieldPathArrays, getFieldPathValues, resolveFieldPath, type FieldPathValue } from '../util/fieldPath';
@@ -497,6 +498,9 @@ export abstract class BaseCollectionIndex implements CollectionIndex {
           !this.requiresIndexKeyEnumeration(query[key.field])) {
         return false;
       }
+      if (!this.hasIndexCandidateContribution(query[key.field], key.field, true)) {
+        return false;
+      }
     }
     
     return true;
@@ -591,6 +595,36 @@ export abstract class BaseCollectionIndex implements CollectionIndex {
       multikeyPossible: this.stats === undefined ||
         this.stats.membershipCount > this.stats.indexedDocumentCount,
     };
+  }
+
+  private hasIndexCandidateContribution(
+    value: unknown,
+    field: string,
+    lookupField: boolean,
+  ): boolean {
+    const index = this.selectedIndexEffectContext([], false);
+    if (
+      value !== null &&
+      typeof value === 'object' &&
+      !Array.isArray(value) &&
+      Object.keys(value).some(key => key.startsWith('$'))
+    ) {
+      return Object.entries(value).some(([name, operand]) =>
+        name.startsWith('$') &&
+        getOperator(name)?.canContributeIndexCandidates({
+          fieldKey: field,
+          queryValue: operand,
+          index,
+          lookupField,
+        }) === true
+      );
+    }
+    return getOperator('$eq')?.canContributeIndexCandidates({
+      fieldKey: field,
+      queryValue: value,
+      index,
+      lookupField,
+    }) === true;
   }
 
   public sortEntryKeys(keys: string[], direction: SortDirection): string[] {
@@ -698,7 +732,10 @@ export abstract class BaseCollectionIndex implements CollectionIndex {
       typeof finalFieldQuery === 'object' &&
       !Array.isArray(finalFieldQuery) &&
       Object.prototype.hasOwnProperty.call(finalFieldQuery, '$not');
-    const finalFieldFiltered = valuesSafe && finalFieldQuery !== undefined && !finalFieldUsesNot;
+    const finalFieldFiltered = valuesSafe &&
+      finalFieldQuery !== undefined &&
+      !finalFieldUsesNot &&
+      this.hasIndexCandidateContribution(finalFieldQuery, finalField, false);
     const filtered = finalFieldFiltered
       ? candidates.filter(candidate =>
         candidate.sortValues.some(sortValue =>
@@ -751,7 +788,10 @@ export abstract class BaseCollectionIndex implements CollectionIndex {
     for (const { field } of lookupKeys) {
       const value = query[field];
       if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
-        if (Array.isArray(value.$in)) predicates[field] = { $in: value.$in };
+        const operatorKeys = Object.keys(value).filter(key => key.startsWith('$'));
+        if (operatorKeys.length === 0) {
+          predicates[field] = value;
+        } else if (Array.isArray(value.$in)) predicates[field] = { $in: value.$in };
         else if (value.$eq !== undefined) predicates[field] = { $eq: value.$eq };
         else if (value.$regex !== undefined) {
           predicates[field] = {
@@ -1222,6 +1262,11 @@ export abstract class BaseCollectionIndex implements CollectionIndex {
     }
 
     if (typeof valueToFind === 'object' && !Array.isArray(valueToFind)) {
+      if (!Object.keys(valueToFind).some(key => key.startsWith('$'))) {
+        return [this.unique
+          ? encodeUniqueIndexPathComponent(valueToFind)
+          : `${valueToFind}`];
+      }
       if (Array.isArray(valueToFind.$in)) {
         if (
           !this.unique &&

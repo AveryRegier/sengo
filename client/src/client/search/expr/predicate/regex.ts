@@ -1,5 +1,8 @@
 import { MongoServerError } from '../../../../errors';
 import { BaseOperator } from './operator';
+import type {
+  OperatorIndexEffectContext,
+} from './operator';
 
 const supportedFlags = new Set(['i', 'm', 's', 'x']);
 
@@ -82,6 +85,18 @@ export class RegexOperator extends BaseOperator<
     });
     compileRegex(normalized.pattern, normalized.options);
     return { kind: 'regex' as const, operand: normalized };
+  }
+
+  protected hasExactIndexEffect(
+    context: OperatorIndexEffectContext,
+  ): boolean {
+    const selectedIndex = context.selectedIndex!;
+    const finalField = selectedIndex.fields[selectedIndex.fields.length - 1];
+    return selectedIndex.unique ||
+      (
+        selectedIndex.fields.length > 1 &&
+        context.fieldKey === finalField
+      );
   }
 }
 

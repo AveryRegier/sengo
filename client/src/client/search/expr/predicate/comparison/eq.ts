@@ -6,6 +6,11 @@ import {
   bsonValueEquals,
   normalizeSengoId,
 } from '../../../../../util/bsonValue';
+import type {
+  IndexEffect,
+  OperatorIndexCandidateContext,
+  OperatorIndexEffectContext,
+} from '../operator';
 
 export class EqOperator extends ComparisonOperator<unknown> {
   readonly name = '$eq';
@@ -50,6 +55,44 @@ export class EqOperator extends ComparisonOperator<unknown> {
     }
     return { kind: 'values' as const, values: Object.freeze([queryValue]) };
   }
+
+  canContributeIndexCandidates(
+    context: OperatorIndexCandidateContext,
+  ): boolean {
+    return !Array.isArray(context.queryValue);
+  }
+
+  indexEffect(context: OperatorIndexEffectContext): IndexEffect {
+    if (Array.isArray(context.queryValue)) return { kind: 'none' };
+    return super.indexEffect(context);
+  }
+
+  protected hasExactIndexEffect(
+    context: OperatorIndexEffectContext,
+  ): boolean {
+    const selectedIndex = context.selectedIndex!;
+    const finalField = selectedIndex.fields[selectedIndex.fields.length - 1];
+    if (selectedIndex.unique) return true;
+    if (
+      selectedIndex.fields.length > 1 &&
+      context.fieldKey === finalField
+    ) {
+      return true;
+    }
+    return hasCollisionFreeStringKey(context.queryValue);
+  }
+}
+
+function hasCollisionFreeStringKey(value: unknown): boolean {
+  return typeof value === 'string' &&
+    value !== '' &&
+    value !== 'true' &&
+    value !== 'false' &&
+    value !== 'null' &&
+    value !== 'undefined' &&
+    !/^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(value) &&
+    !/^(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun) /.test(value) &&
+    value !== '[object Object]';
 }
 
 function valuesEqualIncludingMissing(left: unknown, right: unknown): boolean {

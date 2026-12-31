@@ -186,6 +186,49 @@ describe('countDocuments S3 optimization', () => {
     expect(s3sim.getDocumentAccessLog()).toHaveLength(0);
   });
 
+  it('loads documents for collision-prone equality lookup keys', async () => {
+    const typed = client.db('s3').collection<{ value: unknown }>('typed-values');
+    (typed.store as any).s3 = { send: sendMock };
+    const date = new Date('2025-01-02T03:04:05.000Z');
+    await typed.insertMany([
+      { _id: 'number', value: 7 },
+      { _id: 'numeric-string', value: '7' },
+      { _id: 'date', value: date },
+      { _id: 'date-string', value: String(date) },
+      { _id: 'object-a', value: { kind: 'a' } },
+      { _id: 'object-b', value: { kind: 'b' } },
+      { _id: 'array', value: ['whole'] },
+    ]);
+    await typed.createIndex({ value: 1 });
+
+    for (const value of [
+      '7',
+      String(date),
+      { kind: 'a' },
+    ]) {
+      s3sim.clearLogs();
+      const result = await typed.countDocuments(
+        { value },
+        { explain: 'executionStats' },
+      );
+      expect(result.result).toBe(1);
+      expect(result.executionStats?.documentsLoaded).toBeGreaterThan(0);
+      expect(result.executionStats?.expressionStats).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            operator: '$eq',
+            indexEffect: expect.objectContaining({ kind: 'narrowing' }),
+          }),
+        ]),
+      );
+    }
+
+    s3sim.clearLogs();
+    const values = await typed.distinct('value', { value: 7 });
+    expect(values).toEqual([7]);
+    expect(s3sim.getDocumentAccessLog()).toHaveLength(2);
+  });
+
   it('counts $in with a compound index final-field filter without loading documents', async () => {
     await collection.dropIndex('status_1');
     await collection.createIndex({ status: 1, priority: 1 });

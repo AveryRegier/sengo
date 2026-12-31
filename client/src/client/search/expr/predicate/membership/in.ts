@@ -1,4 +1,5 @@
 import { BaseOperator } from '../operator';
+import type { OperatorIndexEffectContext } from '../operator';
 import { matchesRegex } from '../regex';
 import {
   bsonValueEquals,
@@ -58,10 +59,38 @@ export class InOperator extends BaseOperator<unknown, unknown[]> {
     return { kind: 'values' as const, values: Object.freeze([...queryValue]) };
   }
 
+  protected hasExactIndexEffect(
+    context: OperatorIndexEffectContext,
+  ): boolean {
+    const selectedIndex = context.selectedIndex!;
+    const finalField = selectedIndex.fields[selectedIndex.fields.length - 1];
+    if (selectedIndex.unique) return true;
+    if (
+      selectedIndex.fields.length > 1 &&
+      context.fieldKey === finalField
+    ) {
+      return true;
+    }
+    return Array.isArray(context.queryValue) &&
+      context.queryValue.every(isCollisionFreeStringKey);
+  }
+
   private matchesValue(foundValue: unknown, queryValue: unknown): boolean {
     if (queryValue instanceof RegExp) return matchesRegex(foundValue, queryValue);
     return bsonValueEquals(foundValue, queryValue);
   }
+}
+
+function isCollisionFreeStringKey(value: unknown): boolean {
+  return typeof value === 'string' &&
+    value !== '' &&
+    value !== 'true' &&
+    value !== 'false' &&
+    value !== 'null' &&
+    value !== 'undefined' &&
+    !/^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(value) &&
+    !/^(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun) /.test(value) &&
+    value !== '[object Object]';
 }
 
 function isIndexableEqualityValue(value: unknown): boolean {

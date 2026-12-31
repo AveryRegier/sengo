@@ -41,6 +41,13 @@ export type OperatorIndexEffectContext = {
   selectedIndex?: SelectedIndexEffectContext;
 };
 
+export type OperatorIndexCandidateContext = {
+  fieldKey: string;
+  queryValue: unknown;
+  index: SelectedIndexEffectContext;
+  lookupField: boolean;
+};
+
 export type OperatorIdLookup =
   | { kind: 'values'; values: readonly unknown[] }
   | { kind: 'regex'; operand: unknown };
@@ -122,8 +129,6 @@ export abstract class BaseOperator<TValue = unknown, TQueryValue = unknown> {
     if (!context.selectedIndex.fields.includes(context.fieldKey)) {
       return { kind: 'none' };
     }
-    if (this.name === '$exists') return { kind: 'none' };
-
     const contributes = context.appliedAtIndex ||
       context.indexPrefilterNote !== undefined;
     if (!contributes) return { kind: 'none' };
@@ -133,32 +138,8 @@ export abstract class BaseOperator<TValue = unknown, TQueryValue = unknown> {
         entryKeys: [...context.selectedIndex.entryKeys],
       };
     }
-    const lastField = context.selectedIndex.fields[
-      context.selectedIndex.fields.length - 1
-    ];
-    if (
-      this.name === '$eq' &&
-      context.fieldKey === lastField &&
-      Array.isArray(context.queryValue) &&
-      context.selectedIndex.multikeyPossible
-    ) {
-      return { kind: 'none' };
-    }
-
-    const nonUniqueLookupRegex =
-      this.name === '$regex' &&
-      !context.selectedIndex.unique &&
-      (context.selectedIndex.fields.length === 1 ||
-        context.fieldKey !== lastField);
-    const stringifiedNonUniqueLookup =
-      !context.selectedIndex.unique &&
-      (context.selectedIndex.fields.length === 1 ||
-        context.fieldKey !== lastField) &&
-      (this.name === '$eq' || this.name === '$in') &&
-      hasStringifiedLookupCollisionRisk(context.queryValue);
     const kind = this.requiresPostLoad(context.queryValue as TQueryValue) ||
-      nonUniqueLookupRegex ||
-      stringifiedNonUniqueLookup
+      !this.hasExactIndexEffect(context)
       ? 'narrowing'
       : 'exact';
 
@@ -166,6 +147,18 @@ export abstract class BaseOperator<TValue = unknown, TQueryValue = unknown> {
       kind,
       entryKeys: [...context.selectedIndex.entryKeys],
     };
+  }
+
+  canContributeIndexCandidates(
+    _context: OperatorIndexCandidateContext,
+  ): boolean {
+    return true;
+  }
+
+  protected hasExactIndexEffect(
+    _context: OperatorIndexEffectContext,
+  ): boolean {
+    return true;
   }
 
   indexPrefilterNote(
@@ -238,18 +231,6 @@ export abstract class BaseOperator<TValue = unknown, TQueryValue = unknown> {
   protected notImplemented(context: string): never {
     return notImplementedMongo(`Operator ${this.name} does not support ${context}`);
   }
-}
-
-function hasStringifiedLookupCollisionRisk(value: unknown): boolean {
-  if (Array.isArray(value)) {
-    return value.some(hasStringifiedLookupCollisionRisk);
-  }
-  if (value !== null && typeof value === 'object') return true;
-  if (typeof value !== 'string') return true;
-  return value === 'true' ||
-    value === 'false' ||
-    value === 'null' ||
-    /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(value);
 }
 
 export function isOperatorRecord(value: unknown): value is Record<string, any> {
