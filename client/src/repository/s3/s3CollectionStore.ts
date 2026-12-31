@@ -52,6 +52,21 @@ type S3KeyPage = {
   NextContinuationToken?: string;
 };
 
+type S3CandidatePlan<T> = {
+  analysis: ReturnType<typeof QueryOptimizer.analyze>;
+  kind: 'idLookup' | 'indexLookup' | 'scan';
+  keys?: string[];
+  index?: S3CollectionIndex;
+  indexKeyValues?: string[];
+  candidates?: Awaited<ReturnType<S3CollectionIndex['findCandidatesForKeys']>>;
+  prepared?: ReturnType<S3CollectionIndex['prepareCandidates']>;
+  candidateIds?: string[];
+  candidateLimit?: number;
+  canSkipCandidates?: boolean;
+  canUseKeysAsResult?: boolean;
+  empty?: boolean;
+};
+
 class S3KeyIterator extends CancellableIterator<string> {
   private readonly seenTokens = new Set<string>();
   private keys: string[] = [];
@@ -541,6 +556,137 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
     return bestIndex;
   }
 
+  private async selectCandidatePlan(
+    query: Record<string, any>,
+    options?: FindOptions,
+    sink?: ExplainSink,
+    readOptions?: import('../index').CandidateReadOptions,
+  ): Promise<S3CandidatePlan<T>> {
+    if (this.closed) throw new MongoClientClosedError('Store is closed');
+    const analysis = QueryOptimizer.analyze(query);
+    const queryForIndex = analysis.indexQuery;
+    if (analysis.idLookup?.kind === 'values') {
+      const keys = [...new Set(
+        analysis.idLookup.values.map(value => this.id2key(value)),
+      )];
+      sink?.onPlanWinner('ID_LOOKUP');
+      sink?.onIndexPredicates({ _id: queryForIndex._id });
+      return { analysis, kind: 'idLookup', keys };
+    }
+    if (analysis.idLookup?.kind === 'regex') {
+      const idRegex = analysis.idLookup.operand;
+      const prefix = `${this.collection}/data/`;
+      const dataKeys = await this.listObjectKeys(prefix);
+      const keys = dataKeys.filter(key =>
+        matchesRegex(
+          key.slice(prefix.length, -'.json'.length),
+          idRegex,
+        )
+      );
+      sink?.onPlanWinner('ID_LOOKUP');
+      sink?.onIndexPredicates({ _id: queryForIndex._id });
+      return { analysis, kind: 'idLookup', keys };
+    }
+
+    await this.ensureIndexesLoaded();
+    const index = this.findBestIndex(
+      queryForIndex,
+      options,
+      sink,
+      !analysis.hasResidual,
+    );
+    addContext('index', index ? index.name : 'none');
+    if (!index) {
+      sink?.onPlanWinner('COLLECTION_SCAN', undefined, 'No usable index for query');
+      return { analysis, kind: 'scan' };
+    }
+
+    const indexLookupStartedAtMs = Date.now();
+    const indexKeyValues = await index.findKeysForQueryAsync(
+      queryForIndex,
+      sink,
+      options,
+    );
+    if (indexKeyValues.length === 0 && index.usesKeyEnumeration(queryForIndex)) {
+      sink?.onIndexKeys(index.name, 0);
+      sink?.onIndexEntriesRead(index.name, 0, 0, 0);
+      sink?.onPlanWinner('INDEX_LOOKUP', index.name);
+      return { analysis, kind: 'indexLookup', index, empty: true };
+    }
+    if (indexKeyValues.length === 0) {
+      sink?.onPlanWinner('COLLECTION_SCAN', undefined, 'No usable index for query');
+      return { analysis, kind: 'scan' };
+    }
+
+    const candidates = await index.findCandidatesForKeys(
+      indexKeyValues,
+      sink,
+      readOptions,
+    );
+    const prepared = index.prepareCandidates(candidates, queryForIndex, options);
+    const uniqueIds = Array.from(new Set(prepared.ids));
+    sink?.onTimingPart(
+      'indexKeyLookup',
+      Date.now() - indexLookupStartedAtMs,
+      indexKeyValues.length,
+    );
+    sink?.onIndexEntriesRead(
+      index.name,
+      indexKeyValues.length,
+      prepared.ids.length,
+      uniqueIds.length,
+    );
+    sink?.onPlanWinner('INDEX_LOOKUP', index.name);
+    sink?.onIndexPredicates(
+      index.appliedPredicates(
+        queryForIndex,
+        prepared.finalFieldFiltered,
+      ),
+    );
+    const sortFields = Object.keys(options?.sort ?? {});
+    const hasSort = sortFields.length > 0;
+    const unsafeIdSort = this.idOrderingUnsafe === true &&
+      sortFields.length === 1 &&
+      sortFields[0] === '_id';
+    const skip = options?.skip ?? 0;
+    const canSkipCandidates = skip > 0 &&
+      index.fullyCoversQuery(
+        queryForIndex,
+        analysis.hasResidual,
+        prepared.finalFieldFiltered,
+      ) &&
+      (!hasSort || (prepared.ordered && !unsafeIdSort)) &&
+      !prepared.orderedEntries;
+    const candidateIds = canSkipCandidates
+      ? uniqueIds.slice(skip)
+      : uniqueIds;
+    const candidateLimit = options?.limit !== undefined && options.limit > 0
+      ? options.limit - (canSkipCandidates ? skip : 0)
+      : options?.limit;
+    if (canSkipCandidates && options) options.skip = 0;
+    return {
+      analysis,
+      kind: 'indexLookup',
+      index,
+      indexKeyValues,
+      candidates,
+      prepared,
+      candidateIds,
+      candidateLimit,
+      canSkipCandidates,
+      canUseKeysAsResult: this.canUseKeysAsResult(
+        index,
+        queryForIndex,
+        analysis.hasResidual ||
+          (
+            index.keys.length > 1 &&
+            queryForIndex[index.keys[index.keys.length - 1].field] !== undefined &&
+            !prepared.finalFieldFiltered
+          ),
+      ),
+    };
+  }
+
   public async findCandidates(
     query: Record<string, any>,
     options?: FindOptions,
@@ -548,68 +694,41 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
     loadDocuments?: CandidateLoadDocuments<T>,
     readOptions?: import('../index').CandidateReadOptions,
   ): Promise<WithId<T>[]> {
-    if (this.closed) throw new MongoClientClosedError('Store is closed');
-    const analysis = QueryOptimizer.analyze(query);
-    const queryForIndex = analysis.indexQuery;
-    if (analysis.idLookup?.kind === 'values') {
-      const keys = [...new Set(analysis.idLookup.values.map(value => this.id2key(value)))];
-      sink?.onPlanWinner('ID_LOOKUP');
-      sink?.onIndexPredicates({ _id: queryForIndex._id });
-      return this.materializeCandidates(keys, 'idLookup', loadDocuments, false);
-    }
-    if (analysis.idLookup?.kind === 'regex') {
-      const idRegex = analysis.idLookup.operand;
-      const prefix = `${this.collection}/data/`;
-      const dataKeys = await this.listObjectKeys(prefix);
-      const matchingKeys = dataKeys.filter(key => {
-        const id = key.slice(prefix.length, -'.json'.length);
-        return matchesRegex(id, idRegex);
-      });
-      sink?.onPlanWinner('ID_LOOKUP');
-      sink?.onIndexPredicates({ _id: queryForIndex._id });
+    const plan = await this.selectCandidatePlan(
+      query,
+      options,
+      sink,
+      readOptions,
+    );
+    return this.executeCandidatePlan(plan, options, sink, loadDocuments);
+  }
+
+  private async executeCandidatePlan(
+    plan: S3CandidatePlan<T>,
+    options: FindOptions | undefined,
+    sink: ExplainSink | undefined,
+    loadDocuments?: CandidateLoadDocuments<T>,
+  ): Promise<WithId<T>[]> {
+    const { analysis } = plan;
+    if (plan.kind === 'idLookup') {
       return this.materializeCandidates(
-        matchingKeys,
+        plan.keys!,
         'idLookup',
         loadDocuments,
         false,
       );
     }
-    
-    await this.ensureIndexesLoaded();
-    const indexLookupStartedAtMs = Date.now();
-    const index = this.findBestIndex(queryForIndex, options, sink, !analysis.hasResidual);
-    addContext("index", index ? index.name : "none");
-    if (index) {
-      const indexKeyValues = await index.findKeysForQueryAsync(queryForIndex, sink, options);
-      if (indexKeyValues.length === 0 && index.usesKeyEnumeration(queryForIndex)) {
-        sink?.onIndexKeys(index.name, 0);
-        sink?.onIndexEntriesRead(index.name, 0, 0, 0);
-        sink?.onPlanWinner('INDEX_LOOKUP', index.name);
-        return [];
-      }
-      // If findKeysForQuery returns empty array, index can't be used (missing required fields)
-      if (indexKeyValues.length > 0) {
-        const candidates = await index.findCandidatesForKeys(indexKeyValues, sink, readOptions);
-        const prepared = index.prepareCandidates(candidates, queryForIndex, options);
-        const allIds = prepared.ids;
-        const set = Array.from(new Set<string>(allIds)); // deduplicate
-        sink?.onTimingPart('indexKeyLookup', Date.now() - indexLookupStartedAtMs, indexKeyValues.length);
-        sink?.onIndexEntriesRead(index.name, indexKeyValues.length, allIds.length, set.length);
-        sink?.onPlanWinner('INDEX_LOOKUP', index.name);
-        sink?.onIndexPredicates(index.appliedPredicates(queryForIndex, prepared.finalFieldFiltered));
+    if (plan.kind === 'indexLookup') {
+      if (plan.empty) return [];
+      const index = plan.index!;
+      const prepared = plan.prepared!;
+      const candidates = plan.candidates!;
+      const candidateIds = plan.candidateIds!;
+      const candidateLimit = plan.candidateLimit;
+      if (prepared) {
         const sortFields = Object.keys(options?.sort ?? {});
         const hasSort = sortFields.length > 0;
         const unsafeIdSort = this.idOrderingUnsafe === true && sortFields.length === 1 && sortFields[0] === '_id';
-        const skip = options?.skip ?? 0;
-        const canSkipCandidates = skip > 0 &&
-          index.fullyCoversQuery(queryForIndex, analysis.hasResidual, prepared.finalFieldFiltered) &&
-          (!hasSort || (prepared.ordered && !unsafeIdSort)) &&
-          !prepared.orderedEntries;
-        const candidateIds = canSkipCandidates ? set.slice(skip) : set;
-        const candidateLimit = options?.limit !== undefined && options.limit > 0
-          ? options.limit - (canSkipCandidates ? skip : 0)
-          : options?.limit;
-        if (canSkipCandidates && options) options.skip = 0;
         if (options?.limit !== undefined && options.limit > 0 && options.sort && prepared.orderedEntries) {
           const merged = await this.mergeOrderedCandidates({
             entries: prepared.orderedEntries,
@@ -619,7 +738,7 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
             indexName: index.name,
             loadDocuments,
           });
-          if (merged.examined < set.length) {
+          if (merged.examined < new Set(prepared.ids).size) {
             sink?.onSortLimit(false, false, true, 'limit served by merging ordered index entries');
           }
           return merged.matches;
@@ -646,13 +765,11 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
           candidateIds.map(this.id2key.bind(this)),
           'indexLookup',
           loadDocuments,
-          this.canUseKeysAsResult(index, queryForIndex, analysis.hasResidual ||
-            (index.keys.length > 1 && queryForIndex[index.keys[index.keys.length - 1].field] !== undefined && !prepared.finalFieldFiltered)),
+          plan.canUseKeysAsResult === true,
           index.name,
         );
       }
     }
-    sink?.onPlanWinner('COLLECTION_SCAN', undefined, 'No usable index for query');
     return this.scan(analysis.original, options, sink, loadDocuments);
   }
 
@@ -662,50 +779,20 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
     sink?: ExplainSink,
     readOptions?: import('../index').CandidateReadOptions,
   ): Promise<CancellableAsyncIterable<WithId<T>>> {
-    if (this.closed) throw new MongoClientClosedError('Store is closed');
-    const analysis = QueryOptimizer.analyze(query);
-    if (analysis.idLookup) {
-      return this.materializeCandidateIterator(
-        query,
-        options,
-        sink,
-        readOptions,
-      );
-    }
-
-    await this.ensureIndexesLoaded();
-    const index = this.findBestIndex(
-      analysis.indexQuery,
+    const plan = await this.selectCandidatePlan(
+      query,
       options,
       sink,
-      !analysis.hasResidual,
+      readOptions,
     );
-    if (index) {
-      const indexKeyValues = await index.findKeysForQueryAsync(
-        analysis.indexQuery,
-        sink,
-        options,
-      );
-      if (
-        indexKeyValues.length === 0 &&
-        index.usesKeyEnumeration(analysis.indexQuery)
-      ) {
-        sink?.onIndexKeys(index.name, 0);
-        sink?.onIndexEntriesRead(index.name, 0, 0, 0);
-        sink?.onPlanWinner('INDEX_LOOKUP', index.name);
-        return toCancellableIterable([]);
-      }
-      if (indexKeyValues.length > 0) {
-        const candidates = await index.findCandidatesForKeys(
-          indexKeyValues,
-          sink,
-          readOptions,
-        );
-        const prepared = index.prepareCandidates(
-          candidates,
-          analysis.indexQuery,
-          options,
-        );
+    const analysis = plan.analysis;
+    if (plan.kind === 'idLookup') {
+      return this.materializeCandidatePlan(plan, options, sink);
+    }
+    if (plan.kind === 'indexLookup') {
+      if (plan.empty) return toCancellableIterable([]);
+      const index = plan.index!;
+      const prepared = plan.prepared!;
         const sortFields = Object.keys(options?.sort ?? {});
         const hasSort = sortFields.length > 0;
         const unsafeIdSort = this.idOrderingUnsafe === true &&
@@ -719,56 +806,24 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
           orderedEntriesRequireMerge ||
           (hasSort && (!prepared.ordered || unsafeIdSort))
         ) {
-          return this.materializeCandidateIterator(
-            query,
+          return this.materializeCandidatePlan(
+            plan,
             options,
             sink,
-            readOptions,
           );
         }
 
-        const seen = new Set<string>();
-        const skip = options?.skip ?? 0;
-        const canSkipCandidates = skip > 0 &&
-          index.fullyCoversQuery(
-            analysis.indexQuery,
-            analysis.hasResidual,
-            prepared.finalFieldFiltered,
-          ) &&
-          (!hasSort || prepared.ordered);
         const store = this;
         const keys = (function* () {
-          let skipped = 0;
-          for (const id of prepared.ids) {
-            if (seen.has(id)) continue;
-            seen.add(id);
-            if (canSkipCandidates && skipped++ < skip) continue;
+          for (const id of plan.candidateIds!) {
             yield store.id2key(id);
           }
         })();
-        const candidateLimit = options?.limit !== undefined &&
-          options.limit > 0
-          ? options.limit - (canSkipCandidates ? skip : 0)
-          : options?.limit;
-        if (canSkipCandidates && options) options.skip = 0;
-        sink?.onIndexEntriesRead(
-          index.name,
-          indexKeyValues.length,
-          prepared.ids.length,
-          new Set(prepared.ids).size,
-        );
-        sink?.onPlanWinner('INDEX_LOOKUP', index.name);
-        sink?.onIndexPredicates(
-          index.appliedPredicates(
-            analysis.indexQuery,
-            prepared.finalFieldFiltered,
-          ),
-        );
         return this.streamCandidates(
           toCancellableIterable(keys),
           analysis.original,
-          candidateLimit !== undefined && candidateLimit > 0
-            ? candidateLimit
+          plan.candidateLimit !== undefined && plan.candidateLimit > 0
+            ? plan.candidateLimit
             : undefined,
           examined => {
             if (examined < prepared.ids.length) {
@@ -781,20 +836,12 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
             }
           },
         );
-      }
-      return this.materializeCandidateIterator(
-        query,
-        options,
-        sink,
-        readOptions,
-      );
     }
 
     const limited = options?.limit !== undefined &&
       options.limit > 0 &&
       Object.keys(options.sort ?? {}).length === 0 &&
       !bsonJsonCodec.containsBsonValue(query);
-    sink?.onPlanWinner('COLLECTION_SCAN', undefined, 'No usable index for query');
     return this.streamCandidates(
       this.iterateObjectKeys(`${this.collection}/data/`),
       analysis.original,
@@ -802,14 +849,13 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
     );
   }
 
-  private async materializeCandidateIterator(
-    query: Record<string, any>,
+  private async materializeCandidatePlan(
+    plan: S3CandidatePlan<T>,
     options: FindOptions | undefined,
     sink: ExplainSink | undefined,
-    readOptions?: import('../index').CandidateReadOptions,
   ): Promise<CancellableAsyncIterable<WithId<T>>> {
-    const documents = await this.findCandidates(
-      query,
+    const documents = await this.executeCandidatePlan(
+      plan,
       options,
       sink,
       async request => {
@@ -817,7 +863,6 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
         sink?.onDocsLoaded(this.collection, loaded.length, request.mode);
         return loaded;
       },
-      readOptions,
     );
     const source = toCancellableIterable(documents);
     return Object.assign(source, {
