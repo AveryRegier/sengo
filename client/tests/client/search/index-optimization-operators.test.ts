@@ -53,6 +53,41 @@ describe('Index optimization: limit and comparison operators (S3)', () => {
   });
 
   describe('$gt operator with limit optimization', () => {
+    it('does not let whole-array equality restrict companion-index candidates', async () => {
+      for (const backend of ['memory', 's3']) {
+        const arrays = client.db(backend).collection<{
+          group: string;
+          values: string[];
+        }>(`whole-array-${backend}`);
+        if (backend === 's3') {
+          (arrays.store as any).s3 = s3Client;
+        }
+        await arrays.insertMany([
+          { _id: 'exact', group: 'a', values: ['x', 'y'] },
+          { _id: 'reverse', group: 'a', values: ['y', 'x'] },
+          { _id: 'other', group: 'b', values: ['x', 'y'] },
+        ]);
+        await arrays.createIndex({ group: 1, values: 1 });
+
+        const explain = await arrays.find(
+          { group: 'a', values: ['x', 'y'] },
+          { explain: 'executionStats' },
+        );
+        expect(explain.result?.map(document => document._id)).toEqual(['exact']);
+        expect(explain.executionStats?.stage).toBe('INDEX_LOOKUP');
+        expect(explain.executionStats?.expressionStats).toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({
+              field: 'values',
+              operator: '$eq',
+              indexEffect: { kind: 'none' },
+              postLoadVerification: true,
+            }),
+          ]),
+        );
+      }
+    });
+
     it('falls back from non-unique stringified numeric range indexes on every backend', async () => {
       for (const backend of ['memory', 's3']) {
         const ranged = client.db(backend).collection<{ value: unknown }>(
