@@ -158,6 +158,42 @@ describe('S3CollectionStore', () => {
     expect(closeKeys).toHaveBeenCalledTimes(1);
   });
 
+  it('aborts and drains active document reads before cancellation resolves', async () => {
+    const store = new S3CollectionStore<{ name: string }>(
+      collection,
+      bucket,
+      { ...opts, documentLoadConcurrency: 2 },
+    );
+    const signals: AbortSignal[] = [];
+    let release!: () => void;
+    const settled = new Promise<void>(resolve => {
+      release = resolve;
+    });
+    (store as any).loadRecordByKey = vi.fn(
+      async (key: string, signal: AbortSignal) => {
+        signals.push(signal);
+        await settled;
+        return { _id: key, name: key };
+      },
+    );
+    const iterator = (store as any).iterateTheseDocuments(
+      toCancellableIterable(['one', 'two', 'three']),
+    );
+    const next = iterator.next();
+    await Promise.resolve();
+    let cancelled = false;
+    const cancellation = iterator.cancel().then(() => {
+      cancelled = true;
+    });
+
+    await Promise.resolve();
+    expect(signals.every(signal => signal.aborted)).toBe(true);
+    expect(cancelled).toBe(false);
+    release();
+    await cancellation;
+    await expect(next).resolves.toEqual({ done: true, value: undefined });
+  });
+
   it('keeps eager document loading fully concurrent', async () => {
     const store = new S3CollectionStore<{ name: string }>(collection, bucket, opts);
     let active = 0;

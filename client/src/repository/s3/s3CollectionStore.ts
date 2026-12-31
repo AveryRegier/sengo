@@ -51,11 +51,16 @@ class S3DocumentIterator<T> extends CancellableIterator<WithId<T>> {
   private initialized = false;
   private cancelled = false;
   private keysDone = false;
+  private readonly abortController = new AbortController();
+  private readonly activeLoads = new Set<Promise<unknown>>();
 
   constructor(
     keys: CancellableAsyncIterable<string>,
     concurrency: number,
-    private readonly loadDocument: (key: string) => Promise<WithId<T> | null>,
+    private readonly loadDocument: (
+      key: string,
+      signal: AbortSignal,
+    ) => Promise<WithId<T> | null>,
   ) {
     super([keys]);
     this.keyIterator = this.upstream<string>();
@@ -92,15 +97,24 @@ class S3DocumentIterator<T> extends CancellableIterator<WithId<T>> {
     return { done: true, value: undefined };
   }
 
-  protected async onCancel(): Promise<void> {
+  protected async onCancel(reason: unknown): Promise<void> {
     this.cancelled = true;
+    this.abortController.abort(reason);
+    const activeLoads = [...this.activeLoads];
     this.pending.fill(undefined);
     this.pendingCount = 0;
+    await Promise.allSettled(activeLoads);
   }
 
   private loadNext(): boolean {
     if (this.cancelled || this.keysDone) return false;
-    this.pending[this.tail] = this.loadNextDocument();
+    const load = this.loadNextDocument();
+    this.activeLoads.add(load);
+    void load.then(
+      () => this.activeLoads.delete(load),
+      () => this.activeLoads.delete(load),
+    );
+    this.pending[this.tail] = load;
     this.tail = (this.tail + 1) % this.pending.length;
     this.pendingCount++;
     return true;
@@ -110,7 +124,10 @@ class S3DocumentIterator<T> extends CancellableIterator<WithId<T>> {
     try {
       const next = await this.keyIterator.next();
       if (next.done) return { keysDone: true };
-      const document = await this.loadDocument(next.value);
+      const document = await this.loadDocument(
+        next.value,
+        this.abortController.signal,
+      );
       return { document };
     } catch (error: any) {
       return error.name === 'NoSuchKey' ? { document: null } : { error };
@@ -671,14 +688,20 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
   }
 
 
-  private async loadRecordByKey(key: string): Promise<WithId<T> | null> {
+  private async loadRecordByKey(
+    key: string,
+    signal?: AbortSignal,
+  ): Promise<WithId<T> | null> {
     try {
       const args = {
         Bucket: this.bucket,
         Key: key,
       };
       getLogger().debug(`Fetching document from S3`, { command: "getObject", args });
-      const result = await this.s3.send(new GetObjectCommand(args));
+      const result = await this.s3.send(
+        new GetObjectCommand(args),
+        { abortSignal: signal },
+      );
       if (!result || !result.Body) return null; //throw Object.assign(new MongoServerError('Not found'), { name: 'NoSuchKey' });
       const data = await getBodyAsString(result);
       const doc = parseDocument<WithId<T>>(data);
@@ -870,7 +893,7 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
     return new S3DocumentIterator(
       keys,
       concurrency,
-      key => this.loadRecordByKey(key),
+      (key, signal) => this.loadRecordByKey(key, signal),
     );
   }
 
