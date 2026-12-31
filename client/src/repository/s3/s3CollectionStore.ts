@@ -714,6 +714,7 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
       sink?.onPlanWinner('INDEX_LOOKUP', index.name, undefined, index.stats);
       sink?.onIndexPredicates(
         index.appliedPredicates(queryForIndex, finalFieldFiltered),
+        index.selectedIndexEffectContext(indexKeyValues, finalFieldFiltered),
       );
       return {
         analysis,
@@ -757,6 +758,10 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
     sink?.onIndexPredicates(
       index.appliedPredicates(
         queryForIndex,
+        prepared.finalFieldFiltered,
+      ),
+      index.selectedIndexEffectContext(
+        indexKeyValues,
         prepared.finalFieldFiltered,
       ),
     );

@@ -4,12 +4,18 @@ import { getDocumentOperator } from './logical';
 import { norIndexPredicates } from './logical/nor';
 import { isRegularExpression } from './predicate/regex';
 import { bsonValueEquals } from '../../../util/bsonValue';
+import type {
+  IndexEffect,
+  SelectedIndexEffectContext,
+} from './predicate/operator';
 
 type QueryExpressionStat = {
   field: string;
   operator: string;
   implemented: boolean;
   appliedAt: 'index' | 'postLoad' | 'notApplied';
+  indexEffect: IndexEffect;
+  postLoadVerification: boolean;
   note?: string;
 };
 
@@ -17,6 +23,7 @@ export function describeQueryExpressions(
   field: string,
   value: any,
   indexPredicates: Record<string, unknown>,
+  selectedIndex?: SelectedIndexEffectContext,
 ): QueryExpressionStat[] {
   const indexValue = indexPredicates[field];
   const fieldIsIndexed =
@@ -34,13 +41,30 @@ export function describeQueryExpressions(
   }
 
   if (field === '$expr') {
-    return [queryStat(field, field, true, 'postLoad', 'expression evaluated after load')];
+    return [queryStat(
+      field,
+      field,
+      true,
+      'postLoad',
+      'expression evaluated after load',
+      { kind: 'none' },
+    )];
   }
 
   if (field === '$or') {
     const indexedPredicate = QueryOptimizer.fullyIndexableOrPredicate(value);
     const appliedAtIndex = indexedPredicate !== undefined &&
       bsonValueEquals(indexPredicates[indexedPredicate[0]], indexedPredicate[1]);
+    const indexEffect = indexedPredicate === undefined
+      ? { kind: 'none' as const }
+      : QueryOptimizer.indexEffectForExpression(
+          indexedPredicate[0],
+          indexedPredicate[1],
+          '$in',
+          indexedPredicate[1].$in,
+          indexPredicates[indexedPredicate[0]],
+          selectedIndex,
+        );
     return [queryStat(
       field,
       field,
@@ -49,6 +73,7 @@ export function describeQueryExpressions(
       appliedAtIndex
         ? 'equality index covered all $or branches'
         : 'top-level $or evaluated after load',
+      indexEffect,
     )];
   }
 
@@ -72,6 +97,9 @@ export function describeQueryExpressions(
       hasNorPrefilter
         ? 'equality index narrowed candidates; $nor evaluated after load'
         : `top-level ${field} evaluated after load`,
+      selectedIndex && hasNorPrefilter
+        ? { kind: 'narrowing', entryKeys: [...selectedIndex.entryKeys] }
+        : { kind: 'none' },
     )];
     if (!Array.isArray(value)) return expressions;
 
@@ -84,6 +112,7 @@ export function describeQueryExpressions(
             clauseField,
             clauseValue,
             field === '$nor' ? {} : indexPredicates,
+            field === '$nor' ? undefined : selectedIndex,
           ),
         );
       }),
@@ -92,13 +121,27 @@ export function describeQueryExpressions(
 
   if (value === undefined || value === null || isRegularExpression(value)) {
     const operator = isRegularExpression(value) ? '$regex' : '$eq';
-    return [directValueStat(field, operator, fieldIsIndexed)];
+    return [directValueStat(
+      field,
+      operator,
+      fieldIsIndexed,
+      value,
+      value,
+      selectedIndex,
+    )];
   }
 
   if (typeof value === 'object' && !Array.isArray(value)) {
     const entries = operatorExpressionEntries(value);
     if (entries.length === 0) {
-      return [directValueStat(field, '$eq', fieldIsIndexed)];
+      return [directValueStat(
+        field,
+        '$eq',
+        fieldIsIndexed,
+        value,
+        value,
+        selectedIndex,
+      )];
     }
 
     return entries.map(([name, operand]) => {
@@ -106,6 +149,14 @@ export function describeQueryExpressions(
       const implemented = operator !== undefined;
       const appliedAtIndex = operator?.appliedAtIndex(indexValue, operand) === true;
       const prefilterNote = operator?.indexPrefilterNote(indexValue, value);
+      const indexEffect = QueryOptimizer.indexEffectForExpression(
+        field,
+        value,
+        name,
+        operand,
+        indexValue,
+        selectedIndex,
+      );
       return queryStat(
         field,
         name,
@@ -118,24 +169,56 @@ export function describeQueryExpressions(
           : `unsupported operator ${name} in Sengo${operand !== undefined
             ? `: ${JSON.stringify(operand)}`
             : ''}`,
+        indexEffect,
       );
     });
   }
 
-  return [directValueStat(field, '$eq', fieldIsIndexed)];
+  return [directValueStat(
+    field,
+    '$eq',
+    fieldIsIndexed,
+    value,
+    value,
+    selectedIndex,
+  )];
 }
 
 function directValueStat(
   field: string,
   operator: string,
   fieldIsIndexed: boolean,
+  expressionValue: unknown,
+  queryValue: unknown,
+  selectedIndex?: SelectedIndexEffectContext,
 ): QueryExpressionStat {
+  const handler = getOperator(operator);
+  const expression = expressionValue !== null &&
+      typeof expressionValue === 'object' &&
+      !Array.isArray(expressionValue)
+    ? expressionValue as Record<string, unknown>
+    : {};
+  const indexEffect = handler
+    ? {
+        ...QueryOptimizer.indexEffectForExpression(
+          field,
+          expression,
+          operator,
+          queryValue,
+          fieldIsIndexed
+            ? { [operator]: queryValue }
+            : undefined,
+          selectedIndex,
+        ),
+      }
+    : { kind: 'none' as const };
   return queryStat(
     field,
     operator,
     true,
     fieldIsIndexed ? 'index' : 'postLoad',
     fieldIsIndexed ? 'field matched index key' : 'field filtered after load',
+    indexEffect,
   );
 }
 
@@ -145,6 +228,15 @@ function queryStat(
   implemented: boolean,
   appliedAt: QueryExpressionStat['appliedAt'],
   note: string,
+  indexEffect: IndexEffect = { kind: 'none' },
 ): QueryExpressionStat {
-  return { field, operator, implemented, appliedAt, note };
+  return {
+    field,
+    operator,
+    implemented,
+    appliedAt,
+    indexEffect,
+    postLoadVerification: true,
+    note,
+  };
 }

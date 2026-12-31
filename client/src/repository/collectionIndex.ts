@@ -6,6 +6,7 @@ import { ComparisonOperators, getComparisonFn } from '../client/search/expressio
 import { matchesDocument } from '../client/search/queryFilter';
 import type { FindOptions } from '../client/search/types';
 import type { ExplainSink } from '../client/explain';
+import type { SelectedIndexEffectContext } from '../client/search/expr/predicate/operator';
 import logger from "../client/logger";
 import { addContext, addContexts, MetaDataValue } from "clox";
 import { expandFieldPathArrays, getFieldPathValues, resolveFieldPath, type FieldPathValue } from '../util/fieldPath';
@@ -573,6 +574,23 @@ export abstract class BaseCollectionIndex implements CollectionIndex {
       totalEntryBytes,
     };
     return this.stats;
+  }
+
+  public selectedIndexEffectContext(
+    entryKeys: string[],
+    finalFieldFiltered: boolean,
+  ): SelectedIndexEffectContext {
+    return {
+      indexName: this.name,
+      fields: this.keys.map(key => key.field),
+      unique: this.unique,
+      entryKeys: [...entryKeys],
+      finalFieldFiltered,
+      documentCoverageComplete: this.documentCoverageComplete,
+      statsComplete: this.stats !== undefined,
+      multikeyPossible: this.stats === undefined ||
+        this.stats.membershipCount > this.stats.indexedDocumentCount,
+    };
   }
 
   public sortEntryKeys(keys: string[], direction: SortDirection): string[] {

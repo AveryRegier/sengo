@@ -156,7 +156,10 @@ export class MemoryCollectionStore<T> implements CollectionStore<T> {
 
         sink?.onIndexEntriesRead(index.name, entryFilesRead, candidateIds, idsSet.size);
         sink?.onPlanWinner('INDEX_LOOKUP', index.name, undefined, index.stats);
-        sink?.onIndexPredicates(index.appliedPredicates(queryForIndex, prepared.finalFieldFiltered));
+        sink?.onIndexPredicates(
+          index.appliedPredicates(queryForIndex, prepared.finalFieldFiltered),
+          index.selectedIndexEffectContext(indexKeys, prepared.finalFieldFiltered),
+        );
         const sortFields = Object.keys(options?.sort ?? {});
         const hasSort = sortFields.length > 0;
         const skip = options?.skip ?? 0;

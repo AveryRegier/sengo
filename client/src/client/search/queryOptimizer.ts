@@ -10,7 +10,11 @@ import {
 import { norIndexPredicates, validateNor } from './expr/logical/nor';
 import { validateQueryClauses } from './expr/logical/operator';
 import { isOperatorRecord } from './expr/predicate/operator';
-import type { OperatorIdLookup } from './expr/predicate/operator';
+import type {
+  IndexEffect,
+  OperatorIdLookup,
+  SelectedIndexEffectContext,
+} from './expr/predicate/operator';
 import { uniqueBsonValues } from '../../util/bsonValue';
 
 export type QueryIdLookup = OperatorIdLookup;
@@ -66,6 +70,26 @@ export class QueryOptimizer {
     return values.length > 0
       ? [field, membershipIndexPredicate(values)]
       : undefined;
+  }
+
+  static indexEffectForExpression(
+    fieldKey: string,
+    expression: Record<string, unknown>,
+    operatorName: string,
+    queryValue: unknown,
+    indexValue: unknown,
+    selectedIndex?: SelectedIndexEffectContext,
+  ): IndexEffect {
+    const operator = getOperator(operatorName);
+    if (!operator) return { kind: 'none' };
+    return operator.indexEffect({
+      fieldKey,
+      expression,
+      queryValue,
+      appliedAtIndex: operator.appliedAtIndex(indexValue, queryValue),
+      indexPrefilterNote: operator.indexPrefilterNote(indexValue, expression),
+      selectedIndex,
+    });
   }
 
   private readonly queryForIndex: Record<string, any> = {};

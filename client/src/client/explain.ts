@@ -1,4 +1,8 @@
 import type { IndexBuildStats } from '../repository/collectionIndex';
+import type {
+  IndexEffect,
+  SelectedIndexEffectContext,
+} from './search/expr/predicate/operator';
 
 export type ExplainVerbosity = 'queryPlanner' | 'executionStats' | 'allPlansExecution';
 
@@ -110,6 +114,8 @@ export type ExplainStep =
       operator: string;
       implemented: boolean;
       appliedAt: 'index' | 'postLoad' | 'notApplied';
+      indexEffect: IndexEffect;
+      postLoadVerification: boolean;
       note?: string;
     }
   | {
@@ -198,6 +204,8 @@ export type ExplainResult<T = unknown> = {
       operator: string;
       implemented: boolean;
       appliedAt: 'index' | 'postLoad' | 'notApplied';
+      indexEffect: IndexEffect;
+      postLoadVerification: boolean;
       note?: string;
     }>;
     cacheStats: {
@@ -290,6 +298,8 @@ type ExplainAggregationState = {
     operator: string;
     implemented: boolean;
     appliedAt: 'index' | 'postLoad' | 'notApplied';
+    indexEffect: IndexEffect;
+    postLoadVerification: boolean;
     note?: string;
   }>;
   cache: {
@@ -352,14 +362,26 @@ export interface ExplainSink {
     scanReason?: string,
     stats?: IndexBuildStats,
   ): void;
-  onIndexPredicates(predicates: Record<string, unknown>): void;
+  onIndexPredicates(
+    predicates: Record<string, unknown>,
+    selectedIndex?: SelectedIndexEffectContext,
+  ): void;
   getIndexPredicates(): Record<string, unknown>;
+  getSelectedIndexEffectContext(): SelectedIndexEffectContext | undefined;
   onIndexKeys(indexName: string, keyCount: number): void;
   onIndexEntriesRead(indexName: string, entryFilesRead: number, candidateIds: number, uniqueCandidateIds: number): void;
   onDocsLoaded(collection: string, count: number, source: 'idLookup' | 'indexLookup' | 'scan'): void;
   onDocsMatched(matchedAfterLoad: number): void;
   onSortLimit(sortAppliedAfterLoad: boolean, limitAppliedAfterLoad: boolean, indexOptimizationUsed: boolean, indexOptimizationReason?: string): void;
-  onExprStat(field: string, operator: string, implemented: boolean, appliedAt: 'index' | 'postLoad' | 'notApplied', note?: string): void;
+  onExprStat(
+    field: string,
+    operator: string,
+    implemented: boolean,
+    appliedAt: 'index' | 'postLoad' | 'notApplied',
+    note?: string,
+    indexEffect?: IndexEffect,
+    postLoadVerification?: boolean,
+  ): void;
   onCacheEvent(scope: 'collection' | 'index', collection: string, indexName: string | undefined, cacheType: 'file', event: 'hit' | 'miss' | 'stale'): void;
   onTimingPart(part: ExplainTimingPart, durationMs: number, count?: number): void;
   onWriteCost(
@@ -385,6 +407,7 @@ export class NullExplainSink implements ExplainSink {
   onPlanWinner(): void {}
   onIndexPredicates(): void {}
   getIndexPredicates(): Record<string, unknown> { return {}; }
+  getSelectedIndexEffectContext(): SelectedIndexEffectContext | undefined { return undefined; }
   onIndexKeys(): void {}
   onIndexEntriesRead(): void {}
   onDocsLoaded(): void {}
@@ -408,6 +431,7 @@ export class NullExplainSink implements ExplainSink {
 export class CollectingExplainSink implements ExplainSink {
   private readonly state: ExplainAggregationState;
   private indexPredicates: Record<string, unknown> = {};
+  private selectedIndexEffectContext?: SelectedIndexEffectContext;
   public readonly opId: string;
 
   constructor(context: ExplainContext, opId?: string) {
@@ -456,12 +480,20 @@ export class CollectingExplainSink implements ExplainSink {
     };
   }
 
-  onIndexPredicates(predicates: Record<string, unknown>): void {
+  onIndexPredicates(
+    predicates: Record<string, unknown>,
+    selectedIndex?: SelectedIndexEffectContext,
+  ): void {
     this.indexPredicates = predicates;
+    this.selectedIndexEffectContext = selectedIndex;
   }
 
   getIndexPredicates(): Record<string, unknown> {
     return this.indexPredicates;
+  }
+
+  getSelectedIndexEffectContext(): SelectedIndexEffectContext | undefined {
+    return this.selectedIndexEffectContext;
   }
 
   onIndexKeys(_indexName: string, keyCount: number): void {
@@ -510,8 +542,24 @@ export class CollectingExplainSink implements ExplainSink {
     }
   }
 
-  onExprStat(field: string, operator: string, implemented: boolean, appliedAt: 'index' | 'postLoad' | 'notApplied', note?: string): void {
-    this.state.expressionStats.push({ field, operator, implemented, appliedAt, note });
+  onExprStat(
+    field: string,
+    operator: string,
+    implemented: boolean,
+    appliedAt: 'index' | 'postLoad' | 'notApplied',
+    note?: string,
+    indexEffect?: IndexEffect,
+    postLoadVerification = appliedAt === 'postLoad',
+  ): void {
+    this.state.expressionStats.push({
+      field,
+      operator,
+      implemented,
+      appliedAt,
+      indexEffect: indexEffect ?? { kind: 'none' },
+      postLoadVerification,
+      note,
+    });
   }
 
   onCacheEvent(scope: 'collection' | 'index', collection: string, indexName: string | undefined, _cacheType: 'file', event: 'hit' | 'miss' | 'stale'): void {

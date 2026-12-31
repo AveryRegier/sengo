@@ -20,7 +20,10 @@ import {
   isOperatorRecord,
   type EqualityIndexPlan,
   type FieldPathMatchContext,
+  type IndexEffect,
+  type OperatorIndexEffectContext,
   type OperatorIdLookup,
+  type SelectedIndexEffectContext,
 } from './predicate/operator';
 import {
   normalizeRegexExpression,
@@ -46,6 +49,13 @@ export {
   TypeOperator,
   RegexOperator,
   ModOperator,
+};
+
+export type {
+  EqualityIndexPlan,
+  IndexEffect,
+  OperatorIndexEffectContext,
+  SelectedIndexEffectContext,
 };
 
 const operatorRegistry: Record<string, BaseOperator> = {

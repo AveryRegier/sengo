@@ -39,6 +39,7 @@ type ReadExplainStats = {
   limitServedByIndex: boolean;
   limitNote?: string;
   loadMode: 'idLookup' | 'indexLookup' | 'scan';
+  postLoadVerification?: boolean;
 };
 
 class SearchResultIterator<T> extends CancellableIterator<WithId<T>> {
@@ -353,6 +354,7 @@ export class CollectionSearch<T> {
         limitServedByIndex: usedIndexOnly,
         limitNote: usedIndexOnly ? 'count satisfied by index lookup only' : undefined,
         loadMode,
+        postLoadVerification: !usedIndexOnly,
       });
 
       return sliced.length;
@@ -454,6 +456,7 @@ export class CollectionSearch<T> {
     stats: ReadExplainStats,
   ): Promise<void> {
     const indexPredicates = sink.getIndexPredicates();
+    const selectedIndex = sink.getSelectedIndexEffectContext();
     sink.onDocsLoaded(this.collection.name, stats.docsLoaded, stats.loadMode);
     sink.onDocsMatched(stats.docsMatched);
     sink.onSortLimit(
@@ -464,13 +467,20 @@ export class CollectionSearch<T> {
     );
 
     for (const [field, value] of Object.entries(query)) {
-      for (const expr of describeQueryExpressions(field, value, indexPredicates)) {
+      for (const expr of describeQueryExpressions(
+        field,
+        value,
+        indexPredicates,
+        selectedIndex,
+      )) {
         sink.onExprStat(
           expr.field,
           expr.operator,
           expr.implemented,
           expr.appliedAt,
           expr.note,
+          expr.indexEffect,
+          stats.postLoadVerification ?? true,
         );
       }
     }

@@ -16,6 +16,31 @@ export type OperatorIndexPredicate = {
   residual: boolean;
 };
 
+export type IndexEffect =
+  | { kind: 'exact'; entryKeys: string[] }
+  | { kind: 'narrowing'; entryKeys: string[] }
+  | { kind: 'none' };
+
+export type SelectedIndexEffectContext = {
+  indexName: string;
+  fields: string[];
+  unique: boolean;
+  entryKeys: string[];
+  finalFieldFiltered: boolean;
+  documentCoverageComplete: boolean;
+  statsComplete: boolean;
+  multikeyPossible: boolean;
+};
+
+export type OperatorIndexEffectContext = {
+  fieldKey: string;
+  expression: Record<string, unknown>;
+  queryValue: unknown;
+  appliedAtIndex: boolean;
+  indexPrefilterNote?: string;
+  selectedIndex?: SelectedIndexEffectContext;
+};
+
 export type OperatorIdLookup =
   | { kind: 'values'; values: readonly unknown[] }
   | { kind: 'regex'; operand: unknown };
@@ -90,6 +115,50 @@ export abstract class BaseOperator<TValue = unknown, TQueryValue = unknown> {
         (indexValue as Record<string, unknown>)[this.name],
         queryValue,
       );
+  }
+
+  indexEffect(context: OperatorIndexEffectContext): IndexEffect {
+    if (!context.selectedIndex) return { kind: 'none' };
+    if (!context.selectedIndex.fields.includes(context.fieldKey)) {
+      return { kind: 'none' };
+    }
+    if (this.name === '$exists') return { kind: 'none' };
+
+    const contributes = context.appliedAtIndex ||
+      context.indexPrefilterNote !== undefined;
+    if (!contributes) return { kind: 'none' };
+    if (context.indexPrefilterNote !== undefined) {
+      return {
+        kind: 'narrowing',
+        entryKeys: [...context.selectedIndex.entryKeys],
+      };
+    }
+    const lastField = context.selectedIndex.fields[
+      context.selectedIndex.fields.length - 1
+    ];
+    if (
+      this.name === '$eq' &&
+      context.fieldKey === lastField &&
+      Array.isArray(context.queryValue) &&
+      context.selectedIndex.multikeyPossible
+    ) {
+      return { kind: 'none' };
+    }
+
+    const nonUniqueLookupRegex =
+      this.name === '$regex' &&
+      !context.selectedIndex.unique &&
+      (context.selectedIndex.fields.length === 1 ||
+        context.fieldKey !== lastField);
+    const kind = this.requiresPostLoad(context.queryValue as TQueryValue) ||
+      nonUniqueLookupRegex
+      ? 'narrowing'
+      : 'exact';
+
+    return {
+      kind,
+      entryKeys: [...context.selectedIndex.entryKeys],
+    };
   }
 
   indexPrefilterNote(
