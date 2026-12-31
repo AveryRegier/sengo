@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { SengoShell } from '../dist/index.js';
 import { parseArgsWithJson } from '../dist/parser.js';
+import { getLogger } from 'clox';
 
 describe('SengoShell.parseArgsWithJson', () => {
   let shell: any;
@@ -33,7 +34,7 @@ describe('SengoShell.parseArgsWithJson', () => {
 
   it('returns [] and logs error for invalid JSON', () => {
     const input = ['{"foo":1', '{"bar":2}'];
-    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const spy = vi.spyOn(Object.getPrototypeOf(getLogger()), 'error');
     expect(parseArgsWithJson(input)).toEqual([]);
     expect(spy).toHaveBeenCalled();
     spy.mockRestore();

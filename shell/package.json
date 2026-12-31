@@ -13,7 +13,11 @@
     "typecheck": "tsc --project tsconfig.json --noEmit",
     "clean": "rimraf --glob build-cjs bin src/**/*.js src/**/*.test.ts dist",
     "test": "vitest run",
-    "verify": "npm run clean && npm run typecheck && npm run build && npm test"
+    "test:debug": "vitest run --mode debug",
+    "coverage": "vitest run --coverage",
+    "coverage:debug": "vitest run --coverage --mode debug",
+    "verify": "npm run clean && npm run typecheck && npm run build && npm test",
+    "verify:debug": "npm run clean && npm run typecheck && npm run build && npm run test:debug"
   },
   "dependencies": {
     "bson": "^6.6.0",

@@ -15,9 +15,13 @@
     "build": "tsc --project tsconfig.json && node scripts/dist.cjs",
     "typecheck": "tsc --project tsconfig.json --noEmit",
     "test": "vitest run",
+    "test:debug": "vitest run --mode debug",
+    "coverage": "vitest run --coverage",
+    "coverage:debug": "vitest run --coverage --mode debug",
     "test:ui": "vitest",
     "clean": "rimraf build-cjs dist *.tsbuildinfo ./src/**/*.js ./src/**/*.test.ts src/testutils",
-    "verify": "npm run clean && npm run typecheck && npm run build && npm test"
+    "verify": "npm run clean && npm run typecheck && npm run build && npm test",
+    "verify:debug": "npm run clean && npm run typecheck && npm run build && npm run test:debug"
   },
   "keywords": [],
   "author": "Avery Regier <avery.regier@gmail.com> (https://github.com/AveryRegier)",

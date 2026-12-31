@@ -74,6 +74,17 @@ For more details, see [shell/README.md](shell/README.md).
 
 For operational questions, see the [FAQ](docs/FAQ.md).
 
+## Testing
+
+Run `npm test`, `npm run verify`, or `npm run coverage` from the repository
+root. Logger output is suppressed by default; logged programming errors such
+as undefined dereferences and compilation failures still fail the test.
+Expected errors, including invalid JSON input, remain suppressed.
+Use `npm run test:debug`, `npm run verify:debug`, or `npm run coverage:debug`
+to show logger output while retaining the error guard. The corresponding
+workspace scripts are also available, and `vitest --mode debug` enables logs
+when invoking Vitest directly.
+
 ## Usage
 
 - To use the shell interactively:
