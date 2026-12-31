@@ -666,6 +666,95 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
       !analysis.hasResidual,
     );
     if (index) {
+      const indexKeyValues = await index.findKeysForQueryAsync(
+        analysis.indexQuery,
+        sink,
+        options,
+      );
+      if (
+        indexKeyValues.length === 0 &&
+        index.usesKeyEnumeration(analysis.indexQuery)
+      ) {
+        sink?.onIndexKeys(index.name, 0);
+        sink?.onIndexEntriesRead(index.name, 0, 0, 0);
+        sink?.onPlanWinner('INDEX_LOOKUP', index.name);
+        return toCancellableIterable([]);
+      }
+      if (indexKeyValues.length > 0) {
+        const candidates = await index.findCandidatesForKeys(
+          indexKeyValues,
+          sink,
+          readOptions,
+        );
+        const prepared = index.prepareCandidates(
+          candidates,
+          analysis.indexQuery,
+          options,
+        );
+        const sortFields = Object.keys(options?.sort ?? {});
+        const hasSort = sortFields.length > 0;
+        const unsafeIdSort = this.idOrderingUnsafe === true &&
+          sortFields.length === 1 &&
+          sortFields[0] === '_id';
+        const orderedEntriesRequireMerge = options?.limit !== undefined &&
+          options.limit > 0 &&
+          options.sort &&
+          prepared.orderedEntries;
+        if (
+          orderedEntriesRequireMerge ||
+          (hasSort && (!prepared.ordered || unsafeIdSort))
+        ) {
+          return toCancellableIterable(
+            await this.findCandidates(query, options, sink, undefined, readOptions),
+          );
+        }
+
+        const seen = new Set<string>();
+        const skip = options?.skip ?? 0;
+        const canSkipCandidates = skip > 0 &&
+          index.fullyCoversQuery(
+            analysis.indexQuery,
+            analysis.hasResidual,
+            prepared.finalFieldFiltered,
+          ) &&
+          (!hasSort || prepared.ordered);
+        const store = this;
+        const keys = (function* () {
+          let skipped = 0;
+          for (const id of prepared.ids) {
+            if (seen.has(id)) continue;
+            seen.add(id);
+            if (canSkipCandidates && skipped++ < skip) continue;
+            yield store.id2key(id);
+          }
+        })();
+        const candidateLimit = options?.limit !== undefined &&
+          options.limit > 0
+          ? options.limit - (canSkipCandidates ? skip : 0)
+          : options?.limit;
+        if (canSkipCandidates && options) options.skip = 0;
+        sink?.onIndexEntriesRead(
+          index.name,
+          indexKeyValues.length,
+          prepared.ids.length,
+          new Set(prepared.ids).size,
+        );
+        sink?.onPlanWinner('INDEX_LOOKUP', index.name);
+        sink?.onIndexPredicates(
+          index.appliedPredicates(
+            analysis.indexQuery,
+            prepared.finalFieldFiltered,
+          ),
+        );
+
+        return this.streamCandidates(
+          toCancellableIterable(keys),
+          analysis.original,
+          candidateLimit !== undefined && candidateLimit > 0
+            ? candidateLimit
+            : undefined,
+        );
+      }
       return toCancellableIterable(
         await this.findCandidates(query, options, sink, undefined, readOptions),
       );
@@ -675,20 +764,12 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
       options.limit > 0 &&
       Object.keys(options.sort ?? {}).length === 0 &&
       !bsonJsonCodec.containsBsonValue(query);
-    const concurrency = limited
-      ? Math.min(this.documentLoadConcurrency, options!.limit!)
-      : this.documentLoadConcurrency;
-    const documents = this.iterateTheseDocuments(
-      this.iterateObjectKeys(`${this.collection}/data/`),
-      concurrency,
-      !limited,
-    );
-    const demand = limited
-      ? new IteratorDemand<WithId<T>>(documents, options!.limit)
-      : undefined;
-    if (demand) documents.useDemand(demand);
     sink?.onPlanWinner('COLLECTION_SCAN', undefined, 'No usable index for query');
-    return new S3ScanIterator(documents, analysis.original, demand);
+    return this.streamCandidates(
+      this.iterateObjectKeys(`${this.collection}/data/`),
+      analysis.original,
+      limited ? options!.limit : undefined,
+    );
   }
 
   async findIndexedIntersection(
@@ -948,29 +1029,15 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
       !bsonJsonCodec.containsBsonValue(query);
 
     if (!loadDocuments) {
-      const limitedConcurrency = canStopAtLimit
-        ? Math.min(this.documentLoadConcurrency, options!.limit!)
-        : this.documentLoadConcurrency;
-      const documents = this.iterateTheseDocuments(
+      const candidates = this.streamCandidates(
         this.iterateObjectKeys(prefix),
-        limitedConcurrency,
-        !canStopAtLimit,
+        query,
+        canStopAtLimit ? options!.limit : undefined,
       );
-      const demand = canStopAtLimit
-        ? new IteratorDemand<WithId<T>>(documents, options.limit)
-        : undefined;
-      if (demand) documents.useDemand(demand);
       const results: WithId<T>[] = [];
       try {
-        for await (const document of documents) {
-          const item = demand?.item(document) as Skippable<WithId<T>> | undefined;
-          if (!canStopAtLimit || matchesDocument(document, query)) {
-            results.push(document);
-            await item?.accept();
-          } else {
-            item?.skip();
-          }
-          if (demand?.remaining === 0) break;
+        for await (const document of candidates) {
+          results.push(document);
         }
       } catch (error: any) {
         if (error.name === 'NoSuchBucket') return [];
@@ -983,7 +1050,7 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
         }
         throw error;
       } finally {
-        await documents.cancel();
+        await candidates.cancel();
       }
       sink?.onTimingPart('scan', Date.now() - scanStartedAtMs, results.length);
       return results;
@@ -1146,6 +1213,26 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
       (key, signal) => this.loadRecordByKey(key, signal),
       refillAfterYield,
     );
+  }
+
+  private streamCandidates(
+    keys: CancellableAsyncIterable<string>,
+    query: Record<string, any>,
+    limit?: number,
+  ): CancellableAsyncIterable<WithId<T>> {
+    const limited = limit !== undefined && limit > 0;
+    const documents = this.iterateTheseDocuments(
+      keys,
+      limited
+        ? Math.min(this.documentLoadConcurrency, limit)
+        : this.documentLoadConcurrency,
+      !limited,
+    );
+    const demand = limited
+      ? new IteratorDemand<WithId<T>>(documents, limit)
+      : undefined;
+    if (demand) documents.useDemand(demand);
+    return new S3ScanIterator(documents, query, demand);
   }
 
   private async loadTheseDocuments(keys: string[]): Promise<WithId<T>[]> {

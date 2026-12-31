@@ -46,6 +46,31 @@ describe('S3 collection listing pagination', () => {
     await candidates.cancel();
   });
 
+  it('streams indexed IDs without loading documents beyond the limit', async () => {
+    const { simulator, store } = setup(10);
+    for (const id of ['a', 'b', 'c']) {
+      simulator.putObject(`items/data/${id}.json`, JSON.stringify({
+        _id: id,
+        category: 'target',
+      }));
+    }
+    await store.createIndex('category_1', [{ field: 'category', order: 1 }]);
+    simulator.clearLogs();
+    const candidates = await store.iterateCandidates(
+      { category: 'target' },
+      { limit: 1 },
+    );
+
+    await expect(candidates[Symbol.asyncIterator]().next()).resolves.toMatchObject({
+      done: false,
+      value: { _id: 'a' },
+    });
+    const dataGets = simulator.getLogs().filter(log =>
+      log.command === 'getObject' && log.key.includes('/data/'));
+    expect(dataGets).toHaveLength(1);
+    await candidates.cancel();
+  });
+
   it('stops paginated key loading when a scan limit is satisfied', async () => {
     const { simulator, store, requests } = setup(1);
     for (const id of ['a', 'b', 'c']) {
