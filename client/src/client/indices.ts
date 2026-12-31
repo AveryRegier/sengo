@@ -1,5 +1,6 @@
 import { MongoInvalidArgumentError } from '../errors.js';
 import { normalizeIndexKeys, type CollectionStore } from '../repository/index';
+import type { IndexBuildStats } from '../repository/collectionIndex';
 import type { CreateIndexOptions, IndexDefinition } from '../types';
 import { serializeStoreWrite } from './write/write';
 
@@ -14,6 +15,7 @@ export type ListedIndex = {
   unique?: true;
   idOrderingUnsafe?: boolean;
   finalFieldUnsafe?: boolean;
+  stats?: IndexBuildStats;
 };
 
 export class CollectionIndices<T> {
@@ -92,6 +94,7 @@ export class CollectionIndices<T> {
         ...(index.finalFieldUnsafe !== undefined
           ? { finalFieldUnsafe: index.finalFieldUnsafe }
           : {}),
+        ...(index.stats !== undefined ? { stats: index.stats } : {}),
       });
     }
 

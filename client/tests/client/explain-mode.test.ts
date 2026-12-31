@@ -93,6 +93,22 @@ describe('explain mode', () => {
     expect(result.queryPlanner.winningPlan.indexName).toBe('status_1');
   });
 
+  it('exposes persisted build statistics as observed plan metadata', async () => {
+    const result = await collection.find(
+      { status: 'active' },
+      { explain: 'queryPlanner' },
+    ) as any;
+
+    expect(result.queryPlanner.winningPlan.stats).toEqual({
+      version: 1,
+      collectionDocumentCount: 3,
+      indexedDocumentCount: 3,
+      membershipCount: 3,
+      entryCount: 2,
+      totalEntryBytes: expect.any(Number),
+    });
+  });
+
   it('records rejected index reason codes in allPlansExecution explain output', async () => {
     const result = await collection.find({ priority: 7 }, { explain: 'allPlansExecution' }) as any;
 

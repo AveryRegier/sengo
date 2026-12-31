@@ -142,8 +142,71 @@ describe('S3CollectionStore.createIndex and normalizeIndexKeys', () => {
     expect(reopenedIndex?.unique).toBe(true);
     expect(await reopenedCollection.listIndexes()).toEqual([
       { v: 2, key: { _id: 1 }, name: '_id_' },
-      { v: 2, key: { foo: 1 }, name: indexName, unique: true },
+      expect.objectContaining({
+        v: 2,
+        key: { foo: 1 },
+        name: indexName,
+        unique: true,
+        stats: expect.objectContaining({ version: 1 }),
+      }),
     ]);
+  });
+
+  it('persists exact UTF-8 build statistics from the index entries', async () => {
+    const s3sim = new S3BucketSimulator();
+    const { store } = makeStoreWithSim(s3sim);
+    const collectionClient = new SengoCollection<any>(collection, store);
+    await collectionClient.insertOne({ _id: 'café', tags: ['été', 'tea'] });
+    await collectionClient.insertOne({ _id: 'tea', tags: ['tea'] });
+    await collectionClient.insertOne({ _id: 'missing', other: true });
+
+    const indexName = await collectionClient.createIndex({ tags: 1 });
+    const metadataKey = `${collection}/indices/${indexName}.json`;
+    const entryBodies = s3sim
+      .listObjects(`${collection}/indices/${indexName}/`)
+      .map(key => s3sim.getFile(key)!)
+      .filter(body => body !== undefined);
+
+    const metadata = JSON.parse(s3sim.getFile(metadataKey)!);
+    expect(metadata.stats).toEqual({
+      version: 1,
+      collectionDocumentCount: 3,
+      indexedDocumentCount: 2,
+      membershipCount: 3,
+      entryCount: 2,
+      totalEntryBytes: entryBodies.reduce(
+        (total, body) => total + Buffer.byteLength(body, 'utf8'),
+        0,
+      ),
+    });
+
+    const reopenedStore = new S3CollectionStore(collection, bucket);
+    reopenedStore.s3.send = vi.fn(async (cmd: any) => s3sim.handleCommand(cmd)) as any;
+    const reopenedCollection = new SengoCollection(collection, reopenedStore);
+    expect((await reopenedCollection.listIndexes()).find(index => index.name === indexName)?.stats)
+      .toEqual(metadata.stats);
+  });
+
+  it('loads legacy index metadata with absent stats', async () => {
+    const s3sim = new S3BucketSimulator();
+    const indexName = 'legacy_1';
+    s3sim.putObject(`${collection}/indices/${indexName}.json`, JSON.stringify({
+      name: indexName,
+      keys: [{ field: 'legacy', order: 1 }],
+    }));
+
+    const store = new S3CollectionStore(collection, bucket);
+    store.s3.send = vi.fn(async (cmd: any) => s3sim.handleCommand(cmd)) as any;
+    const collectionClient = new SengoCollection(collection, store);
+    const legacy = (await collectionClient.listIndexes())
+      .find(index => index.name === indexName);
+
+    expect(legacy).toEqual({
+      v: 2,
+      key: { legacy: 1 },
+      name: indexName,
+    });
+    expect(legacy).not.toHaveProperty('stats');
   });
 
   it('throws if store is closed', async () => {

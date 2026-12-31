@@ -49,11 +49,21 @@ export type IndexCandidate = {
   hasCompleteSortValues: boolean;
 };
 
+export type IndexBuildStats = {
+  version: 1;
+  collectionDocumentCount: number;
+  indexedDocumentCount: number;
+  membershipCount: number;
+  entryCount: number;
+  totalEntryBytes: number;
+};
+
 export interface CollectionIndex {
   name: string;
   keys: NormalizedIndexKeyRecord[];
   unique: boolean;
   finalFieldUnsafe?: boolean;
+  stats?: IndexBuildStats;
   canSatisfyQuery(query: Record<string, any>): boolean;
   scoreForQuery(query: Record<string, any>, options?: any, sink?: ExplainSink, allowSortOnly?: boolean): number;
   findKeysForQuery(query: Record<string, any>, sink?: ExplainSink): string[];
@@ -449,6 +459,7 @@ export abstract class BaseCollectionIndex implements CollectionIndex {
   keys: NormalizedIndexKeyRecord[];
   unique: boolean;
   finalFieldUnsafe?: boolean;
+  stats?: IndexBuildStats;
   private documentCoverageComplete = false;
 
   constructor(name: string, keys: NormalizedIndexKeyRecord[], unique = false) {
@@ -537,6 +548,31 @@ export abstract class BaseCollectionIndex implements CollectionIndex {
 
   public markDocumentCoverageComplete(): void {
     this.documentCoverageComplete = true;
+  }
+
+  public recordBuildStats(collectionDocumentCount: number): IndexBuildStats {
+    const indexedIds = new Set<string>();
+    let membershipCount = 0;
+    let entryCount = 0;
+    let totalEntryBytes = 0;
+
+    for (const entry of this.getIndexMap().values()) {
+      const ids = entry.toArray();
+      for (const id of ids) indexedIds.add(id);
+      membershipCount += ids.length;
+      entryCount += 1;
+      totalEntryBytes += Buffer.byteLength(entry.serialize(), 'utf8');
+    }
+
+    this.stats = {
+      version: 1,
+      collectionDocumentCount,
+      indexedDocumentCount: indexedIds.size,
+      membershipCount,
+      entryCount,
+      totalEntryBytes,
+    };
+    return this.stats;
   }
 
   public sortEntryKeys(keys: string[], direction: SortDirection): string[] {

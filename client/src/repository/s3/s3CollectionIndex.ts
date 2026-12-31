@@ -5,6 +5,7 @@ import {
   IndexEntry,
   IndexEntryMutation,
   IndexOptions,
+  type IndexBuildStats,
   type IndexUpdateResult,
 } from '../collectionIndex';
 import { DuplicateKeyError, MongoNetworkError, MongoServerError } from '../../errors.js';
@@ -31,10 +32,18 @@ export class S3CollectionIndex extends BaseCollectionIndex {
   constructor(
     name: string,
     keys: { field: string; order: 1 | -1 | 'text' }[],
-    opts: { s3: S3Client; collectionName: string; bucket: string; unique?: boolean; finalFieldUnsafe?: boolean }
+    opts: {
+      s3: S3Client;
+      collectionName: string;
+      bucket: string;
+      unique?: boolean;
+      finalFieldUnsafe?: boolean;
+      stats?: IndexBuildStats;
+    }
   ) {
     super(name, keys, opts.unique === true);
     this.finalFieldUnsafe = opts.finalFieldUnsafe;
+    this.stats = opts.stats;
     this.s3 = opts.s3;
     this.collectionName = opts.collectionName;
     this.bucket = opts.bucket;

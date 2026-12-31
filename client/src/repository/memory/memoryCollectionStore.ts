@@ -16,6 +16,10 @@ export class MemoryCollectionIndex extends BaseCollectionIndex implements Collec
     super(name, keys, unique);
   }
 
+  public override getIndexMap() {
+    return this.entries;
+  }
+
   // Override fetch to return from memory
   protected async fetch(key: string, sink?: ExplainSink): Promise<any> {
     const entry = this.entries.get(key);
@@ -151,7 +155,7 @@ export class MemoryCollectionStore<T> implements CollectionStore<T> {
         sink?.onTimingPart('indexEntryRead', Date.now() - keyLookupStartMs, entryFilesRead);
 
         sink?.onIndexEntriesRead(index.name, entryFilesRead, candidateIds, idsSet.size);
-        sink?.onPlanWinner('INDEX_LOOKUP', index.name);
+        sink?.onPlanWinner('INDEX_LOOKUP', index.name, undefined, index.stats);
         sink?.onIndexPredicates(index.appliedPredicates(queryForIndex, prepared.finalFieldFiltered));
         const sortFields = Object.keys(options?.sort ?? {});
         const hasSort = sortFields.length > 0;
@@ -359,6 +363,7 @@ export class MemoryCollectionStore<T> implements CollectionStore<T> {
     for (const doc of this.documents) {
       await index.addDocument(doc);
     }
+    index.recordBuildStats(this.documents.length);
     this.indexes.set(name, index);
     this.lastIndexInstance = index;
     return index;

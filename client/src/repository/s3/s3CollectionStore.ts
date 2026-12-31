@@ -677,7 +677,7 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
     if (indexKeyValues.length === 0 && index.usesKeyEnumeration(queryForIndex)) {
       sink?.onIndexKeys(index.name, 0);
       sink?.onIndexEntriesRead(index.name, 0, 0, 0);
-      sink?.onPlanWinner('INDEX_LOOKUP', index.name);
+      sink?.onPlanWinner('INDEX_LOOKUP', index.name, undefined, index.stats);
       return { analysis, kind: 'indexLookup', index, empty: true };
     }
     if (indexKeyValues.length === 0) {
@@ -711,7 +711,7 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
           finalFieldFiltered,
         );
       if (canSkipCandidates && options) options.skip = 0;
-      sink?.onPlanWinner('INDEX_LOOKUP', index.name);
+      sink?.onPlanWinner('INDEX_LOOKUP', index.name, undefined, index.stats);
       sink?.onIndexPredicates(
         index.appliedPredicates(queryForIndex, finalFieldFiltered),
       );
@@ -753,7 +753,7 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
       prepared.ids.length,
       uniqueIds.length,
     );
-    sink?.onPlanWinner('INDEX_LOOKUP', index.name);
+    sink?.onPlanWinner('INDEX_LOOKUP', index.name, undefined, index.stats);
     sink?.onIndexPredicates(
       index.appliedPredicates(
         queryForIndex,
@@ -1372,7 +1372,8 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
       validateExistingIndex(existing, keys, options);
       if (options?.finalFieldUnsafe !== undefined && options.finalFieldUnsafe !== existing.finalFieldUnsafe) {
         const metadata = { name, keys: existing.keys, ...(existing.unique ? { unique: true } : {}),
-          finalFieldUnsafe: options.finalFieldUnsafe };
+          finalFieldUnsafe: options.finalFieldUnsafe,
+          ...(existing.stats !== undefined ? { stats: existing.stats } : {}) };
         await this.s3.send(new PutObjectCommand({
           Bucket: this.bucket, Key: `${this.collection}/indices/${name}.json`,
           Body: JSON.stringify(metadata), ContentType: 'application/json',
@@ -1381,8 +1382,6 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
       }
       return existing;
     }
-    const index = { name, keys, ...(options?.unique === true ? { unique: true } : {}),
-      ...(options?.finalFieldUnsafe !== undefined ? { finalFieldUnsafe: options.finalFieldUnsafe } : {}) };
     const s3Index = new S3CollectionIndex(name, keys, {
       s3: this.s3,
       collectionName: this.collection,
@@ -1400,6 +1399,7 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
         await s3Index.addDocument(doc);
       }
       await s3Index.flush();
+      s3Index.recordBuildStats(allDocs.length);
     } catch (error) {
       const entryKeys = await this.listObjectKeys(`${this.collection}/indices/${name}/`);
       const cleanupErrors: unknown[] = [];
@@ -1419,6 +1419,13 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
       throw error;
     }
 
+    const index = {
+      name,
+      keys,
+      ...(options?.unique === true ? { unique: true } : {}),
+      ...(options?.finalFieldUnsafe !== undefined ? { finalFieldUnsafe: options.finalFieldUnsafe } : {}),
+      stats: s3Index.stats,
+    };
     const args = {
       Bucket: this.bucket,
       Key: `${this.collection}/indices/${name}.json`,
@@ -1464,6 +1471,9 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
         if (meta.finalFieldUnsafe !== undefined && typeof meta.finalFieldUnsafe !== 'boolean') {
           throw new MongoServerError(`Invalid finalFieldUnsafe metadata for index ${indexName}`);
         }
+        if (meta.stats !== undefined && !this.isValidIndexBuildStats(meta.stats)) {
+          throw new MongoServerError(`Invalid stats metadata for index ${indexName}`);
+        }
         if (!this.loadedIndexes.has(indexName)) {
           this.loadedIndexes.set(indexName, new S3CollectionIndex(indexName, indexKeys, {
             s3: this.s3,
@@ -1471,10 +1481,19 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
             bucket: this.bucket,
             unique,
             finalFieldUnsafe: meta.finalFieldUnsafe,
+            stats: meta.stats,
           }));
         }
       }
     }
+  }
+
+  private isValidIndexBuildStats(value: unknown): value is import('../collectionIndex').IndexBuildStats {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+    const stats = value as Record<string, unknown>;
+    return stats.version === 1 &&
+      ['collectionDocumentCount', 'indexedDocumentCount', 'membershipCount', 'entryCount', 'totalEntryBytes']
+        .every(field => Number.isSafeInteger(stats[field]) && (stats[field] as number) >= 0);
   }
 
   private iterateTheseDocuments(

@@ -70,6 +70,28 @@ describe('SengoCollection listIndexes', () => {
     expect(compoundIndex?.v).toBe(2);
   });
 
+  it('includes stale-safe build statistics without updating them on writes', async () => {
+    await collection.insertOne({ _id: 'a', name: 'A', age: 1, email: 'a@example.test' });
+    await collection.insertOne({ _id: 'b', name: 'B', age: 2, email: 'b@example.test' });
+    await collection.insertOne({ _id: 'c', age: 3, email: 'c@example.test' });
+    await collection.createIndex({ name: 1 });
+
+    const original = (await collection.listIndexes()).find(index => index.name === 'name_1');
+    expect(original?.stats).toEqual(expect.objectContaining({
+      version: 1,
+      collectionDocumentCount: 3,
+      indexedDocumentCount: 2,
+      membershipCount: 2,
+      entryCount: 2,
+    }));
+    expect(original?.stats?.totalEntryBytes).toBeGreaterThan(0);
+
+    await collection.insertOne({ _id: 'd', name: 'D', age: 4, email: 'd@example.test' });
+
+    expect((await collection.listIndexes()).find(index => index.name === 'name_1')?.stats)
+      .toEqual(original?.stats);
+  });
+
   it('includes unique for unique indexes but omits it for non-unique indexes', async () => {
     await collection.createIndex({ email: 1 }, { unique: true });
     await collection.createIndex({ name: 1 }, { unique: false });

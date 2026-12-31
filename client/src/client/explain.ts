@@ -1,3 +1,5 @@
+import type { IndexBuildStats } from '../repository/collectionIndex';
+
 export type ExplainVerbosity = 'queryPlanner' | 'executionStats' | 'allPlansExecution';
 
 export type ExplainOperationType =
@@ -159,6 +161,7 @@ export type ExplainResult<T = unknown> = {
     winningPlan: {
       indexName?: string;
       stage: ExplainStage;
+      stats?: IndexBuildStats;
     };
     rejectedPlans?: Array<{
       indexName: string;
@@ -252,6 +255,7 @@ type ExplainAggregationState = {
     winningPlan?: {
       indexName?: string;
       stage: ExplainStage;
+      stats?: IndexBuildStats;
     };
     rejectedPlans: Array<{
       indexName: string;
@@ -342,7 +346,12 @@ type ExplainContext = {
 export interface ExplainSink {
   onOpStart(opType: ExplainOperationType, namespace: string, verbosity: ExplainVerbosity, hasSort: boolean, hasLimit: boolean): void;
   onPlanCandidate(indexName: string, score: number, accepted: boolean, reason?: ExplainReasonCode, note?: string): void;
-  onPlanWinner(stage: ExplainStage, indexName?: string, scanReason?: string): void;
+  onPlanWinner(
+    stage: ExplainStage,
+    indexName?: string,
+    scanReason?: string,
+    stats?: IndexBuildStats,
+  ): void;
   onIndexPredicates(predicates: Record<string, unknown>): void;
   getIndexPredicates(): Record<string, unknown>;
   onIndexKeys(indexName: string, keyCount: number): void;
@@ -431,11 +440,20 @@ export class CollectingExplainSink implements ExplainSink {
     }
   }
 
-  onPlanWinner(stage: ExplainStage, indexName?: string, scanReason?: string): void {
+  onPlanWinner(
+    stage: ExplainStage,
+    indexName?: string,
+    scanReason?: string,
+    stats?: IndexBuildStats,
+  ): void {
     this.state.stage = stage;
     this.state.winningIndexName = indexName;
     this.state.scanReason = scanReason;
-    this.state.planner.winningPlan = { stage, indexName };
+    this.state.planner.winningPlan = {
+      stage,
+      indexName,
+      ...(stats !== undefined ? { stats: { ...stats } } : {}),
+    };
   }
 
   onIndexPredicates(predicates: Record<string, unknown>): void {
