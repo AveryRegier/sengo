@@ -5,7 +5,7 @@ import type {
 } from '../../repository/index';
 import type { FindCursor, WithId } from '../../types';
 import { projectDocument, validateProjection } from '../../util/projection';
-import { sort } from '../../util/sort.js';
+import { BoundedSort, sort } from '../../util/sort.js';
 import {
   createExplainSink,
   type ExplainOperationType,
@@ -151,31 +151,15 @@ export class CollectionSearch<T> {
         iteratorSink,
         !!cursorOptions.sort,
       );
-      const docs: WithId<T>[] = [];
+      let docs: WithId<T>[] = [];
       try {
-        for await (const document of source) docs.push(document);
+        docs = await collectFindResults(
+          source,
+          query,
+          cursorOptions,
+        );
       } finally {
         await source.cancel();
-      }
-      if (cursorOptions.sort) {
-        sort<WithId<T>>(cursorOptions.sort)(docs);
-        const skip = cursorOptions.skip ?? 0;
-        if (skip > 0) docs.splice(0, skip);
-        if (
-          cursorOptions.limit !== undefined &&
-          cursorOptions.limit > 0
-        ) {
-          docs.splice(cursorOptions.limit);
-        }
-        if (cursorOptions.projection) {
-          for (let index = 0; index < docs.length; index++) {
-            docs[index] = projectDocument<WithId<T>, WithId<T>>(
-              docs[index],
-              cursorOptions.projection,
-              query,
-            );
-          }
-        }
       }
       await this.recordReadExplain(iteratorSink, query, {
         docsLoaded: source.documentsLoaded?.() ?? docs.length,
@@ -433,27 +417,12 @@ export class CollectionSearch<T> {
           !!options?.sort,
         );
         try {
-          const result: WithId<T>[] = [];
-          for await (const doc of source) result.push(doc);
+          const result = await collectFindResults(
+            source,
+            query,
+            options ?? {},
+          );
           docsLoaded = source.documentsLoaded?.() ?? result.length;
-          if (options?.sort) {
-            sort<WithId<T>>(options.sort)(result);
-            if ((options.skip ?? 0) > 0) {
-              result.splice(0, options.skip);
-            }
-            if (options.limit !== undefined && options.limit > 0) {
-              result.splice(options.limit);
-            }
-            if (options.projection) {
-              for (let index = 0; index < result.length; index++) {
-                result[index] = projectDocument<WithId<T>, WithId<T>>(
-                  result[index],
-                  options.projection,
-                  query,
-                );
-              }
-            }
-          }
           return result;
         } finally {
           await source.cancel();
@@ -506,6 +475,47 @@ export class CollectionSearch<T> {
       }
     }
   }
+}
+
+async function collectFindResults<T>(
+  source: AsyncIterable<WithId<T>>,
+  query: Record<string, any>,
+  options: FindOptions,
+): Promise<WithId<T>[]> {
+  if (!options.sort) {
+    const docs: WithId<T>[] = [];
+    for await (const document of source) docs.push(document);
+    return docs;
+  }
+
+  const skip = options.skip ?? 0;
+  const limit = options.limit ?? 0;
+  let docs: WithId<T>[];
+  if (limit > 0) {
+    const bounded = new BoundedSort<WithId<T>>(
+      options.sort,
+      skip + limit,
+    );
+    for await (const document of source) bounded.add(document);
+    docs = bounded.toArray().slice(skip);
+  } else {
+    docs = [];
+    for await (const document of source) docs.push(document);
+    sort<WithId<T>>(options.sort)(docs);
+    if (skip > 0) docs.splice(0, skip);
+  }
+
+  if (limit > 0) docs.splice(limit);
+  if (options.projection) {
+    for (let index = 0; index < docs.length; index++) {
+      docs[index] = projectDocument<WithId<T>, WithId<T>>(
+        docs[index],
+        options.projection,
+        query,
+      );
+    }
+  }
+  return docs;
 }
 
 function normalizeCountOption(value: number | undefined): number | undefined {
