@@ -678,6 +678,10 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
       sink?.onIndexKeys(index.name, 0);
       sink?.onIndexEntriesRead(index.name, 0, 0, 0);
       sink?.onPlanWinner('INDEX_LOOKUP', index.name, undefined, index.stats);
+      sink?.onIndexPredicates(
+        index.appliedPredicates(queryForIndex, false),
+        index.selectedIndexEffectContext([], false),
+      );
       return { analysis, kind: 'indexLookup', index, empty: true };
     }
     if (indexKeyValues.length === 0) {

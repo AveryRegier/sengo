@@ -618,6 +618,31 @@ describe('query optimizer S3 scenario contract', () => {
     }
   });
 
+  it('keeps selected index context for empty enumerated plans', async () => {
+    const result = await collection.find(
+      { status: { $regex: '^not-a-status$' } },
+      { explain: 'executionStats' },
+    );
+
+    expect(result.result).toEqual([]);
+    expect(result.executionStats?.stage).toBe('INDEX_LOOKUP');
+    expect(result.executionStats?.indexName).toBe('status_1');
+    expect(result.executionStats?.expressionStats).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          field: 'status',
+          operator: '$regex',
+          appliedAt: 'index',
+          indexEffect: {
+            kind: 'narrowing',
+            entryKeys: [],
+          },
+          postLoadVerification: true,
+        }),
+      ]),
+    );
+  });
+
   it('separates exact, narrowing, and no candidate contribution', async () => {
     const exact = await collection.find(
       { status: 'active' },
