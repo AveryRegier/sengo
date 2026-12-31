@@ -39,6 +39,14 @@ class UpstreamIterator<T> extends CancellableIterator<T> {
 }
 
 describe('CancellableIterator', () => {
+  it('forwards upstream buffered counts', async () => {
+    const source = new ArrayIterator([1, 2]);
+    (source as any).bufferedCount = () => 2;
+    const iterator = new UpstreamIterator(source);
+
+    expect(iterator.bufferedCount()).toBe(2);
+  });
+
   it('iterates in order and cleans up once on natural exhaustion', async () => {
     const cancellation = vi.fn(async () => undefined);
     const iterator = new ArrayIterator([1, 2], cancellation);

@@ -1,9 +1,11 @@
 export interface CancellableAsyncIterable<T> extends AsyncIterable<T> {
   cancel(reason?: unknown): Promise<void>;
+  bufferedCount?(): number;
 }
 
 type TrackedUpstream = {
   iterator: AsyncIterator<unknown>;
+  bufferedCount?: () => number;
   cancel(reason: unknown): Promise<void>;
 };
 
@@ -31,6 +33,7 @@ export abstract class CancellableIterator<T>
       const cancellable = upstream as Partial<CancellableAsyncIterable<unknown>>;
       this.upstreams.push({
         iterator,
+        bufferedCount: cancellable.bufferedCount?.bind(cancellable),
         cancel: async reason => {
           if (typeof cancellable.cancel === 'function') {
             await cancellable.cancel(reason);
@@ -44,6 +47,13 @@ export abstract class CancellableIterator<T>
 
   public [Symbol.asyncIterator](): AsyncIterableIterator<T> {
     return this;
+  }
+
+  public bufferedCount(): number {
+    return this.upstreams.reduce(
+      (count, upstream) => count + (upstream.bufferedCount?.() ?? 0),
+      0,
+    );
   }
 
   public next(...args: [] | [unknown]): Promise<IteratorResult<T>> {

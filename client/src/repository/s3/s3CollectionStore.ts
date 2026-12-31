@@ -144,6 +144,7 @@ class S3DocumentIterator<T> extends CancellableIterator<WithId<T>> {
   private readonly abortController = new AbortController();
   private readonly activeLoads = new Set<Promise<unknown>>();
   private unsubscribeDemand?: () => void;
+  private readyDocumentCount = 0;
 
   constructor(
     keys: CancellableAsyncIterable<string>,
@@ -192,6 +193,7 @@ class S3DocumentIterator<T> extends CancellableIterator<WithId<T>> {
 
       if ('error' in result) throw result.error;
       if ('document' in result && result.document !== null) {
+        this.readyDocumentCount--;
         return { done: false, value: result.document };
       }
     }
@@ -217,7 +219,12 @@ class S3DocumentIterator<T> extends CancellableIterator<WithId<T>> {
     ) {
       return false;
     }
-    const load = this.loadNextDocument();
+    const load = this.loadNextDocument().then(result => {
+      if ('document' in result && result.document !== null) {
+        this.readyDocumentCount++;
+      }
+      return result;
+    });
     this.activeLoads.add(load);
     void load.then(
       () => this.activeLoads.delete(load),
@@ -255,6 +262,10 @@ class S3DocumentIterator<T> extends CancellableIterator<WithId<T>> {
         if (!this.loadNext()) break;
       }
     });
+  }
+
+  public override bufferedCount(): number {
+    return this.readyDocumentCount;
   }
 }
 

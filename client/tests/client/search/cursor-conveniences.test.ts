@@ -72,7 +72,7 @@ describe('Cursor conveniences', () => {
     it('does not copy the source position or buffered documents', async () => {
       const source = collection.find({});
       expect((await source.next())?.name).toBe('Risotto');
-      expect(source.bufferedCount()).toBe(0);
+      expect(source.bufferedCount()).toBe(4);
 
       const cloned = source.clone();
 
@@ -182,9 +182,9 @@ describe('Cursor conveniences', () => {
 
       expect(cursor.bufferedCount()).toBe(0);
       expect(await cursor.hasNext()).toBe(true);
-      expect(cursor.bufferedCount()).toBe(1);
+      expect(cursor.bufferedCount()).toBe(5);
       expect((await cursor.next())?.name).toBe('Risotto');
-      expect(cursor.bufferedCount()).toBe(0);
+      expect(cursor.bufferedCount()).toBe(4);
       expect(await cursor.toArray()).toHaveLength(4);
       expect(cursor.bufferedCount()).toBe(0);
     });

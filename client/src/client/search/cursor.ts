@@ -399,7 +399,10 @@ export class LoadCursor<T> implements FindCursor<T> {
   }
 
   public bufferedCount(): number {
-    if (this.canIterate()) return this._peek?.done === false ? 1 : 0;
+    if (this.canIterate()) {
+      const sourceCount = this._source?.bufferedCount?.() ?? 0;
+      return sourceCount + (this._peek?.done === false ? 1 : 0);
+    }
     return this._docs ? this._docs.length - this._index : 0;
   }
 
