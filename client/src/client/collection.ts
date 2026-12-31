@@ -1,5 +1,4 @@
-import { MongoInvalidArgumentError } from '../errors.js';
-import { normalizeIndexKeys, type CollectionStore } from '../repository/index';
+import type { CollectionStore } from '../repository/index';
 import type {
   CreateIndexOptions,
   FindCursor,
@@ -14,6 +13,7 @@ import type {
   EstimatedDocumentCountOptions,
   FindOptions,
 } from './search/types';
+import { CollectionIndices, type ListedIndex } from './indices';
 import { CollectionWrite } from './write/collection';
 import type {
   BulkWriteOperation,
@@ -34,8 +34,6 @@ import type {
   UpdateOptions,
   UpdateResult,
 } from './write/types';
-import { serializeStoreWrite } from './write/write';
-
 export type {
   CountDocumentsOptions,
   EstimatedDocumentCountOptions,
@@ -67,12 +65,14 @@ export class SengoCollection<T> {
 
   private readonly search: CollectionSearch<T>;
   private readonly writes: CollectionWrite<T>;
+  private readonly indices: CollectionIndices<T>;
 
   constructor(name: string, store: CollectionStore<T>) {
     this.name = name;
     this.store = store;
     this.search = new CollectionSearch(this);
     this.writes = new CollectionWrite(this, this.search);
+    this.indices = new CollectionIndices(this);
   }
 
   bulkWrite(
@@ -301,91 +301,10 @@ export class SengoCollection<T> {
     keys: IndexDefinition | IndexDefinition[],
     options?: CreateIndexOptions,
   ): Promise<string> {
-    const normalizedKeys = normalizeIndexKeys(keys);
-    if (options?.finalFieldUnsafe !== undefined) {
-      if (typeof options.finalFieldUnsafe !== 'boolean') {
-        throw new MongoInvalidArgumentError('finalFieldUnsafe must be a boolean');
-      }
-      if (normalizedKeys.length < 2) {
-        throw new MongoInvalidArgumentError(
-          'finalFieldUnsafe is only valid for compound indexes',
-        );
-      }
-    }
-    if (options?.idOrderingUnsafe !== undefined) {
-      if (typeof options.idOrderingUnsafe !== 'boolean') {
-        throw new MongoInvalidArgumentError('idOrderingUnsafe must be a boolean');
-      }
-      if (
-        normalizedKeys.length !== 1 ||
-        normalizedKeys[0].field !== '_id' ||
-        normalizedKeys[0].order !== 1
-      ) {
-        throw new MongoInvalidArgumentError(
-          'idOrderingUnsafe is only valid for the _id index',
-        );
-      }
-      if (options.unique !== undefined) {
-        throw new MongoInvalidArgumentError(
-          'unique cannot be configured on the _id index',
-        );
-      }
-      return serializeStoreWrite(this.store, async () => {
-        await this.store.setIdOrderingUnsafe(options.idOrderingUnsafe!);
-        return '_id_';
-      });
-    }
-
-    const fields = normalizedKeys
-      .map(({ field, order }) => `${field}_${order}`)
-      .join('_');
-    return serializeStoreWrite(this.store, async () => {
-      await this.store.createIndex(fields || 'default_index', normalizedKeys, options);
-      return fields || 'default_index';
-    });
+    return this.indices.createIndex(keys, options);
   }
 
-  async listIndexes(): Promise<Array<{
-    v: number;
-    key: Record<string, number>;
-    name: string;
-    unique?: true;
-    idOrderingUnsafe?: boolean;
-    finalFieldUnsafe?: boolean;
-  }>> {
-    const indexes: Array<{
-      v: number;
-      key: Record<string, number>;
-      name: string;
-      unique?: true;
-      idOrderingUnsafe?: boolean;
-      finalFieldUnsafe?: boolean;
-    }> = [];
-    const idOrderingUnsafe = await this.store.getIdOrderingUnsafe();
-
-    indexes.push({
-      v: 2,
-      key: { _id: 1 },
-      name: '_id_',
-      ...(idOrderingUnsafe !== undefined ? { idOrderingUnsafe } : {}),
-    });
-
-    for (const [name, index] of await this.store.getIndexes()) {
-      const key: Record<string, number> = {};
-      for (const { field, order } of index.keys) {
-        key[field] = order as number;
-      }
-      indexes.push({
-        v: 2,
-        key,
-        name,
-        ...(index.unique ? { unique: true as const } : {}),
-        ...(index.finalFieldUnsafe !== undefined
-          ? { finalFieldUnsafe: index.finalFieldUnsafe }
-          : {}),
-      });
-    }
-
-    return indexes;
+  async listIndexes(): Promise<ListedIndex[]> {
+    return this.indices.listIndexes();
   }
 }
