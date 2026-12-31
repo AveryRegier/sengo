@@ -47,6 +47,12 @@ Use:
 Do not use `postLoad` to mean all three. `postLoad` describes verification
 location, not index usefulness.
 
+`exact` means an index source has no false positives for that expression. It
+does not automatically authorize skipping final filter verification for
+document-returning queries. The current Sengo cursor re-evaluates the complete
+query after load. A later phase may omit redundant verification only after it
+can prove the complete filter was consumed.
+
 ## Logical composition
 
 AND can intersect candidate sets:
@@ -62,8 +68,9 @@ matches(A OR B) ⊆ candidates(A) ∪ candidates(B)
 ```
 
 If one OR branch has no candidate restriction, its candidate set is the whole
-collection. Direct union then cannot narrow. A common safe predicate across
-branches can still narrow the complete OR.
+collection. Direct union then cannot narrow unless another safe common
+predicate restricts the complete OR. That predicate is applied by
+intersection with the OR candidate plan.
 
 ## Multiple indexes
 
@@ -125,7 +132,8 @@ intersection estimate = minimum child estimate
 union estimate = minimum(collection count, sum child estimates)
 ```
 
-These are ranking heuristics. Request counts still dominate:
+These are ranking heuristics, not guaranteed bounds. Only actual IDs loaded
+from an entry can prove set membership. Request counts still dominate:
 
 1. document GETs;
 2. index entry GET/HEADs;
@@ -155,7 +163,8 @@ That index equivalence can support value comparison and ordering. It cannot by
 itself prove document-presence predicates such as `$exists`.
 
 Presence-sensitive expressions remain post-load unless another index source
-provides a safe candidate restriction.
+provides a safe candidate restriction. Index equivalence must not become
+document-level equivalence for these expressions.
 
 ## Explain
 

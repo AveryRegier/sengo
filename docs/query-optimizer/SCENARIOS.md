@@ -5,8 +5,8 @@ Create one reusable fixture in `client/tests/client/search/query-optimizer-plan.
 Use deterministic seed plus stable field distributions. Assert:
 
 - result correctness;
-- exact document GET count;
-- exact index entry GET count;
+- current request ceilings for document and index reads;
+- exact S3 operation totals in report mode for human comparison;
 - index entries loaded;
 - explain plan shape;
 - no collection scan when a candidate plan is available;
@@ -22,6 +22,7 @@ Fixture:
   - `status_1`;
   - `region_1`;
   - `age_1`;
+  - `tags_1`;
   - `region_1_priority_1`;
   - `status_1_priority_1`.
 
@@ -43,6 +44,15 @@ Core optimization matrix:
 14. Presence-sensitive expressions requiring post-load verification.
 15. Legacy index metadata.
 16. Early cursor close and cancellation.
+
+Current implementation covers the active optimization and operator scenarios.
+Items such as legacy metadata, multi-index AND, and multi-index OR are phase
+targets where the current assertion may record baseline behavior rather than
+the final optimized behavior.
+
+When a phase improves request cost, lower the matching ceiling only after
+reviewing baseline and current report. Do not “normalize” an increased ceiling
+without a documented correctness or compatibility reason.
 
 Operator coverage matrix:
 
