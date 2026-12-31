@@ -19,6 +19,10 @@ Constraints:
 - No statistics may change correctness.
 - No default scan replacement for an index plan.
 
+Check optimizer progress using `npm run test:optimizer:report`.
+Before completion, must pass `npm run verify`.
+Run both before starting new phases, compare to final implementation.
+
 Details:
 
 - [Design rationale](./DESIGN.md)
