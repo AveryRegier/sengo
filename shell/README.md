@@ -110,6 +110,17 @@ This starts the shell and lets you connect to a memory or S3-backed repository, 
 
 Run `help` to list shell commands. After selecting a collection with `use`, help also lists its public methods.
 
+Run a collection operation with explain output by prefixing it with `explain`:
+
+```text
+sengo> explain find {"status":"active"}
+sengo> explain queryPlanner find {"status":"active"}
+```
+
+The default verbosity is `executionStats`. `queryPlanner` and
+`allPlansExecution` can be supplied immediately after `explain`. Run
+`help explain` to list the verbosity options and usage.
+
 ---
 
 For more details, see the main README or the client package documentation.

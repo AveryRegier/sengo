@@ -44,7 +44,30 @@ export class HelpCommand {
     this.description = 'Show help for all commands.';
   }
 
-  async run(_args: string[], shell: SengoShell) {
+  async run(args: string[], shell: SengoShell) {
+    const commandName = args[0];
+    if (commandName) {
+      const command = shell.commands[commandName] as {
+        description?: string;
+        usage?: string;
+        details?: string[];
+      } | undefined;
+      if (!command) {
+        console.log(`Unknown command: ${commandName}`);
+        return;
+      }
+      if (command.description) {
+        console.log(command.description);
+      }
+      if (command.usage) {
+        console.log(`Usage: ${command.usage}`);
+      }
+      for (const detail of command.details ?? []) {
+        console.log(detail);
+      }
+      return;
+    }
+
     console.log('Available commands:');
     for (const cmdName of Object.keys(shell.commands)) {
       const cmd = shell.commands[cmdName];

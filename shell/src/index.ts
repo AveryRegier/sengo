@@ -10,6 +10,7 @@ import {
   ExitCommand,
   HelpCommand,
   DebugCommand,
+  ExplainCommand,
   defaultCommand
 } from './commands/index.js';
 
@@ -44,6 +45,7 @@ export class SengoShell {
       close: new CloseCommand(),
       use: new UseCommand(),
       help: new HelpCommand(),
+      explain: new ExplainCommand(),
       debug: new DebugCommand(),
       exit: new ExitCommand(),
       quit: new ExitCommand(),

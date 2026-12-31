@@ -287,6 +287,41 @@ await collection.updateOne(
   - array key specs, e.g. `[{ name: 1 }, { age: -1 }]`
   - optional `{ unique: true }` for unique single-field or compound indexes
 
+### Explain
+
+For a `find` cursor, use `cursor.explain(verbosity?)`. It executes the cursor's
+query independently and does not consume or reposition the cursor:
+
+```typescript
+const plan = await collection
+  .find(
+    { status: 'active' },
+    { sort: { priority: -1 }, limit: 10 },
+  )
+  .explain('executionStats');
+```
+
+For operations that accept options, pass the explain verbosity as
+`options.explain`:
+
+```typescript
+const onePlan = await collection.findOne(
+  { _id: taskId },
+  { explain: 'queryPlanner' },
+);
+
+const writePlan = await collection.updateMany(
+  { status: 'pending' },
+  { $set: { status: 'ready' } },
+  { explain: 'executionStats' },
+);
+```
+
+Supported verbosity values are `queryPlanner`, `executionStats`, and
+`allPlansExecution`; cursor `.explain()` defaults to `executionStats`.
+Do not generate shell syntax (`explain ... <command>`) from this client skill.
+For interactive shell commands, use the `sengo-shell` skill.
+
 For unique-index behavior and operational limits, consult
 [Supported Index Features](./references/SUPPORTED-INDEX-FEATURES.md). In
 particular, treat `MongoWriteOutcomeUnknownError` as an unresolved insert, not
@@ -321,6 +356,8 @@ write cannot be verified, and that S3 claim does not expire automatically.
 4. Add options where useful
 - For `insertMany`, set `ordered: false` only when continuing after duplicate-key errors is desired.
 - For `bulkWrite`, use `ordered: false` only when independent later operations should continue after an error.
+- For cursor plans, use `cursor.explain(verbosity?)`; for other explain-capable
+  operations, add `explain` to the operation's options object.
 - Add `sort` and/or `limit` only on `find`/`findOne`.
 - For `findOne`, keep in mind effective result count is always 1.
 - For `countDocuments`, use `skip`/`limit` only when the caller wants count windowing.

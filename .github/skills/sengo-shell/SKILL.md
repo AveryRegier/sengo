@@ -248,7 +248,25 @@ Use `explain` to inspect query planning, index selection, document loads, and pe
 
 ### Explain Syntax
 
-Add `{"explain": "<verbosity>"}` as the options argument to any query or write operation.
+Prefix any explain-capable query or write operation with `explain`:
+
+```
+sengo> explain find {"status": "active"}
+sengo> explain queryPlanner find {"status": "active"}
+sengo> explain allPlansExecution updateMany {"status": "pending"} {"$set": {"status": "ready"}}
+```
+
+The default verbosity is `executionStats`. An alternative verbosity may be
+the word immediately after `explain`; run `help explain` to list the options.
+Existing operation options are preserved, so sort, limit, upsert, and similar
+options can be supplied normally:
+
+```
+sengo> explain find {"status": "active"} {"sort": {"priority": -1}, "limit": 5}
+```
+
+The underlying client option form, `{"explain": "<verbosity>"}`, remains
+available as the final options argument.
 
 Supported verbosity levels:
 

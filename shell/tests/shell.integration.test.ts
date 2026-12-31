@@ -40,7 +40,8 @@ describe('Sengo Shell exit/quit commands', () => {
     { name: 'exit after use', cmds: ['connect', 'use test', 'exit'], expect: /Using collection: test[\s\S]*Goodbye!/, exit: true },
     { name: 'help before connect', cmds: ['help'], expect: /Available commands:[\s\S]*connect[\s\S]*close[\s\S]*use[\s\S]*help[\s\S]*exit[\s\S]*quit/, exit: false },
     { name: 'help after connect', cmds: ['connect', 'help'], expect: /Available commands:[\s\S]*connect[\s\S]*close[\s\S]*use[\s\S]*help[\s\S]*exit[\s\S]*quit/, exit: false },
-    { name: 'help after use', cmds: ['connect', 'use test', 'help'], expect: /Available commands:[\s\S]*connect[\s\S]*close[\s\S]*use[\s\S]*help[\s\S]*exit[\s\S]*quit[\s\S]*Collection methods:[\s\S]*deleteMany[\s\S]*deleteOne[\s\S]*find[\s\S]*findOne[\s\S]*insertMany[\s\S]*insertOne[\s\S]*updateMany/, exit: false }
+    { name: 'help after use', cmds: ['connect', 'use test', 'help'], expect: /Available commands:[\s\S]*connect[\s\S]*close[\s\S]*use[\s\S]*help[\s\S]*explain[\s\S]*exit[\s\S]*quit[\s\S]*Collection methods:[\s\S]*deleteMany[\s\S]*deleteOne[\s\S]*find[\s\S]*findOne[\s\S]*insertMany[\s\S]*insertOne[\s\S]*updateMany/, exit: false },
+    { name: 'explain help', cmds: ['help explain'], expect: /Usage: explain \[queryPlanner\|executionStats\|allPlansExecution\] <command> \[arguments\][\s\S]*executionStats/, exit: false },
   ];
 
   for (const { name, cmds, expect: expected, exit } of scenarios) {
@@ -82,5 +83,46 @@ describe('Sengo Shell exit/quit commands', () => {
       'updateMany',
       'updateOne',
     ]);
+  });
+
+  it('runs a collection command with execution stats by default', async () => {
+    const { output, code } = await runShell([
+      'connect memory',
+      'use tasks',
+      'insertOne {"_id":"a","priority":2}',
+      'explain find {"priority":{"$gte":1}}',
+    ]);
+
+    expect(code).toBe(0);
+    expect(output).toContain('"type": "find"');
+    expect(output).toContain('"executionStats"');
+  });
+
+  it('accepts an explain verbosity after explain', async () => {
+    const { output, code } = await runShell([
+      'connect memory',
+      'use tasks',
+      'insertOne {"_id":"a","priority":2}',
+      'explain queryPlanner find {"_id":"a"}',
+    ]);
+
+    expect(code).toBe(0);
+    expect(output).toContain('"queryPlanner"');
+    expect(output).not.toContain('"executionStats"');
+  });
+
+  it('merges explain into existing collection options', async () => {
+    const { output, code } = await runShell([
+      'connect memory',
+      'use tasks',
+      'insertOne {"_id":"a","priority":2}',
+      'insertOne {"_id":"b","priority":1}',
+      'explain find {} {"sort":{"priority":1},"limit":1}',
+    ]);
+
+    expect(code).toBe(0);
+    expect(output).toContain('"executionStats"');
+    expect(output).toContain('"sortAppliedAfterLoad": true');
+    expect(output).toContain('"limitAppliedAfterLoad": true');
   });
 });

@@ -3,10 +3,38 @@ import { parseArgsWithJson } from '../parser.js';
 import type { SengoShell } from '../index.js';
 import { printCommandResult } from './printCommandResult.js';
 
+export type DefaultCommandRunOptions = {
+  optionsPosition: number;
+  options: Record<string, unknown>;
+};
+
+function addCommandOptions(
+  args: unknown[],
+  runOptions: DefaultCommandRunOptions,
+): unknown[] {
+  const existing = args[runOptions.optionsPosition];
+  if (
+    existing !== undefined
+    && (existing === null || typeof existing !== 'object' || Array.isArray(existing))
+  ) {
+    throw new TypeError('The command options argument must be an object.');
+  }
+
+  args[runOptions.optionsPosition] = {
+    ...(existing as Record<string, unknown> | undefined),
+    ...runOptions.options,
+  };
+  return args;
+}
+
 export const defaultCommand = {
   name: 'default',
   description: 'Default command handler for collection methods.',
-  run: async (args: string[], shell: SengoShell) => {
+  run: async (
+    args: string[],
+    shell: SengoShell,
+    runOptions?: DefaultCommandRunOptions,
+  ) => {
     const [command, ...rest] = args;
     if (command === 'exit' || command === 'quit') {
       await shell.commands[command].run(rest, shell);
@@ -24,6 +52,9 @@ export const defaultCommand = {
     if (typeof fn === 'function') {
       try {
         const parsedArgs = parseArgsWithJson(rest);
+        if (runOptions) {
+          addCommandOptions(parsedArgs, runOptions);
+        }
         getLogger().info('Executing command', { command, args: parsedArgs });
         if (shell.debugMode) {
           console.log('[DEBUG] Arguments:', JSON.stringify(parsedArgs, null, 2));
