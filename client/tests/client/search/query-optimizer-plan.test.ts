@@ -471,6 +471,10 @@ describe('query optimizer S3 scenario contract', () => {
     expect(result.executionStats?.documentsLoaded)
       .toBe(actualMetrics.documentGets);
     expect(result.executionStats?.stage).toBe('INDEX_LOOKUP');
+    expect(result.executionStats?.expressionStats.every((expression: any) =>
+      ['exact', 'narrowing', 'none'].includes(expression.indexEffect?.kind) &&
+      typeof expression.postLoadVerification === 'boolean'
+    )).toBe(true);
   });
 
   it('repeats core scenarios with identical results and S3 costs', async () => {
@@ -505,6 +509,19 @@ describe('query optimizer S3 scenario contract', () => {
     const countMetrics = metrics();
     expect(count.result).toBe(60);
     expect(countMetrics.documentGets).toBe(0);
+    expect(count.executionStats?.expressionStats).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          field: 'status',
+          operator: '$eq',
+          indexEffect: {
+            kind: 'exact',
+            entryKeys: ['active'],
+          },
+          postLoadVerification: false,
+        }),
+      ]),
+    );
     report(
       'count key-only',
       countMetrics,
@@ -516,6 +533,91 @@ describe('query optimizer S3 scenario contract', () => {
     const values = await collection.distinct('status', { status: 'active' });
     expect(values).toEqual(['active']);
     report('distinct key-only', metrics(), 1, values.length);
+
+  });
+
+  it('separates exact, narrowing, and no candidate contribution', async () => {
+    const exact = await collection.find(
+      { status: 'active' },
+      {
+        sort: { region: 1 },
+        skip: 3,
+        limit: 2,
+        projection: { status: 1 },
+        explain: 'executionStats',
+      },
+    );
+    expect(exact.executionStats?.expressionStats).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          field: 'status',
+          operator: '$eq',
+          indexEffect: { kind: 'exact', entryKeys: ['active'] },
+          postLoadVerification: true,
+        }),
+      ]),
+    );
+
+    clearRequests();
+    const narrowing = await collection.find(
+      { region: 'north', priority: { $mod: [5, 0] } },
+      {
+        sort: { priority: 1 },
+        explain: 'executionStats',
+      },
+    );
+    expect(narrowing.executionStats?.expressionStats).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          field: 'priority',
+          operator: '$mod',
+          indexEffect: { kind: 'narrowing', entryKeys: ['north'] },
+          postLoadVerification: true,
+        }),
+      ]),
+    );
+
+    clearRequests();
+    const none = await collection.find(
+      { status: { $eq: 'active', $exists: true } },
+      { explain: 'executionStats' },
+    );
+    expect(none.executionStats?.expressionStats).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          field: 'status',
+          operator: '$eq',
+          indexEffect: { kind: 'exact', entryKeys: ['active'] },
+        }),
+        expect.objectContaining({
+          field: 'status',
+          operator: '$exists',
+          indexEffect: { kind: 'none' },
+          postLoadVerification: true,
+        }),
+      ]),
+    );
+
+    clearRequests();
+    const presenceSensitive = await collection.find(
+      { status: 'active', score: { $eq: null, $exists: true } },
+      { sort: { score: 1 }, explain: 'executionStats' },
+    );
+    expect(presenceSensitive.executionStats?.expressionStats).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          field: 'score',
+          operator: '$eq',
+          indexEffect: expect.objectContaining({ kind: 'exact' }),
+        }),
+        expect.objectContaining({
+          field: 'score',
+          operator: '$exists',
+          indexEffect: { kind: 'none' },
+          postLoadVerification: true,
+        }),
+      ]),
+    );
   });
 
   it('stops document work when cursor closes', async () => {

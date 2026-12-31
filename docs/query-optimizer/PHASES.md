@@ -5,9 +5,9 @@ design invariants, source map, checks, and boundaries needed for that phase.
 Read [DESIGN.md](./DESIGN.md) only when changing optimizer-wide policy.
 
 - Phase 0 complete: [baseline](./phases/00-baseline.md)
-- Phase 1 next: [index statistics](./phases/01-index-statistics.md)
-- Future: [02 effects](./phases/02-index-effects.md)
-- Future: [03 AND plans](./phases/03-and-plans.md)
+- Phase 1 complete: [index statistics](./phases/01-index-statistics.md)
+- Phase 2 complete: [index effects](./phases/02-index-effects.md)
+- Phase 3 next: [AND plans](./phases/03-and-plans.md)
 - Future: [04 OR plans](./phases/04-or-plans.md)
 - Future: [05 order, limit, skip](./phases/05-order-limit-skip.md)
 - Future: [06 selection](./phases/06-plan-selection.md)
