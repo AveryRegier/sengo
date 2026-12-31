@@ -250,6 +250,7 @@ export class CollectionSearch<T> {
       candidateOptions,
       sink,
     );
+    options.skip = candidateOptions.skip ?? 0;
     return new SearchResultIterator(candidates, query, {
       ...options,
       ...(deferWindow
@@ -409,16 +410,41 @@ export class CollectionSearch<T> {
     const follower = new Follower(logger);
     const loadStartMs = Date.now();
     let docsLoaded = 0;
-    let loadMode: 'idLookup' | 'indexLookup' | 'scan' = 'scan';
     const docs = await follower.follow(
-      () => this.findFilterSort(query, options, sink, options?.explain
-        ? async request => {
-          const loaded = await request.loadDefault();
-          docsLoaded += loaded.length;
-          loadMode = request.mode;
-          return loaded;
+      async () => {
+        const source = await this.iterateFindResults(
+          query,
+          options ?? {},
+          sink,
+          !!options?.sort,
+        );
+        try {
+          const result: WithId<T>[] = [];
+          for await (const doc of source) result.push(doc);
+          docsLoaded = source.documentsLoaded?.() ?? result.length;
+          if (options?.sort) {
+            sort<WithId<T>>(options.sort)(result);
+            if ((options.skip ?? 0) > 0) {
+              result.splice(0, options.skip);
+            }
+            if (options.limit !== undefined && options.limit > 0) {
+              result.splice(options.limit);
+            }
+            if (options.projection) {
+              for (let index = 0; index < result.length; index++) {
+                result[index] = projectDocument<WithId<T>, WithId<T>>(
+                  result[index],
+                  options.projection,
+                  query,
+                );
+              }
+            }
+          }
+          return result;
+        } finally {
+          await source.cancel();
         }
-        : undefined),
+      },
       logger => logger.addContexts({
         cn: 'SengoCollection',
         fn: operation,
@@ -434,7 +460,7 @@ export class CollectionSearch<T> {
       hasSort: !!options?.sort,
       hasLimit: options?.limit !== undefined,
       limitServedByIndex: false,
-      loadMode,
+      loadMode: 'scan',
     });
     return docs;
   }

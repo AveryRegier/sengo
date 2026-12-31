@@ -31,6 +31,12 @@ export type CandidateReadOptions = {
   forceIndexEntryRefresh?: boolean;
 };
 
+export type CandidatePlanMetadata = {
+  mode: CandidateLoadMode;
+  canUseKeysAsResult: boolean;
+  indexName?: string;
+};
+
 export interface CollectionStore<T> {
   getIndexes(): Promise<Map<string, CollectionIndex>>;
   getIdOrderingUnsafe(): Promise<boolean | undefined>;

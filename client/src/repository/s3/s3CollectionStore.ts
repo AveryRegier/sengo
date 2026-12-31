@@ -5,6 +5,7 @@ import { validateExistingIndex } from '../collectionIndex';
 import { S3CollectionIndex } from './s3CollectionIndex';
 import { bsonJsonCodec } from '../../util/bsonJson';
 import type { CandidateLoadDocuments, CollectionStore } from '../';
+import type { CandidatePlanMetadata } from '../index';
 import {
   S3Client,
   PutObjectCommand,
@@ -299,9 +300,14 @@ class S3ScanIterator<T> extends CancellableIterator<WithId<T>> {
     private readonly query: Record<string, any>,
     private readonly demand?: IteratorDemand<WithId<T>>,
     private readonly onDemandSatisfied?: (examined: number) => void,
+    private readonly metadata?: CandidatePlanMetadata,
   ) {
     super([documents]);
     this.documents = this.upstream<WithId<T>>();
+  }
+
+  public override candidatePlanMetadata(): CandidatePlanMetadata | undefined {
+    return this.metadata ?? super.candidatePlanMetadata() as CandidatePlanMetadata | undefined;
   }
 
   protected async readNext(): Promise<IteratorResult<WithId<T>>> {
@@ -835,6 +841,11 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
               );
             }
           },
+          {
+            mode: 'indexLookup',
+            canUseKeysAsResult: plan.canUseKeysAsResult === true,
+            indexName: index.name,
+          },
         );
     }
 
@@ -846,6 +857,8 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
       this.iterateObjectKeys(`${this.collection}/data/`),
       analysis.original,
       limited ? options!.limit : undefined,
+      undefined,
+      { mode: 'scan', canUseKeysAsResult: false },
     );
   }
 
@@ -865,8 +878,14 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
       },
     );
     const source = toCancellableIterable(documents);
+    const metadata: CandidatePlanMetadata = {
+      mode: plan.kind,
+      canUseKeysAsResult: plan.canUseKeysAsResult === true,
+      indexName: plan.index?.name,
+    };
     return Object.assign(source, {
       documentsLoaded: () => 0,
+      candidatePlanMetadata: () => metadata,
     });
   }
 
@@ -1318,6 +1337,7 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
     query: Record<string, any>,
     limit?: number,
     onDemandSatisfied?: (examined: number) => void,
+    metadata?: CandidatePlanMetadata,
   ): CancellableAsyncIterable<WithId<T>> {
     const limited = limit !== undefined && limit > 0;
     const documents = this.iterateTheseDocuments(
@@ -1331,7 +1351,13 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
       ? new IteratorDemand<WithId<T>>(documents, limit)
       : undefined;
     if (demand) documents.useDemand(demand);
-    return new S3ScanIterator(documents, query, demand, onDemandSatisfied);
+    return new S3ScanIterator(
+      documents,
+      query,
+      demand,
+      onDemandSatisfied,
+      metadata,
+    );
   }
 
   private async loadTheseDocuments(keys: string[]): Promise<WithId<T>[]> {
