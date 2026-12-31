@@ -127,24 +127,53 @@ export class CollectionSearch<T> {
 
     const loader = (cursorOptions: FindOptions) =>
       this.loadFindResults(query, cursorOptions, sink, 'find');
-    const iteratorLoader = async (cursorOptions: FindOptions) => {
-      assertSupportedQueryOperators(query);
-      if (cursorOptions.projection) validateProjection(cursorOptions.projection);
-      const candidateOptions = {
-        ...cursorOptions,
-        ...(cursorOptions.limit !== undefined && cursorOptions.limit > 0
-          ? { limit: cursorOptions.limit + (cursorOptions.skip ?? 0) }
-          : {}),
-      };
-      const candidates = await this.collection.store.iterateCandidates(
+    const iteratorLoader = (cursorOptions: FindOptions) =>
+      this.iterateFindResults(query, cursorOptions, sink);
+    const collectIteratorLoader = async (
+      cursorOptions: FindOptions,
+      iteratorSink: ExplainSink,
+    ): Promise<WithId<T>[]> => {
+      const source = await this.iterateFindResults(
         query,
-        candidateOptions,
-        sink,
+        cursorOptions,
+        iteratorSink,
+        !!cursorOptions.sort,
       );
-      return new SearchResultIterator(candidates, query, {
-        ...cursorOptions,
-        skip: candidateOptions.skip,
+      const docs: WithId<T>[] = [];
+      try {
+        for await (const document of source) docs.push(document);
+      } finally {
+        await source.cancel();
+      }
+      if (cursorOptions.sort) {
+        sort<WithId<T>>(cursorOptions.sort)(docs);
+        const skip = cursorOptions.skip ?? 0;
+        if (skip > 0) docs.splice(0, skip);
+        if (
+          cursorOptions.limit !== undefined &&
+          cursorOptions.limit > 0
+        ) {
+          docs.splice(cursorOptions.limit);
+        }
+        if (cursorOptions.projection) {
+          for (let index = 0; index < docs.length; index++) {
+            docs[index] = projectDocument<WithId<T>, WithId<T>>(
+              docs[index],
+              cursorOptions.projection,
+              query,
+            );
+          }
+        }
+      }
+      await this.recordReadExplain(iteratorSink, query, {
+        docsLoaded: source.documentsLoaded?.() ?? docs.length,
+        docsMatched: docs.length,
+        hasSort: !!cursorOptions.sort,
+        hasLimit: cursorOptions.limit !== undefined,
+        limitServedByIndex: false,
+        loadMode: 'scan',
       });
+      return docs;
     };
     const explainLoader = async (
       cursorOptions: FindOptions,
@@ -159,11 +188,9 @@ export class CollectionSearch<T> {
         collectionName: this.collection.name,
       });
       const startMs = Date.now();
-      return this.loadFindResults(
-        query,
+      return collectIteratorLoader(
         { ...cursorOptions, explain: verbosity },
         explainSink,
-        'find',
       ).then(docs => {
         explainSink.onOpEnd(true, Date.now() - startMs);
         return explainSink.finalize(docs) ?? ({
@@ -177,10 +204,9 @@ export class CollectionSearch<T> {
         throw error;
       });
     };
-
     if (options?.explain) {
       const startMs = Date.now();
-      return loader(options)
+      return collectIteratorLoader(options, sink)
         .then((docs): ExplainResult<WithId<T>[]> => {
           sink.onOpEnd(true, Date.now() - startMs);
           return sink.finalize(docs) ?? ({
@@ -203,6 +229,33 @@ export class CollectionSearch<T> {
       explainLoader,
       iteratorLoader,
     );
+  }
+
+  private async iterateFindResults(
+    query: Record<string, any>,
+    options: FindOptions,
+    sink: ExplainSink,
+    deferWindow = false,
+  ): Promise<CancellableAsyncIterable<WithId<T>>> {
+    if (!options.explain) assertSupportedQueryOperators(query);
+    if (options.projection) validateProjection(options.projection);
+    const candidateOptions = {
+      ...options,
+      ...(options.limit !== undefined && options.limit > 0
+        ? { limit: options.limit + (options.skip ?? 0) }
+        : {}),
+    };
+    const candidates = await this.collection.store.iterateCandidates(
+      query,
+      candidateOptions,
+      sink,
+    );
+    return new SearchResultIterator(candidates, query, {
+      ...options,
+      ...(deferWindow
+        ? { skip: 0, limit: undefined, projection: undefined }
+        : { skip: candidateOptions.skip }),
+    });
   }
 
   findOne(query: Record<string, any>, options: FindOptions & { explain: ExplainVerbosity }): Promise<ExplainResult<WithId<T> | null>>;

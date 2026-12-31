@@ -145,6 +145,7 @@ class S3DocumentIterator<T> extends CancellableIterator<WithId<T>> {
   private readonly activeLoads = new Set<Promise<unknown>>();
   private unsubscribeDemand?: () => void;
   private readyDocumentCount = 0;
+  private loadedDocumentCount = 0;
 
   constructor(
     keys: CancellableAsyncIterable<string>,
@@ -244,6 +245,7 @@ class S3DocumentIterator<T> extends CancellableIterator<WithId<T>> {
         next.value,
         this.abortController.signal,
       );
+      if (document !== null) this.loadedDocumentCount++;
       return { document };
     } catch (error: any) {
       return error.name === 'NoSuchKey' ? { document: null } : { error };
@@ -267,15 +269,21 @@ class S3DocumentIterator<T> extends CancellableIterator<WithId<T>> {
   public override bufferedCount(): number {
     return this.readyDocumentCount;
   }
+
+  public override documentsLoaded(): number {
+    return this.loadedDocumentCount;
+  }
 }
 
 class S3ScanIterator<T> extends CancellableIterator<WithId<T>> {
   private readonly documents: AsyncIterator<WithId<T>>;
+  private examined = 0;
 
   constructor(
     documents: S3DocumentIterator<T>,
     private readonly query: Record<string, any>,
     private readonly demand?: IteratorDemand<WithId<T>>,
+    private readonly onDemandSatisfied?: (examined: number) => void,
   ) {
     super([documents]);
     this.documents = this.upstream<WithId<T>>();
@@ -285,6 +293,7 @@ class S3ScanIterator<T> extends CancellableIterator<WithId<T>> {
     while (true) {
       const next = await this.documents.next();
       if (next.done) return next;
+      this.examined++;
       if (this.demand) {
         const item = this.demand.item(next.value) as Skippable<WithId<T>>;
         if (!matchesDocument(next.value, this.query)) {
@@ -292,6 +301,9 @@ class S3ScanIterator<T> extends CancellableIterator<WithId<T>> {
           continue;
         }
         await item.accept();
+        if (this.demand.remaining === 0) {
+          this.onDemandSatisfied?.(this.examined);
+        }
       }
       return next;
     }
@@ -653,8 +665,11 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
     if (this.closed) throw new MongoClientClosedError('Store is closed');
     const analysis = QueryOptimizer.analyze(query);
     if (analysis.idLookup) {
-      return toCancellableIterable(
-        await this.findCandidates(query, options, sink, undefined, readOptions),
+      return this.materializeCandidateIterator(
+        query,
+        options,
+        sink,
+        readOptions,
       );
     }
 
@@ -704,8 +719,11 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
           orderedEntriesRequireMerge ||
           (hasSort && (!prepared.ordered || unsafeIdSort))
         ) {
-          return toCancellableIterable(
-            await this.findCandidates(query, options, sink, undefined, readOptions),
+          return this.materializeCandidateIterator(
+            query,
+            options,
+            sink,
+            readOptions,
           );
         }
 
@@ -746,17 +764,29 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
             prepared.finalFieldFiltered,
           ),
         );
-
         return this.streamCandidates(
           toCancellableIterable(keys),
           analysis.original,
           candidateLimit !== undefined && candidateLimit > 0
             ? candidateLimit
             : undefined,
+          examined => {
+            if (examined < prepared.ids.length) {
+              sink?.onSortLimit(
+                false,
+                false,
+                true,
+                'limit served after incremental filtering',
+              );
+            }
+          },
         );
       }
-      return toCancellableIterable(
-        await this.findCandidates(query, options, sink, undefined, readOptions),
+      return this.materializeCandidateIterator(
+        query,
+        options,
+        sink,
+        readOptions,
       );
     }
 
@@ -770,6 +800,29 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
       analysis.original,
       limited ? options!.limit : undefined,
     );
+  }
+
+  private async materializeCandidateIterator(
+    query: Record<string, any>,
+    options: FindOptions | undefined,
+    sink: ExplainSink | undefined,
+    readOptions?: import('../index').CandidateReadOptions,
+  ): Promise<CancellableAsyncIterable<WithId<T>>> {
+    const documents = await this.findCandidates(
+      query,
+      options,
+      sink,
+      async request => {
+        const loaded = await request.loadDefault();
+        sink?.onDocsLoaded(this.collection, loaded.length, request.mode);
+        return loaded;
+      },
+      readOptions,
+    );
+    const source = toCancellableIterable(documents);
+    return Object.assign(source, {
+      documentsLoaded: () => 0,
+    });
   }
 
   async findIndexedIntersection(
@@ -1219,6 +1272,7 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
     keys: CancellableAsyncIterable<string>,
     query: Record<string, any>,
     limit?: number,
+    onDemandSatisfied?: (examined: number) => void,
   ): CancellableAsyncIterable<WithId<T>> {
     const limited = limit !== undefined && limit > 0;
     const documents = this.iterateTheseDocuments(
@@ -1232,7 +1286,7 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
       ? new IteratorDemand<WithId<T>>(documents, limit)
       : undefined;
     if (demand) documents.useDemand(demand);
-    return new S3ScanIterator(documents, query, demand);
+    return new S3ScanIterator(documents, query, demand, onDemandSatisfied);
   }
 
   private async loadTheseDocuments(keys: string[]): Promise<WithId<T>[]> {
