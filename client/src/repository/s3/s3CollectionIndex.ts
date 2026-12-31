@@ -72,7 +72,8 @@ export class S3CollectionIndex extends BaseCollectionIndex {
   ): Promise<string[]> {
     const sortOnly = this.canSatisfySortOnly(query, options);
     if (!sortOnly && !this.usesKeyEnumeration(query)) {
-      return this.findKeysForQuery(query, sink);
+      const keys = this.findKeysForQuery(query, sink);
+      return this.sortLookupKeysForQuery(keys, query, options?.sort);
     }
 
     // Sengo treats enumerated index entries as present even when a persisted final

@@ -685,10 +685,22 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
       return { analysis, kind: 'scan' };
     }
 
+    const sortFields = Object.keys(options?.sort ?? {});
+    const sortedSingleIndex = index.keys.length === 1 &&
+      sortFields.length === 1 &&
+      sortFields[0] === index.keys[0].field &&
+      !index.finalFieldUnsafe;
     const streamIndexCandidates = readOptions?.streamIndexCandidates === true &&
-      Object.keys(options?.sort ?? {}).length === 0 &&
-      (index.keys.length === 1 ||
-        queryForIndex[index.keys[index.keys.length - 1].field] === undefined);
+      (
+        (
+          sortFields.length === 0 &&
+          (
+            index.keys.length === 1 ||
+            queryForIndex[index.keys[index.keys.length - 1].field] === undefined
+          )
+        ) ||
+        sortedSingleIndex
+      );
     if (streamIndexCandidates) {
       const finalFieldFiltered = false;
       const candidateSkip = options?.skip ?? 0;
@@ -748,7 +760,6 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
         prepared.finalFieldFiltered,
       ),
     );
-    const sortFields = Object.keys(options?.sort ?? {});
     const hasSort = sortFields.length > 0;
     const unsafeIdSort = this.idOrderingUnsafe === true &&
       sortFields.length === 1 &&

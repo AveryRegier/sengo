@@ -548,6 +548,47 @@ export abstract class BaseCollectionIndex implements CollectionIndex {
     return direction === -1 ? ordered.reverse() : ordered;
   }
 
+  public sortLookupKeysForQuery(
+    keys: string[],
+    query: Record<string, any>,
+    sort?: FindOptions['sort'],
+  ): string[] {
+    const sortFields = Object.keys(sort ?? {});
+    if (
+      this.keys.length !== 1 ||
+      sortFields.length !== 1 ||
+      sortFields[0] !== this.keys[0].field
+    ) {
+      return keys;
+    }
+    const operand = query[sortFields[0]];
+    let values: unknown[];
+    if (operand !== null && typeof operand === 'object' && !Array.isArray(operand)) {
+      if (Array.isArray(operand.$in)) values = operand.$in;
+      else if (Object.prototype.hasOwnProperty.call(operand, '$eq')) values = [operand.$eq];
+      else return keys;
+    } else {
+      values = [operand];
+    }
+    const available = new Set(keys);
+    const direction = sort![sortFields[0]];
+    const ordered = values
+      .flatMap((value, ordinal) =>
+        (this.getLookupValues(value) ?? [])
+          .filter(key => available.has(key))
+          .map(key => ({ key, value, ordinal }))
+      )
+      .sort((left, right) => {
+        const comparison = bsonSortComparator.compare(
+          left.value,
+          right.value,
+        ) * direction;
+        return comparison !== 0 ? comparison : left.ordinal - right.ordinal;
+      })
+      .map(({ key }) => key);
+    return ordered.length > 0 ? ordered : keys;
+  }
+
   /**
    * Factory method to create IndexEntry instances with proper keys configuration.
    */

@@ -114,6 +114,61 @@ describe('S3 collection listing pagination', () => {
     expect(indexGets).toHaveLength(1);
   });
 
+  it('streams single-key $in entries in requested sort order', async () => {
+    const { simulator, store } = setup(10);
+    for (const [id, status] of [
+      ['low', 'alpha'],
+      ['middle', 'middle'],
+      ['high', 'zulu'],
+    ] as const) {
+      simulator.putObject(`items/data/${id}.json`, JSON.stringify({
+        _id: id,
+        status,
+      }));
+    }
+    await store.createIndex('status_1', [{ field: 'status', order: 1 }]);
+    simulator.clearLogs();
+
+    const candidates = await store.iterateCandidates(
+      { status: { $in: ['zulu', 'middle', 'alpha'] } },
+      { sort: { status: 1 }, limit: 1 },
+    );
+
+    await expect(candidates[Symbol.asyncIterator]().next()).resolves.toMatchObject({
+      done: false,
+      value: { _id: 'low', status: 'alpha' },
+    });
+    await candidates.cancel();
+
+    const indexAccesses = simulator.getLogs().filter(log =>
+      (log.command === 'getObject' || log.command === 'headObject') &&
+      log.key.includes('/indices/status_1/'));
+    const dataAccesses = simulator.getLogs().filter(log =>
+      log.command === 'getObject' && log.key.includes('/data/'));
+    expect(indexAccesses).toHaveLength(1);
+    expect(indexAccesses[0].key).toContain('/alpha.json');
+    expect(dataAccesses).toHaveLength(1);
+
+    simulator.clearLogs();
+    const descending = await store.iterateCandidates(
+      { status: { $in: ['middle', 'alpha', 'zulu'] } },
+      { sort: { status: -1 }, limit: 1 },
+    );
+
+    await expect(descending[Symbol.asyncIterator]().next()).resolves.toMatchObject({
+      done: false,
+      value: { _id: 'high', status: 'zulu' },
+    });
+    await descending.cancel();
+    expect(simulator.getLogs().filter(log =>
+      (log.command === 'getObject' || log.command === 'headObject') &&
+      log.key.includes('/indices/status_1/')
+    )).toHaveLength(1);
+    expect(simulator.getLogs().filter(log =>
+      log.command === 'getObject' && log.key.includes('/data/')
+    )).toHaveLength(1);
+  });
+
   it('stops paginated key loading when a scan limit is satisfied', async () => {
     const { simulator, store, requests } = setup(1);
     for (const id of ['a', 'b', 'c']) {

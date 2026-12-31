@@ -49,7 +49,8 @@ export class MemoryCollectionIndex extends BaseCollectionIndex implements Collec
     }
     const lookupFields = this.keys.length > 1 ? this.keys.slice(0, -1) : this.keys;
     if (!lookupFields.some(({ field }) => this.requiresIndexKeyEnumeration(query[field]))) {
-      return this.findKeysForQuery(query, sink);
+      const keys = this.findKeysForQuery(query, sink);
+      return this.sortLookupKeysForQuery(keys, query, options?.sort);
     }
     const keys = [...this.entries.keys()].filter(key => this.entryKeyMatchesQuery(key, query));
     sink?.onIndexKeys(this.name, keys.length);
