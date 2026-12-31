@@ -8,6 +8,7 @@ import type { WithId } from '../../../src/types';
 import { S3BucketSimulator } from '../../repository/s3/S3BucketSimulator';
 
 type FixtureDocument = {
+  _id?: string;
   status: string;
   region: string;
   age: number;
