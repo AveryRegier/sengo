@@ -218,6 +218,14 @@ Drop an index by name:
 sengo> dropIndex "status_1"
 ```
 
+Rebuild an existing index from the collection's current documents:
+```
+sengo> rebuildIndex "status_1"
+```
+
+The command preserves the index key, uniqueness, and `finalFieldUnsafe`
+metadata. It reports an error if the named index does not exist.
+
 ## Query Operators
 
 Supported operators in filters and queries:

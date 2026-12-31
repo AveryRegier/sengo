@@ -121,6 +121,12 @@ The default verbosity is `executionStats`. `queryPlanner` and
 `allPlansExecution` can be supplied immediately after `explain`. Run
 `help explain` to list the verbosity options and usage.
 
+Rebuild an existing collection index from its current document data:
+
+```text
+sengo> rebuildIndex status_1
+```
+
 ---
 
 For more details, see the main README or the client package documentation.

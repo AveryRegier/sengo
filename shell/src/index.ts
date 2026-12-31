@@ -11,6 +11,7 @@ import {
   HelpCommand,
   DebugCommand,
   ExplainCommand,
+  RebuildIndexCommand,
   defaultCommand
 } from './commands/index.js';
 
@@ -28,6 +29,7 @@ export class SengoShell {
   commands: Record<string, any>;
   exiting: boolean;
   debugMode: boolean;
+  private lineQueue: Promise<void>;
   
   constructor() {
     this.client = null;
@@ -35,6 +37,7 @@ export class SengoShell {
     this.currentCollection = null;
     this.exiting = false; // Prevent duplicate exit
     this.debugMode = false;
+    this.lineQueue = Promise.resolve();
     this.rl = readline.createInterface({
       input: process.stdin,
       output: process.stdout,
@@ -46,11 +49,18 @@ export class SengoShell {
       use: new UseCommand(),
       help: new HelpCommand(),
       explain: new ExplainCommand(),
+      rebuildIndex: new RebuildIndexCommand(),
       debug: new DebugCommand(),
       exit: new ExitCommand(),
       quit: new ExitCommand(),
     };
-    this.rl.on('line', this.handleLine.bind(this)).on('close', this.handleClose.bind(this));
+    this.rl.on('line', (line) => {
+      this.lineQueue = this.lineQueue
+        .then(() => this.handleLine(line))
+        .catch((err) => {
+          getLogger().error(err, 'unable to process shell command', { line });
+        });
+    }).on('close', this.handleClose.bind(this));
     void this.initializeShell();
   }
 
@@ -105,6 +115,7 @@ export class SengoShell {
   }
 
   async handleClose() {
+    await this.lineQueue;
     // Only call exit if not already exiting
     if (!this.exiting) {
       this.exiting = true;
