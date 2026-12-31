@@ -727,12 +727,13 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
         canSkipCandidates,
         candidateSkip: canSkipCandidates ? candidateSkip : 0,
         streamIndexCandidates: true,
-        canUseKeysAsResult: !analysis.hasResidual &&
-          index.fullyCoversQuery(
-            queryForIndex,
-            false,
-            finalFieldFiltered,
-          ),
+        canUseKeysAsResult: this.canUseKeysAsResult(
+          index,
+          queryForIndex,
+          analysis.hasResidual,
+          finalFieldFiltered,
+          indexKeyValues,
+        ),
       };
     }
 
@@ -804,6 +805,8 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
             queryForIndex[index.keys[index.keys.length - 1].field] !== undefined &&
             !prepared.finalFieldFiltered
           ),
+        prepared.finalFieldFiltered,
+        indexKeyValues,
       ),
     };
   }
@@ -1212,6 +1215,8 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
     index: S3CollectionIndex,
     query: Record<string, any>,
     requiresPostLoadFilter = false,
+    finalFieldFiltered = false,
+    entryKeys: string[] = [],
   ): boolean {
     if (requiresPostLoadFilter) return false;
     if (query.$or !== undefined) {
@@ -1251,7 +1256,11 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
       }
     }
 
-    return true;
+    return QueryOptimizer.hasExactIndexProof(
+      query,
+      index.appliedPredicates(query, finalFieldFiltered),
+      index.selectedIndexEffectContext(entryKeys, finalFieldFiltered),
+    );
   }
 
 

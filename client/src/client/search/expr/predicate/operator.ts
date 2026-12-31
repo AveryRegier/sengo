@@ -150,8 +150,15 @@ export abstract class BaseOperator<TValue = unknown, TQueryValue = unknown> {
       !context.selectedIndex.unique &&
       (context.selectedIndex.fields.length === 1 ||
         context.fieldKey !== lastField);
+    const stringifiedNonUniqueLookup =
+      !context.selectedIndex.unique &&
+      (context.selectedIndex.fields.length === 1 ||
+        context.fieldKey !== lastField) &&
+      (this.name === '$eq' || this.name === '$in') &&
+      hasStringifiedLookupCollisionRisk(context.queryValue);
     const kind = this.requiresPostLoad(context.queryValue as TQueryValue) ||
-      nonUniqueLookupRegex
+      nonUniqueLookupRegex ||
+      stringifiedNonUniqueLookup
       ? 'narrowing'
       : 'exact';
 
@@ -231,6 +238,18 @@ export abstract class BaseOperator<TValue = unknown, TQueryValue = unknown> {
   protected notImplemented(context: string): never {
     return notImplementedMongo(`Operator ${this.name} does not support ${context}`);
   }
+}
+
+function hasStringifiedLookupCollisionRisk(value: unknown): boolean {
+  if (Array.isArray(value)) {
+    return value.some(hasStringifiedLookupCollisionRisk);
+  }
+  if (value !== null && typeof value === 'object') return true;
+  if (typeof value !== 'string') return true;
+  return value === 'true' ||
+    value === 'false' ||
+    value === 'null' ||
+    /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(value);
 }
 
 export function isOperatorRecord(value: unknown): value is Record<string, any> {

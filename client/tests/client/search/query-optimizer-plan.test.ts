@@ -536,6 +536,42 @@ describe('query optimizer S3 scenario contract', () => {
 
   });
 
+  it('does not treat collision-prone non-unique equality as key-only exact', async () => {
+    const numericAge = documents[0].age;
+    const expectedIds = documents
+      .filter(document => document.age === numericAge)
+      .map(document => document._id);
+
+    const count = await collection.countDocuments(
+      { age: numericAge },
+      { explain: 'executionStats' },
+    );
+    expect(count.result).toBe(expectedIds.length);
+    expect(metrics().documentGets).toBe(expectedIds.length);
+    expect(count.executionStats?.expressionStats).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          field: 'age',
+          operator: '$eq',
+          indexEffect: expect.objectContaining({ kind: 'narrowing' }),
+          postLoadVerification: true,
+        }),
+      ]),
+    );
+
+    clearRequests();
+    await collection.insertOne({
+      ...documents[0],
+      _id: 'age-string-collision',
+      age: String(numericAge),
+    } as unknown as FixtureDocument);
+    clearRequests();
+
+    const distinct = await collection.distinct('age', { age: numericAge });
+    expect(distinct).toEqual([numericAge]);
+    expect(metrics().documentGets).toBe(expectedIds.length + 1);
+  });
+
   it('separates exact, narrowing, and no candidate contribution', async () => {
     const exact = await collection.find(
       { status: 'active' },

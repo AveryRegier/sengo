@@ -60,8 +60,8 @@ describe('$not query operator', () => {
     expect(s3sim.getLogs().filter(log => log.command === 'headObject' && log.key.includes('/indices/code_1/'))).toHaveLength(1);
 
     s3sim.clearLogs();
-    expect(await indexed.countDocuments({ code: { $eq: 7 } })).toBe(3);
-    expect(s3sim.getLogs().filter(log => log.command === 'getObject' && log.key.includes('/data/'))).toHaveLength(0);
+    expect(await indexed.countDocuments({ code: { $eq: 7 } })).toBe(2);
+    expect(s3sim.getLogs().filter(log => log.command === 'getObject' && log.key.includes('/data/'))).toHaveLength(3);
 
     s3sim.clearLogs();
     const explain = await indexed.find(

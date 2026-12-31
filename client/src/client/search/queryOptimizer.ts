@@ -92,6 +92,44 @@ export class QueryOptimizer {
     });
   }
 
+  static hasExactIndexProof(
+    query: Record<string, unknown>,
+    indexPredicates: Record<string, unknown>,
+    selectedIndex: SelectedIndexEffectContext,
+  ): boolean {
+    const fields = Object.entries(query);
+    if (fields.length === 0) return false;
+
+    return fields.every(([field, value]) => {
+      if (isOperatorRecord(value)) {
+        const entries = operatorExpressionEntries(value);
+        return entries.length > 0 && entries.every(([name, operand]) =>
+          this.indexEffectForExpression(
+            field,
+            value,
+            name,
+            operand,
+            indexPredicates[field],
+            selectedIndex,
+          ).kind === 'exact'
+        );
+      }
+
+      if (!Object.prototype.hasOwnProperty.call(indexPredicates, field)) {
+        return false;
+      }
+      const name = value instanceof RegExp ? '$regex' : '$eq';
+      return this.indexEffectForExpression(
+        field,
+        {},
+        name,
+        value,
+        { [name]: value },
+        selectedIndex,
+      ).kind === 'exact';
+    });
+  }
+
   private readonly queryForIndex: Record<string, any> = {};
   private hasResidual = false;
 
