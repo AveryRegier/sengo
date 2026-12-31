@@ -212,6 +212,7 @@ describe('countDocuments S3 optimization', () => {
         { explain: 'executionStats' },
       );
       expect(result.result).toBe(1);
+      expect(result.executionStats?.stage).toBe('INDEX_LOOKUP');
       expect(result.executionStats?.documentsLoaded).toBeGreaterThan(0);
       expect(result.executionStats?.expressionStats).toEqual(
         expect.arrayContaining([
@@ -222,6 +223,23 @@ describe('countDocuments S3 optimization', () => {
         ]),
       );
     }
+
+    s3sim.clearLogs();
+    const narrowedIn = await typed.countDocuments(
+      { value: { $in: ['7', String(date)] } },
+      { explain: 'executionStats' },
+    );
+    expect(narrowedIn.result).toBe(2);
+    expect(narrowedIn.executionStats?.stage).toBe('INDEX_LOOKUP');
+    expect(s3sim.getDocumentAccessLog()).toHaveLength(4);
+    expect(narrowedIn.executionStats?.expressionStats).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          operator: '$in',
+          indexEffect: expect.objectContaining({ kind: 'narrowing' }),
+        }),
+      ]),
+    );
 
     s3sim.clearLogs();
     const values = await typed.distinct('value', { value: 7 });

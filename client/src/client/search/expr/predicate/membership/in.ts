@@ -5,6 +5,7 @@ import {
   bsonValueEquals,
   normalizeSengoId,
 } from '../../../../../util/bsonValue';
+import { areCollisionFreeNonUniqueLookupValues } from '../indexLookupExactness';
 
 export class InOperator extends BaseOperator<unknown, unknown[]> {
   readonly name = '$in';
@@ -72,25 +73,13 @@ export class InOperator extends BaseOperator<unknown, unknown[]> {
       return true;
     }
     return Array.isArray(context.queryValue) &&
-      context.queryValue.every(isCollisionFreeStringKey);
+      areCollisionFreeNonUniqueLookupValues(context.queryValue);
   }
 
   private matchesValue(foundValue: unknown, queryValue: unknown): boolean {
     if (queryValue instanceof RegExp) return matchesRegex(foundValue, queryValue);
     return bsonValueEquals(foundValue, queryValue);
   }
-}
-
-function isCollisionFreeStringKey(value: unknown): boolean {
-  return typeof value === 'string' &&
-    value !== '' &&
-    value !== 'true' &&
-    value !== 'false' &&
-    value !== 'null' &&
-    value !== 'undefined' &&
-    !/^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(value) &&
-    !/^(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun) /.test(value) &&
-    value !== '[object Object]';
 }
 
 function isIndexableEqualityValue(value: unknown): boolean {

@@ -11,6 +11,7 @@ import type {
   OperatorIndexCandidateContext,
   OperatorIndexEffectContext,
 } from '../operator';
+import { isCollisionFreeNonUniqueLookupValue } from '../indexLookupExactness';
 
 export class EqOperator extends ComparisonOperator<unknown> {
   readonly name = '$eq';
@@ -79,20 +80,8 @@ export class EqOperator extends ComparisonOperator<unknown> {
     ) {
       return true;
     }
-    return hasCollisionFreeStringKey(context.queryValue);
+    return isCollisionFreeNonUniqueLookupValue(context.queryValue);
   }
-}
-
-function hasCollisionFreeStringKey(value: unknown): boolean {
-  return typeof value === 'string' &&
-    value !== '' &&
-    value !== 'true' &&
-    value !== 'false' &&
-    value !== 'null' &&
-    value !== 'undefined' &&
-    !/^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(value) &&
-    !/^(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun) /.test(value) &&
-    value !== '[object Object]';
 }
 
 function valuesEqualIncludingMissing(left: unknown, right: unknown): boolean {
