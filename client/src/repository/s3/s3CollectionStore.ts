@@ -42,6 +42,92 @@ type DocumentLoadResult<T> =
   | { error: unknown }
   | { keysDone: true };
 
+type S3KeyPage = {
+  Contents?: { Key?: string }[];
+  IsTruncated?: boolean;
+  NextContinuationToken?: string;
+};
+
+class S3KeyIterator extends CancellableIterator<string> {
+  private readonly seenTokens = new Set<string>();
+  private keys: string[] = [];
+  private position = 0;
+  private continuationToken?: string;
+  private finished = false;
+  private activeRequest?: Promise<S3KeyPage>;
+  private readonly abortController = new AbortController();
+
+  constructor(
+    private readonly loadPage: (
+      continuationToken: string | undefined,
+      signal: AbortSignal,
+    ) => Promise<S3KeyPage>,
+  ) {
+    super();
+  }
+
+  protected async readNext(): Promise<IteratorResult<string>> {
+    while (this.position >= this.keys.length && !this.finished) {
+      await this.loadNextPage();
+    }
+    return this.position < this.keys.length
+      ? { done: false, value: this.keys[this.position++] }
+      : { done: true, value: undefined };
+  }
+
+  protected async onCancel(reason: unknown): Promise<void> {
+    this.abortController.abort(reason);
+    this.keys = [];
+    this.position = 0;
+    if (this.activeRequest) await Promise.allSettled([this.activeRequest]);
+  }
+
+  private async loadNextPage(): Promise<void> {
+    const requestedToken = this.continuationToken;
+    const request = this.loadPage(
+      requestedToken,
+      this.abortController.signal,
+    );
+    this.activeRequest = request;
+    try {
+      const page = await request;
+      this.keys = (page.Contents ?? []).map(object => {
+        if (!object.Key) {
+          throw new MongoServerError('S3 listing returned an object without a key');
+        }
+        return object.Key;
+      });
+      this.position = 0;
+      if (!page.IsTruncated) {
+        this.finished = true;
+        return;
+      }
+      const next = page.NextContinuationToken;
+      if (!next || this.seenTokens.has(next)) {
+        throw new MongoServerError(
+          'S3 listing returned a missing or repeated continuation token',
+        );
+      }
+      this.seenTokens.add(next);
+      this.continuationToken = next;
+    } catch (error) {
+      if (
+        requestedToken !== undefined &&
+        error instanceof Error &&
+        error.name === 'NoSuchBucket'
+      ) {
+        throw new MongoServerError(
+          'S3 bucket disappeared during a paginated listing',
+          { cause: error },
+        );
+      }
+      throw error;
+    } finally {
+      if (this.activeRequest === request) this.activeRequest = undefined;
+    }
+  }
+}
+
 class S3DocumentIterator<T> extends CancellableIterator<WithId<T>> {
   private readonly keyIterator: AsyncIterator<string>;
   private readonly pending: (Promise<DocumentLoadResult<T>> | undefined)[];
@@ -290,39 +376,35 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
     }
   }
 
-  private async listObjectKeys(prefix: string, delimiter?: string): Promise<string[]> {
-    const keys: string[] = [];
-    const tokens = new Set<string>();
-    let continuationToken: string | undefined;
-    do {
+  private iterateObjectKeys(
+    prefix: string,
+    delimiter?: string,
+  ): CancellableAsyncIterable<string> {
+    return new S3KeyIterator(async (continuationToken, signal) => {
       const args = {
         Bucket: this.bucket,
         Prefix: prefix,
         ...(delimiter !== undefined ? { Delimiter: delimiter } : {}),
-        ...(continuationToken !== undefined ? { ContinuationToken: continuationToken } : {}),
+        ...(continuationToken !== undefined
+          ? { ContinuationToken: continuationToken }
+          : {}),
       };
-      getLogger().debug('Listing objects from S3', { command: 'listObjectsV2', args });
-      let page;
-      try {
-        page = await this.s3.send(new ListObjectsV2Command(args));
-      } catch (error) {
-        if (continuationToken !== undefined && error instanceof Error && error.name === 'NoSuchBucket') {
-          throw new MongoServerError('S3 bucket disappeared during a paginated listing', { cause: error });
-        }
-        throw error;
-      }
-      for (const object of page.Contents ?? []) {
-        if (!object.Key) throw new MongoServerError('S3 listing returned an object without a key');
-        keys.push(object.Key);
-      }
-      if (!page.IsTruncated) break;
-      const next = page.NextContinuationToken;
-      if (!next || tokens.has(next)) {
-        throw new MongoServerError('S3 listing returned a missing or repeated continuation token');
-      }
-      tokens.add(next);
-      continuationToken = next;
-    } while (true);
+      getLogger().debug('Listing objects from S3', {
+        command: 'listObjectsV2',
+        args,
+      });
+      return this.s3.send(
+        new ListObjectsV2Command(args),
+        { abortSignal: signal },
+      );
+    });
+  }
+
+  private async listObjectKeys(prefix: string, delimiter?: string): Promise<string[]> {
+    const keys: string[] = [];
+    for await (const key of this.iterateObjectKeys(prefix, delimiter)) {
+      keys.push(key);
+    }
     return keys;
   }
 

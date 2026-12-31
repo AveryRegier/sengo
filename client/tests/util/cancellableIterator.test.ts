@@ -156,6 +156,30 @@ describe('CancellableIterator', () => {
     await expect(next).resolves.toEqual({ done: true, value: undefined });
   });
 
+  it('finishes an in-flight next as done when cancellation rejects the producer', async () => {
+    let reject!: (error: unknown) => void;
+    let startedReading!: () => void;
+    const started = new Promise<void>(resolve => {
+      startedReading = resolve;
+    });
+    class DeferredIterator extends CancellableIterator<never> {
+      protected async readNext(): Promise<IteratorResult<never>> {
+        startedReading();
+        return new Promise((_resolve, rejectPromise) => {
+          reject = rejectPromise;
+        });
+      }
+    }
+    const iterator = new DeferredIterator();
+    const next = iterator.next();
+    await started;
+    const cancellation = iterator.cancel('limit');
+    reject(new Error('aborted'));
+
+    await cancellation;
+    await expect(next).resolves.toEqual({ done: true, value: undefined });
+  });
+
   it('propagates cancellation to upstream iterators', async () => {
     const cancellation = vi.fn(async () => undefined);
     const iterator = new UpstreamIterator(new ArrayIterator([1], cancellation));

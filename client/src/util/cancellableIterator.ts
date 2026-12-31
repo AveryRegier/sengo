@@ -102,7 +102,10 @@ export abstract class CancellableIterator<T>
       if (result.done) await this.cancel();
       return result;
     } catch (error) {
-      if (this.completion) throw error;
+      if (this.completion) {
+        await this.completion;
+        return { done: true, value: undefined };
+      }
       try {
         await this.cancel(error);
       } catch (cleanupError) {

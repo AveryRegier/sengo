@@ -27,6 +27,86 @@ function setup(pageSize: number) {
 }
 
 describe('S3 collection listing pagination', () => {
+  it('preserves S3 key order across pages', async () => {
+    const { simulator, store } = setup(2);
+    for (const id of ['c', 'a', 'b', 'd']) {
+      simulator.putObject(`items/data/${id}.json`, JSON.stringify({ _id: id }));
+    }
+    const iterator = (store as any).iterateObjectKeys('items/data/');
+    const keys: string[] = [];
+
+    for await (const key of iterator) keys.push(key);
+
+    expect(keys).toEqual([
+      'items/data/a.json',
+      'items/data/b.json',
+      'items/data/c.json',
+      'items/data/d.json',
+    ]);
+  });
+
+  it('does not request another page after key iteration is cancelled', async () => {
+    const { store } = setup(1);
+    (store as any).s3.send = (() => {
+      let requests = 0;
+      let signal: AbortSignal | undefined;
+      return async (command: any, options?: { abortSignal?: AbortSignal }) => {
+        if (!(command instanceof ListObjectsV2Command)) {
+          throw new Error('unexpected command');
+        }
+        requests++;
+        signal = options?.abortSignal;
+        return {
+          Contents: [{ Key: `items/data/${requests}.json` }],
+          IsTruncated: true,
+          NextContinuationToken: String(requests),
+        };
+      };
+    })();
+    const iterator = (store as any).iterateObjectKeys('items/data/');
+
+    await expect(iterator.next()).resolves.toEqual({
+      done: false,
+      value: 'items/data/1.json',
+    });
+    await iterator.cancel('limit reached');
+
+    expect((iterator as any).abortController.signal.aborted).toBe(true);
+    await expect(iterator.next()).resolves.toEqual({
+      done: true,
+      value: undefined,
+    });
+  });
+
+  it('aborts and drains an active listing request during cancellation', async () => {
+    const { store } = setup(1);
+    let requestStarted!: () => void;
+    const started = new Promise<void>(resolve => {
+      requestStarted = resolve;
+    });
+    (store as any).s3.send = async (
+      command: any,
+      options?: { abortSignal?: AbortSignal },
+    ) => {
+      if (!(command instanceof ListObjectsV2Command)) {
+        throw new Error('unexpected command');
+      }
+      requestStarted();
+      return new Promise((_resolve, reject) => {
+        options?.abortSignal?.addEventListener('abort', () => {
+          reject(Object.assign(new Error('aborted'), { name: 'AbortError' }));
+        });
+      });
+    };
+    const iterator = (store as any).iterateObjectKeys('items/data/');
+    const next = iterator.next();
+    await started;
+
+    await iterator.cancel('limit reached');
+
+    await expect(next).resolves.toEqual({ done: true, value: undefined });
+  });
+
   it('enumerates more than 1000 documents in a collection scan', async () => {
     const { simulator, store, requests } = setup(1000);
     for (let i = 0; i < 1001; i++) {

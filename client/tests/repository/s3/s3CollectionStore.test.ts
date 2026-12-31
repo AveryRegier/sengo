@@ -84,6 +84,52 @@ describe('S3CollectionStore', () => {
     await expect(iterator.next()).resolves.toEqual({ done: true, value: undefined });
   });
 
+  it('preserves key order when later documents complete first', async () => {
+    const store = new S3CollectionStore<{ name: string }>(
+      collection,
+      bucket,
+      { ...opts, documentLoadConcurrency: 3 },
+    );
+    const releases = new Map<string, () => void>();
+    (store as any).loadRecordByKey = vi.fn(async (
+      key: string,
+    ): Promise<{ _id: string; name: string }> => {
+      await new Promise<void>(resolve => {
+        releases.set(key, resolve);
+      });
+      return { _id: key, name: key };
+    });
+    const iterator = (store as any).iterateTheseDocuments(
+      toCancellableIterable(['first', 'second', 'third', 'fourth']),
+    );
+    const first = iterator.next();
+    await vi.waitFor(() => expect(releases.size).toBe(3));
+
+    releases.get('third')!();
+    releases.get('second')!();
+    await Promise.resolve();
+    releases.get('first')!();
+
+    await expect(first).resolves.toEqual({
+      done: false,
+      value: { _id: 'first', name: 'first' },
+    });
+    await vi.waitFor(() => expect(releases.size).toBe(4));
+    releases.get('fourth')!();
+    await expect(iterator.next()).resolves.toEqual({
+      done: false,
+      value: { _id: 'second', name: 'second' },
+    });
+    await expect(iterator.next()).resolves.toEqual({
+      done: false,
+      value: { _id: 'third', name: 'third' },
+    });
+    await expect(iterator.next()).resolves.toEqual({
+      done: false,
+      value: { _id: 'fourth', name: 'fourth' },
+    });
+  });
+
   it('uses the configured document concurrency as the iterator window', async () => {
     const store = new S3CollectionStore<{ name: string }>(
       collection,
