@@ -1,0 +1,523 @@
+import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { SengoClient } from '../../../src/client/client';
+import type { SengoCollection } from '../../../src/client/collection';
+import { matchesDocument } from '../../../src/client/search/queryFilter';
+import { sort } from '../../../src/util/sort';
+import type { FindOptions } from '../../../src/client/search/types';
+import type { WithId } from '../../../src/types';
+import { S3BucketSimulator } from '../../repository/s3/S3BucketSimulator';
+
+type FixtureDocument = {
+  status: string;
+  region: string;
+  age: number;
+  priority: number;
+  tags: string[];
+  score?: number | null;
+};
+
+type RequestMetrics = {
+  documentGets: number;
+  indexReads: number;
+  listReads: number;
+  getObjects: number;
+  headObjects: number;
+  collectionGets: number;
+  collectionHeads: number;
+  indexGets: number;
+  indexHeads: number;
+  collectionLists: number;
+  indexLists: number;
+};
+
+type Scenario = {
+  name: string;
+  filter: Record<string, any>;
+  options?: FindOptions;
+  maxDocumentGets: number;
+  maxIndexReads: number;
+  allowScan?: boolean;
+};
+
+const SEED = 0x5e60;
+const DOCUMENT_COUNT = 240;
+const reportTotals: RequestMetrics = {
+  documentGets: 0,
+  indexReads: 0,
+  listReads: 0,
+  getObjects: 0,
+  headObjects: 0,
+  collectionGets: 0,
+  collectionHeads: 0,
+  indexGets: 0,
+  indexHeads: 0,
+  collectionLists: 0,
+  indexLists: 0,
+};
+
+function randomSequence(seed: number): () => number {
+  let state = seed >>> 0;
+  return () => {
+    state += 0x6d2b79f5;
+    let value = state;
+    value = Math.imul(value ^ (value >>> 15), value | 1);
+    value ^= value + Math.imul(value ^ (value >>> 7), value | 61);
+    return ((value ^ (value >>> 14)) >>> 0) / 4_294_967_296;
+  };
+}
+
+function fixtureDocuments(): WithId<FixtureDocument>[] {
+  const random = randomSequence(SEED);
+  const statuses = ['active', 'pending', 'closed', 'archived'];
+  const regions = ['north', 'south', 'east', 'west', 'central'];
+  return Array.from({ length: DOCUMENT_COUNT }, (_, index) => {
+    const status = statuses[index % statuses.length];
+    const region = regions[Math.floor(index / statuses.length) % regions.length];
+    const ageBase = regions.indexOf(region) * 8;
+    const score = index % 12 === 0
+      ? null
+      : index % 7 === 0
+        ? undefined
+        : index % 5;
+    return {
+      _id: `doc-${String(index).padStart(4, '0')}`,
+      status,
+      region,
+      age: ageBase + 18 + Math.floor(random() * 35),
+      priority: (index * 17 + Math.floor(random() * 11)) % 100,
+      tags: index % 3 === 0 ? ['hot', 'work'] : index % 3 === 1 ? ['work'] : ['cold'],
+      ...(score === undefined ? {} : { score }),
+    };
+  });
+}
+
+describe('query optimizer S3 scenario contract', () => {
+  let client: SengoClient;
+  let collection: SengoCollection<FixtureDocument>;
+  let simulator: S3BucketSimulator;
+  let requests: { name: string; prefix: string | undefined }[];
+  let documents: WithId<FixtureDocument>[];
+
+  beforeEach(async () => {
+    client = new SengoClient();
+    simulator = new S3BucketSimulator();
+    requests = [];
+    collection = client.db('s3').collection<FixtureDocument>('optimizer-fixture');
+    (collection.store as any).s3 = {
+      send: (command: any) => {
+        requests.push({
+          name: command.constructor.name,
+          prefix: command.input?.Prefix,
+        });
+        return simulator.handleCommand(command);
+      },
+    };
+    documents = fixtureDocuments();
+    await collection.insertMany(documents);
+    await collection.createIndex({ status: 1 });
+    await collection.createIndex({ region: 1 });
+    await collection.createIndex({ age: 1 });
+    await collection.createIndex({ tags: 1 });
+    await collection.createIndex({ region: 1, priority: 1 });
+    await collection.createIndex({ status: 1, score: 1 });
+    clearRequests();
+  });
+
+  afterEach(async () => {
+    await client.close();
+  });
+
+  function clearRequests(): void {
+    simulator.clearLogs();
+    requests = [];
+  }
+
+  function metrics(): RequestMetrics {
+    const logs = simulator.getLogs();
+    const collectionLogs = logs.filter(log => log.key.includes('/data/'));
+    const indexLogs = logs.filter(log => log.key.includes('/indices/'));
+    const listRequests = requests.filter(request =>
+      request.name === 'ListObjectsV2Command'
+    );
+    return {
+      documentGets: collectionLogs.filter(log => log.command === 'getObject').length,
+      indexReads: logs.filter(log =>
+        (log.command === 'getObject' || log.command === 'headObject') &&
+        log.key.includes('/indices/')
+      ).length,
+      listReads: listRequests.length,
+      getObjects: logs.filter(log => log.command === 'getObject').length,
+      headObjects: logs.filter(log => log.command === 'headObject').length,
+      collectionGets: collectionLogs.filter(log => log.command === 'getObject').length,
+      collectionHeads: collectionLogs.filter(log => log.command === 'headObject').length,
+      indexGets: indexLogs.filter(log => log.command === 'getObject').length,
+      indexHeads: indexLogs.filter(log => log.command === 'headObject').length,
+      collectionLists: listRequests.filter(request =>
+        request.prefix?.includes('/data/')
+      ).length,
+      indexLists: listRequests.filter(request =>
+        request.prefix?.includes('/indices/')
+      ).length,
+    };
+  }
+
+  function report(
+    name: string,
+    requestMetrics: RequestMetrics,
+    candidateIds: number,
+    matched: number,
+  ): void {
+    if (!process.env.SENGO_OPTIMIZER_REPORT) return;
+    for (const key of Object.keys(requestMetrics) as (keyof RequestMetrics)[]) {
+      reportTotals[key] += requestMetrics[key];
+    }
+    console.log([
+      name.replaceAll(' ', '_'),
+      `seed=${SEED}`,
+      `documentGets=${requestMetrics.documentGets}`,
+      `indexReads=${requestMetrics.indexReads}`,
+      `listReads=${requestMetrics.listReads}`,
+      `getObjects=${requestMetrics.getObjects}`,
+      `headObjects=${requestMetrics.headObjects}`,
+      `collectionGets=${requestMetrics.collectionGets}`,
+      `collectionHeads=${requestMetrics.collectionHeads}`,
+      `collectionLists=${requestMetrics.collectionLists}`,
+      `indexGets=${requestMetrics.indexGets}`,
+      `indexHeads=${requestMetrics.indexHeads}`,
+      `indexLists=${requestMetrics.indexLists}`,
+      `candidates=${candidateIds}`,
+      `matched=${matched}`,
+    ].join(' '));
+  }
+
+  function expected(
+    filter: Record<string, any>,
+    options: FindOptions = {},
+  ): WithId<FixtureDocument>[] {
+    const result = documents.filter(document =>
+      matchesDocument(document, filter)
+    );
+    if (options.sort) sort<WithId<FixtureDocument>>(options.sort)(result);
+    const afterSkip = options.skip ? result.slice(options.skip) : result;
+    return options.limit !== undefined && options.limit > 0
+      ? afterSkip.slice(0, options.limit)
+      : afterSkip;
+  }
+
+  const scenarios: Scenario[] = [
+    {
+      name: 'single equality entry',
+      filter: { status: 'active' },
+      maxDocumentGets: 60,
+      maxIndexReads: 2,
+    },
+    {
+      name: '$in one index',
+      filter: { status: { $in: ['active', 'pending'] } },
+      maxDocumentGets: 120,
+      maxIndexReads: 4,
+    },
+    {
+      name: 'AND across two indexes',
+      filter: { status: 'active', region: 'north' },
+      maxDocumentGets: 60,
+      maxIndexReads: 2,
+    },
+    {
+      name: 'AND with post-load expression',
+      filter: { status: 'active', age: { $mod: [7, 0] } },
+      maxDocumentGets: 60,
+      maxIndexReads: 2,
+    },
+    {
+      name: 'OR across two indexed branches',
+      filter: { $or: [{ status: 'active' }, { region: 'north' }] },
+      maxDocumentGets: DOCUMENT_COUNT,
+      maxIndexReads: 8,
+      allowScan: true,
+    },
+    {
+      name: 'OR with one unindexed branch',
+      filter: { $or: [{ status: 'active' }, { $expr: { $eq: ['$age', 21] } }] },
+      maxDocumentGets: DOCUMENT_COUNT,
+      maxIndexReads: 8,
+      allowScan: true,
+    },
+    {
+      name: 'compound final-field filter',
+      filter: { region: 'north', priority: { $gte: 80 } },
+      options: { sort: { priority: 1 }, limit: 3 },
+      maxDocumentGets: 3,
+      maxIndexReads: 2,
+    },
+    {
+      name: 'sort and limit with residual misses',
+      filter: { status: 'active', tags: { $size: 2 } },
+      options: { sort: { score: 1 }, limit: 4 },
+      maxDocumentGets: 60,
+      maxIndexReads: 8,
+    },
+    {
+      name: 'skip after residual verification',
+      filter: { status: 'active', age: { $gte: 35 } },
+      options: { skip: 3, limit: 5 },
+      maxDocumentGets: 60,
+      maxIndexReads: 2,
+    },
+    {
+      name: 'competing index densities',
+      filter: { region: 'north', status: 'active' },
+      options: { limit: 5 },
+      maxDocumentGets: 25,
+      maxIndexReads: 2,
+    },
+    {
+      name: 'multikey overlap',
+      filter: { tags: { $in: ['hot', 'work'] } },
+      options: { limit: 12 },
+      maxDocumentGets: 12,
+      maxIndexReads: 4,
+    },
+    {
+      name: 'missing and null equivalence',
+      filter: { status: 'active', score: { $nin: [1, 2] } },
+      options: { sort: { score: 1 }, limit: 8 },
+      maxDocumentGets: 8,
+      maxIndexReads: 4,
+    },
+    {
+      name: 'presence-sensitive residual',
+      filter: { status: 'active', score: { $exists: false } },
+      maxDocumentGets: 60,
+      maxIndexReads: 4,
+    },
+  ];
+
+  it.each(scenarios)('$name', async scenario => {
+    const result = await collection.find(
+      scenario.filter,
+      {
+        ...scenario.options,
+        explain: 'executionStats',
+      },
+    );
+    const actualMetrics = metrics();
+    report(
+      scenario.name,
+      actualMetrics,
+      result.executionStats?.candidateIds ?? 0,
+      result.result?.length ?? 0,
+    );
+
+    const actual = result.result ?? [];
+    const wanted = expected(scenario.filter, scenario.options);
+    if (scenario.options?.sort) {
+      expect(actual.map(document => document._id))
+        .toEqual(wanted.map(document => document._id));
+    } else if (scenario.options?.limit !== undefined && scenario.options.limit > 0) {
+      expect(actual).toHaveLength(wanted.length);
+      expect(actual.every(document => matchesDocument(document, scenario.filter)))
+        .toBe(true);
+      expect(new Set(actual.map(document => document._id)).size).toBe(actual.length);
+    } else {
+      expect(actual.map(document => document._id).sort())
+        .toEqual(wanted.map(document => document._id).sort());
+    }
+    expect(actualMetrics.documentGets).toBeLessThanOrEqual(scenario.maxDocumentGets);
+    expect(actualMetrics.indexReads).toBeLessThanOrEqual(scenario.maxIndexReads);
+    expect(result.executionStats?.documentsLoaded)
+      .toBe(actualMetrics.documentGets);
+    if (!scenario.allowScan) {
+      expect(result.executionStats?.stage).toBe('INDEX_LOOKUP');
+    }
+  });
+
+  const operatorScenarios: Scenario[] = [
+    {
+      name: 'direct equality with $and',
+      filter: { $and: [{ status: 'active' }, { region: 'north' }] },
+      maxDocumentGets: 60,
+      maxIndexReads: 2,
+    },
+    {
+      name: '$eq with range',
+      filter: { status: { $eq: 'active' }, age: { $gte: 28, $lt: 40 } },
+      maxDocumentGets: 60,
+      maxIndexReads: 2,
+    },
+    {
+      name: '$ne with indexed companion',
+      filter: { status: 'active', region: { $ne: 'west' } },
+      maxDocumentGets: 60,
+      maxIndexReads: 2,
+    },
+    {
+      name: '$gt and $lte window',
+      filter: { status: 'active', age: { $gt: 25, $lte: 52 } },
+      maxDocumentGets: 60,
+      maxIndexReads: 2,
+    },
+    {
+      name: '$lt and $gte window',
+      filter: { region: 'north', priority: { $gte: 20, $lt: 80 } },
+      options: { sort: { priority: 1 }, limit: 5 },
+      maxDocumentGets: 5,
+      maxIndexReads: 2,
+    },
+    {
+      name: '$nin with indexed companion',
+      filter: { status: 'active', age: { $nin: [20, 21, 22] } },
+      maxDocumentGets: 60,
+      maxIndexReads: 2,
+    },
+    {
+      name: '$regex and $options with indexed companion',
+      filter: { status: 'active', region: { $regex: '^(north|south)$', $options: 'i' } },
+      maxDocumentGets: 60,
+      maxIndexReads: 2,
+    },
+    {
+      name: '$exists with indexed companion',
+      filter: { status: 'active', score: { $exists: true } },
+      maxDocumentGets: 60,
+      maxIndexReads: 4,
+    },
+    {
+      name: '$mod with compound indexed final field',
+      filter: { region: 'north', priority: { $mod: [5, 0] } },
+      options: { sort: { priority: 1 }, limit: 4 },
+      maxDocumentGets: 4,
+      maxIndexReads: 2,
+    },
+    {
+      name: '$all with indexed companion',
+      filter: { status: 'active', tags: { $all: ['hot', 'work'] } },
+      maxDocumentGets: 60,
+      maxIndexReads: 2,
+    },
+    {
+      name: '$size with indexed companion',
+      filter: { status: 'active', tags: { $size: 2 } },
+      maxDocumentGets: 60,
+      maxIndexReads: 2,
+    },
+    {
+      name: '$elemMatch with indexed companion',
+      filter: { status: 'active', tags: { $elemMatch: { $eq: 'work' } } },
+      maxDocumentGets: 60,
+      maxIndexReads: 2,
+    },
+    {
+      name: '$type with indexed companion',
+      filter: { status: 'active', score: { $type: ['number', 'null'] } },
+      maxDocumentGets: 60,
+      maxIndexReads: 4,
+    },
+    {
+      name: '$not with indexed companion',
+      filter: { status: 'active', age: { $not: { $lt: 30 } } },
+      maxDocumentGets: 60,
+      maxIndexReads: 2,
+    },
+    {
+      name: 'nested $and and $or',
+      filter: {
+        $and: [
+          { status: 'active' },
+          { $or: [{ region: 'north' }, { priority: { $gte: 90 } }] },
+        ],
+      },
+      maxDocumentGets: 60,
+      maxIndexReads: 4,
+    },
+    {
+      name: '$nor with indexed companion branches',
+      filter: { status: 'active', $nor: [{ region: 'west' }, { age: { $lt: 25 } }] },
+      maxDocumentGets: 60,
+      maxIndexReads: 2,
+    },
+    {
+      name: '$expr with indexed companion',
+      filter: { status: 'active', $expr: { $gt: ['$age', 35] } },
+      maxDocumentGets: 60,
+      maxIndexReads: 2,
+    },
+  ];
+
+  it.each(operatorScenarios)('operator coverage: $name', async scenario => {
+    const result = await collection.find(
+      scenario.filter,
+      {
+        ...scenario.options,
+        explain: 'executionStats',
+      },
+    );
+    const actualMetrics = metrics();
+    report(
+      `operator:${scenario.name}`,
+      actualMetrics,
+      result.executionStats?.candidateIds ?? 0,
+      result.result?.length ?? 0,
+    );
+
+    const expectedIds = expected(scenario.filter, scenario.options)
+      .map(document => document._id);
+    const actualIds = result.result?.map(document => document._id) ?? [];
+    expect(scenario.options?.sort ? actualIds : [...actualIds].sort())
+      .toEqual(scenario.options?.sort ? expectedIds : [...expectedIds].sort());
+    expect(actualMetrics.documentGets).toBeLessThanOrEqual(scenario.maxDocumentGets);
+    expect(actualMetrics.indexReads).toBeLessThanOrEqual(scenario.maxIndexReads);
+    expect(result.executionStats?.documentsLoaded)
+      .toBe(actualMetrics.documentGets);
+    expect(result.executionStats?.stage).toBe('INDEX_LOOKUP');
+  });
+
+  it('keeps count and distinct on key-only paths when exact', async () => {
+    const count = await collection.countDocuments(
+      { status: 'active' },
+      { explain: 'executionStats' },
+    );
+    const countMetrics = metrics();
+    expect(count.result).toBe(60);
+    expect(countMetrics.documentGets).toBe(0);
+    report(
+      'count key-only',
+      countMetrics,
+      count.executionStats?.candidateIds ?? 0,
+      count.result ?? 0,
+    );
+
+    clearRequests();
+    const values = await collection.distinct('status', { status: 'active' });
+    expect(values).toEqual(['active']);
+    report('distinct key-only', metrics(), 1, values.length);
+  });
+
+  it('stops document work when cursor closes', async () => {
+    const cursor = collection.find({ status: 'active' });
+    await expect(cursor.next()).resolves.toMatchObject({ status: 'active' });
+    await cursor.close();
+    const afterClose = metrics();
+    await Promise.resolve();
+    expect(metrics()).toEqual(afterClose);
+    expect(afterClose.documentGets).toBeLessThanOrEqual(41);
+    report('cursor early close', afterClose, 60, 1);
+  });
+});
+
+afterAll(() => {
+  if (!process.env.SENGO_OPTIMIZER_REPORT) return;
+  console.log([
+    'S3_TOTAL',
+    `getObjects=${reportTotals.getObjects}`,
+    `headObjects=${reportTotals.headObjects}`,
+    `listObjects=${reportTotals.listReads}`,
+    `collectionGets=${reportTotals.collectionGets}`,
+    `collectionHeads=${reportTotals.collectionHeads}`,
+    `collectionLists=${reportTotals.collectionLists}`,
+    `indexGets=${reportTotals.indexGets}`,
+    `indexHeads=${reportTotals.indexHeads}`,
+    `indexLists=${reportTotals.indexLists}`,
+  ].join(' '));
+});
+
