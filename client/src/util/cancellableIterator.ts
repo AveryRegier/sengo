@@ -203,3 +203,22 @@ export function toCancellableIterable<T>(
 ): CancellableAsyncIterable<T> {
   return new CancellableIterableIterator(source);
 }
+
+class CancellableAsyncIterableIterator<T> extends CancellableIterator<T> {
+  private readonly source: AsyncIterator<T>;
+
+  constructor(source: AsyncIterable<T>) {
+    super([source]);
+    this.source = this.upstream<T>();
+  }
+
+  protected async readNext(): Promise<IteratorResult<T>> {
+    return this.source.next();
+  }
+}
+
+export function toCancellableAsyncIterable<T>(
+  source: AsyncIterable<T>,
+): CancellableAsyncIterable<T> {
+  return new CancellableAsyncIterableIterator(source);
+}

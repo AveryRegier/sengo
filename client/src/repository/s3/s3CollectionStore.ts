@@ -37,6 +37,8 @@ import {
   toCancellableIterable,
   type CancellableAsyncIterable,
 } from '../../util/cancellableIterator.js';
+import type { IndexCandidate } from '../collectionIndex.js';
+import type { CandidateReadOptions } from '../index.js';
 import {
   IteratorDemand,
   type Skippable,
@@ -64,8 +66,10 @@ type S3CandidatePlan<T> = {
   candidateIds?: string[];
   candidateLimit?: number;
   canSkipCandidates?: boolean;
+  candidateSkip?: number;
   canUseKeysAsResult?: boolean;
   empty?: boolean;
+  streamIndexCandidates?: boolean;
 };
 
 class S3KeyIterator extends CancellableIterator<string> {
@@ -328,6 +332,63 @@ class S3ScanIterator<T> extends CancellableIterator<WithId<T>> {
       }
       return next;
     }
+  }
+}
+
+class S3IndexCandidateKeyIterator extends CancellableIterator<string> {
+  private readonly entries: AsyncGenerator<IndexCandidate>;
+  private readonly seen = new Set<string>();
+  private skipped = 0;
+  private candidateCount = 0;
+  private uniqueAdded = 0;
+
+  constructor(
+    private readonly index: S3CollectionIndex,
+    keys: string[],
+    private readonly skip: number,
+    private readonly id2key: (id: string) => string,
+    sink?: ExplainSink,
+    readOptions?: CandidateReadOptions,
+  ) {
+    super();
+    const owner = this;
+    this.entries = (async function* () {
+      for (const key of keys) {
+        owner.candidateCount = 0;
+        owner.uniqueAdded = 0;
+        for await (const candidate of index.iterateCandidatesForKeys(
+          [key],
+          sink,
+          readOptions,
+        )) {
+          owner.candidateCount++;
+          yield candidate;
+        }
+        sink?.onIndexEntriesRead(
+          index.name,
+          1,
+          owner.candidateCount,
+          owner.uniqueAdded,
+        );
+      }
+    })();
+  }
+
+  protected async readNext(): Promise<IteratorResult<string>> {
+    while (true) {
+      const next = await this.entries.next();
+      if (next.done) return { done: true, value: undefined };
+      const id = next.value.id;
+      if (this.seen.has(id)) continue;
+      this.seen.add(id);
+      this.uniqueAdded++;
+      if (this.skipped++ < this.skip) continue;
+      return { done: false, value: this.id2key(id) };
+    }
+  }
+
+  protected async onCancel(): Promise<void> {
+    await this.entries.return(undefined);
   }
 }
 
@@ -624,6 +685,44 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
       return { analysis, kind: 'scan' };
     }
 
+    const streamIndexCandidates = readOptions?.streamIndexCandidates === true &&
+      Object.keys(options?.sort ?? {}).length === 0 &&
+      (index.keys.length === 1 ||
+        queryForIndex[index.keys[index.keys.length - 1].field] === undefined);
+    if (streamIndexCandidates) {
+      const finalFieldFiltered = false;
+      const candidateSkip = options?.skip ?? 0;
+      const canSkipCandidates = candidateSkip > 0 &&
+        index.fullyCoversQuery(
+          queryForIndex,
+          analysis.hasResidual,
+          finalFieldFiltered,
+        );
+      if (canSkipCandidates && options) options.skip = 0;
+      sink?.onPlanWinner('INDEX_LOOKUP', index.name);
+      sink?.onIndexPredicates(
+        index.appliedPredicates(queryForIndex, finalFieldFiltered),
+      );
+      return {
+        analysis,
+        kind: 'indexLookup',
+        index,
+        indexKeyValues,
+        candidateLimit: options?.limit !== undefined && options.limit > 0
+          ? options.limit - (canSkipCandidates ? candidateSkip : 0)
+          : options?.limit,
+        canSkipCandidates,
+        candidateSkip: canSkipCandidates ? candidateSkip : 0,
+        streamIndexCandidates: true,
+        canUseKeysAsResult: !analysis.hasResidual &&
+          index.fullyCoversQuery(
+            queryForIndex,
+            false,
+            finalFieldFiltered,
+          ),
+      };
+    }
+
     const candidates = await index.findCandidatesForKeys(
       indexKeyValues,
       sink,
@@ -773,7 +872,7 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
       query,
       options,
       sink,
-      readOptions,
+      { ...readOptions, streamIndexCandidates: true },
     );
     const analysis = plan.analysis;
     if (plan.kind === 'idLookup') {
@@ -781,6 +880,57 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
     }
     if (plan.kind === 'indexLookup') {
       if (plan.empty) return toCancellableIterable([]);
+      if (plan.streamIndexCandidates) {
+        const index = plan.index!;
+        const store = this;
+        const keys = new S3IndexCandidateKeyIterator(
+          index,
+          plan.indexKeyValues!,
+          plan.canSkipCandidates ? plan.candidateSkip ?? 0 : 0,
+          id => store.id2key(id),
+          sink,
+          readOptions,
+        );
+        if (readOptions?.keysOnly && plan.canUseKeysAsResult) {
+          const source = new (class extends CancellableIterator<WithId<T>> {
+            private readonly source = keys[Symbol.asyncIterator]();
+
+            constructor() {
+              super([keys]);
+            }
+
+            protected async readNext(): Promise<IteratorResult<WithId<T>>> {
+              const next = await this.source.next();
+              if (next.done) return next;
+              const id = next.value.slice(
+                next.value.lastIndexOf('/data/') + 6,
+                -5,
+              );
+              return { done: false, value: { _id: id } as WithId<T> };
+            }
+          })();
+          return Object.assign(source, {
+            documentsLoaded: () => 0,
+            candidatePlanMetadata: (): CandidatePlanMetadata => ({
+              mode: 'indexLookup',
+              canUseKeysAsResult: plan.canUseKeysAsResult === true,
+              indexName: index.name,
+            }),
+          });
+        }
+        const stream = this.streamCandidates(
+          keys,
+          analysis.original,
+          plan.candidateLimit,
+          () => sink?.onSortLimit(
+            false,
+            false,
+            true,
+            'limit served after incremental filtering',
+          ),
+        );
+        return stream;
+      }
       const index = plan.index!;
       const prepared = plan.prepared!;
       if (readOptions?.keysOnly && plan.canUseKeysAsResult) {

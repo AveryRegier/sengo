@@ -41,7 +41,7 @@ type UniqueIndexMembership = {
   tupleKey: string;
 };
 
-type IndexCandidate = {
+export type IndexCandidate = {
   id: string;
   sortValue: unknown;
   sortValues: unknown[];
@@ -282,6 +282,22 @@ export class IndexEntry {
       hasSortValue: this.sortValues.has(id),
       hasCompleteSortValues: this.hasCompleteSortValues,
     }));
+  }
+
+  public *iterateCandidates(): IterableIterator<IndexCandidate> {
+    for (const id of this.ids) {
+      yield {
+        id,
+        sortValue: this.sortValues.get(id)?.[0],
+        sortValues: this.sortValues.get(id) ?? [],
+        hasSortValue: this.sortValues.has(id),
+        hasCompleteSortValues: this.hasCompleteSortValues,
+      };
+    }
+  }
+
+  public candidateCount(): number {
+    return this.ids.length;
   }
 
   // used by searches
@@ -546,6 +562,25 @@ export abstract class BaseCollectionIndex implements CollectionIndex {
   ): Promise<IndexCandidate[][]> {
     const entries = await Promise.all(keys.map(key => this.fetch(key, sink, options)));
     return entries.map(entry => entry.candidates());
+  }
+
+  public async *iterateCandidatesForKeys(
+    keys: string[],
+    sink?: ExplainSink,
+    options?: CandidateReadOptions,
+    concurrency = 20,
+  ): AsyncGenerator<IndexCandidate, void, unknown> {
+    const width = Math.max(1, concurrency);
+    for (let position = 0; position < keys.length; position += width) {
+      const entries = await Promise.all(
+        keys
+          .slice(position, position + width)
+          .map(key => this.fetch(key, sink, options)),
+      );
+      for (const entry of entries) {
+        yield* entry.iterateCandidates();
+      }
+    }
   }
 
   public prepareCandidates(

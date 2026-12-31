@@ -86,6 +86,34 @@ describe('S3 collection listing pagination', () => {
     await candidates.cancel();
   });
 
+  it('does not fetch another index entry after the candidate limit is met', async () => {
+    const { simulator, store } = setup(10);
+    for (const [id, status] of [
+      ['a', 'active'],
+      ['b', 'active'],
+      ['c', 'pending'],
+    ] as const) {
+      simulator.putObject(`items/data/${id}.json`, JSON.stringify({
+        _id: id,
+        status,
+      }));
+    }
+    await store.createIndex('status_1', [{ field: 'status', order: 1 }]);
+    simulator.clearLogs();
+    const candidates = await store.iterateCandidates(
+      { status: { $in: ['active', 'pending'] } },
+      { limit: 1 },
+    );
+
+    await candidates[Symbol.asyncIterator]().next();
+    await candidates.cancel();
+
+    const indexGets = simulator.getLogs().filter(log =>
+      (log.command === 'getObject' || log.command === 'headObject') &&
+      log.key.includes('/indices/status_1/'));
+    expect(indexGets).toHaveLength(1);
+  });
+
   it('stops paginated key loading when a scan limit is satisfied', async () => {
     const { simulator, store, requests } = setup(1);
     for (const id of ['a', 'b', 'c']) {

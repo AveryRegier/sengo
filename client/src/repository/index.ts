@@ -30,6 +30,7 @@ export type CandidateLoadDocuments<T> = (request: CandidateLoadRequest<T>) => Pr
 export type CandidateReadOptions = {
   forceIndexEntryRefresh?: boolean;
   keysOnly?: boolean;
+  streamIndexCandidates?: boolean;
 };
 
 export type CandidatePlanMetadata = {
