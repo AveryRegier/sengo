@@ -27,6 +27,25 @@ function setup(pageSize: number) {
 }
 
 describe('S3 collection listing pagination', () => {
+  it('streams collection candidates without collecting all keys', async () => {
+    const { simulator, store, requests } = setup(1);
+    for (const id of ['a', 'b']) {
+      simulator.putObject(`items/data/${id}.json`, JSON.stringify({
+        _id: id,
+        value: 'target',
+      }));
+    }
+    const candidates = await store.iterateCandidates({}, { limit: 1 });
+
+    await expect(candidates[Symbol.asyncIterator]().next()).resolves.toMatchObject({
+      done: false,
+      value: { _id: 'a' },
+    });
+    expect(requests.filter(request => request.prefix === 'items/data/'))
+      .toHaveLength(1);
+    await candidates.cancel();
+  });
+
   it('stops paginated key loading when a scan limit is satisfied', async () => {
     const { simulator, store, requests } = setup(1);
     for (const id of ['a', 'b', 'c']) {

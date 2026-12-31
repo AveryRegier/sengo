@@ -258,6 +258,35 @@ class S3DocumentIterator<T> extends CancellableIterator<WithId<T>> {
   }
 }
 
+class S3ScanIterator<T> extends CancellableIterator<WithId<T>> {
+  private readonly documents: AsyncIterator<WithId<T>>;
+
+  constructor(
+    documents: S3DocumentIterator<T>,
+    private readonly query: Record<string, any>,
+    private readonly demand?: IteratorDemand<WithId<T>>,
+  ) {
+    super([documents]);
+    this.documents = this.upstream<WithId<T>>();
+  }
+
+  protected async readNext(): Promise<IteratorResult<WithId<T>>> {
+    while (true) {
+      const next = await this.documents.next();
+      if (next.done) return next;
+      if (this.demand) {
+        const item = this.demand.item(next.value) as Skippable<WithId<T>>;
+        if (!matchesDocument(next.value, this.query)) {
+          item.skip();
+          continue;
+        }
+        await item.accept();
+      }
+      return next;
+    }
+  }
+}
+
 export interface S3CollectionStoreOptions {
   region?: string;
   documentLoadConcurrency?: number;
@@ -602,6 +631,53 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
     }
     sink?.onPlanWinner('COLLECTION_SCAN', undefined, 'No usable index for query');
     return this.scan(analysis.original, options, sink, loadDocuments);
+  }
+
+  public async iterateCandidates(
+    query: Record<string, any>,
+    options?: FindOptions,
+    sink?: ExplainSink,
+    readOptions?: import('../index').CandidateReadOptions,
+  ): Promise<CancellableAsyncIterable<WithId<T>>> {
+    if (this.closed) throw new MongoClientClosedError('Store is closed');
+    const analysis = QueryOptimizer.analyze(query);
+    if (analysis.idLookup) {
+      return toCancellableIterable(
+        await this.findCandidates(query, options, sink, undefined, readOptions),
+      );
+    }
+
+    await this.ensureIndexesLoaded();
+    const index = this.findBestIndex(
+      analysis.indexQuery,
+      options,
+      sink,
+      !analysis.hasResidual,
+    );
+    if (index) {
+      return toCancellableIterable(
+        await this.findCandidates(query, options, sink, undefined, readOptions),
+      );
+    }
+
+    const limited = options?.limit !== undefined &&
+      options.limit > 0 &&
+      Object.keys(options.sort ?? {}).length === 0 &&
+      !bsonJsonCodec.containsBsonValue(query);
+    const concurrency = limited
+      ? Math.min(this.documentLoadConcurrency, options!.limit!)
+      : this.documentLoadConcurrency;
+    const documents = this.iterateTheseDocuments(
+      this.iterateObjectKeys(`${this.collection}/data/`),
+      concurrency,
+      !limited,
+    );
+    const demand = limited
+      ? new IteratorDemand<WithId<T>>(documents, options!.limit)
+      : undefined;
+    if (demand) documents.useDemand(demand);
+    sink?.onPlanWinner('COLLECTION_SCAN', undefined, 'No usable index for query');
+    return new S3ScanIterator(documents, analysis.original, demand);
   }
 
   async findIndexedIntersection(

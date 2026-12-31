@@ -4,6 +4,7 @@ import { CreateIndexOptions, FindCursor, Order, WithId } from '../types';
 import { CollectionIndex } from './collectionIndex';
 import { MemoryStore } from './memory/index';
 import { S3Store } from './s3/index';
+import type { CancellableAsyncIterable } from '../util/cancellableIterator';
 
 // Export memory and S3 stores
 export { MemoryStore, MemoryCollectionStore } from './memory/index';
@@ -46,6 +47,12 @@ export interface CollectionStore<T> {
     loadDocuments?: CandidateLoadDocuments<T>,
     readOptions?: CandidateReadOptions,
   ): Promise<WithId<T>[]>
+  iterateCandidates(
+    query: Record<string, any>,
+    options?: FindOptions,
+    sink?: ExplainSink,
+    readOptions?: CandidateReadOptions,
+  ): Promise<CancellableAsyncIterable<WithId<T>>>;
   findIndexedIntersection(
     outerQuery: Record<string, any>,
     necessaryQueries: Record<string, any>[],

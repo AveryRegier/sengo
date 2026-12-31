@@ -7,6 +7,7 @@ import { CreateIndexOptions, WithId } from '../../types';
 import { ExplainSink } from '../../client/explain';
 import { QueryOptimizer } from '../../client/search/queryOptimizer';
 import type { FindOptions } from '../../client/search/types';
+import { toCancellableIterable } from '../../util/cancellableIterator';
 
 export class MemoryCollectionIndex extends BaseCollectionIndex implements CollectionIndex {
   private entries: Map<string, any> = new Map(); // Map from index key to IndexEntry
@@ -192,6 +193,17 @@ export class MemoryCollectionStore<T> implements CollectionStore<T> {
       : scanDocs;
     sink?.onTimingPart('scan', Date.now() - scanStartedAtMs, docs.length);
     return Promise.resolve(docs);
+  }
+
+  async iterateCandidates(
+    query: Record<string, any>,
+    options?: FindOptions,
+    sink?: ExplainSink,
+    readOptions?: import('../index').CandidateReadOptions,
+  ) {
+    return toCancellableIterable(
+      await this.findCandidates(query, options, sink, undefined, readOptions),
+    );
   }
 
   async findIndexedIntersection(
