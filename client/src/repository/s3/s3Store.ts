@@ -1,8 +1,7 @@
 import type { CollectionStore, DbStore } from '../index';
 import { S3CollectionStore } from './s3CollectionStore';
 import { MongoClientClosedError } from '../../errors.js';
-
-const S3_MAX_SOCKETS = 50;
+import { S3_MAX_SOCKETS } from './s3Concurrency.js';
 
 export class S3Store implements DbStore {
   readonly name: string;

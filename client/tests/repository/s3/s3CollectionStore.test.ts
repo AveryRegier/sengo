@@ -49,6 +49,80 @@ describe('S3CollectionStore', () => {
     expect(found).toEqual([]);
   });
 
+  it('iterates documents with bounded concurrency in key order', async () => {
+    const store = new S3CollectionStore<{ name: string }>(collection, bucket, opts);
+    const loadRecordByKey = vi.fn(async (key: string) => {
+      const id = key.split('/').at(-1)!.replace('.json', '');
+      return { _id: id, name: id };
+    });
+    (store as any).loadRecordByKey = loadRecordByKey;
+
+    const iterator = (store as any).iterateTheseDocuments([
+      `${collection}/data/first.json`,
+      `${collection}/data/second.json`,
+      `${collection}/data/third.json`,
+    ]);
+
+    await expect(iterator.next()).resolves.toEqual({
+      done: false,
+      value: { _id: 'first', name: 'first' },
+    });
+    expect(loadRecordByKey).toHaveBeenCalledTimes(3);
+
+    await expect(iterator.next()).resolves.toEqual({
+      done: false,
+      value: { _id: 'second', name: 'second' },
+    });
+    expect(loadRecordByKey).toHaveBeenCalledTimes(3);
+    await expect(iterator.next()).resolves.toEqual({
+      done: false,
+      value: { _id: 'third', name: 'third' },
+    });
+    await expect(iterator.next()).resolves.toEqual({ done: true, value: undefined });
+  });
+
+  it('uses the configured document concurrency as the iterator window', async () => {
+    const store = new S3CollectionStore<{ name: string }>(
+      collection,
+      bucket,
+      { ...opts, documentLoadConcurrency: 3 },
+    );
+    const loadRecordByKey = vi.fn(async (key: string) => ({
+      _id: key.split('/').at(-1)!.replace('.json', ''),
+      name: key,
+    }));
+    (store as any).loadRecordByKey = loadRecordByKey;
+    const keys = Array.from({ length: 10 }, (_, index) =>
+      `${collection}/data/${index}.json`);
+    const iterator = (store as any).iterateTheseDocuments(keys);
+
+    await iterator.next();
+    expect(loadRecordByKey).toHaveBeenCalledTimes(4);
+  });
+
+  it('keeps eager document loading fully concurrent', async () => {
+    const store = new S3CollectionStore<{ name: string }>(collection, bucket, opts);
+    let active = 0;
+    let maxActive = 0;
+    (store as any).loadRecordByKey = vi.fn(async (key: string) => {
+      active++;
+      maxActive = Math.max(maxActive, active);
+      await new Promise(resolve => setTimeout(resolve, 10));
+      active--;
+      const id = key.split('/').at(-1)!.replace('.json', '');
+      return { _id: id, name: id };
+    });
+
+    await (store as any).loadTheseDocuments([
+      `${collection}/data/one.json`,
+      `${collection}/data/two.json`,
+      `${collection}/data/three.json`,
+      `${collection}/data/four.json`,
+    ]);
+
+    expect(maxActive).toBe(4);
+  });
+
   // it('should throw a MongoDB compatible error on S3 command/network failure', async () => {
   //   // Simulate a real AWS SDK v3 network error
   //   const error = new Error('connect ETIMEDOUT');

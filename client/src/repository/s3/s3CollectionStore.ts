@@ -30,9 +30,11 @@ import { matchesDocument } from '../../client/search/queryFilter.js';
 import { QueryOptimizer } from '../../client/search/queryOptimizer.js';
 import { sort } from '../../util/sort.js';
 import { normalizeSengoId } from '../../util/bsonValue.js';
+import { DEFAULT_DOCUMENT_LOAD_CONCURRENCY } from './s3Concurrency.js';
 
 export interface S3CollectionStoreOptions {
   region?: string;
+  documentLoadConcurrency?: number;
   credentials?: {
     accessKeyId: string;
     secretAccessKey: string;
@@ -58,6 +60,7 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
   private indexesLoaded: boolean = false;
   private idOrderingUnsafe?: boolean;
   private readonly documentEtags = new WeakMap<object, string>();
+  private readonly documentLoadConcurrency: number;
 
   constructor(collection: string, bucket: string, opts?: S3CollectionStoreOptions) {
     this.bucket = bucket;
@@ -72,6 +75,11 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
       this.requestHandler = opts.requestHandler;
     }
 
+    const concurrency = opts?.documentLoadConcurrency ?? DEFAULT_DOCUMENT_LOAD_CONCURRENCY;
+    if (!Number.isInteger(concurrency) || concurrency < 1) {
+      throw new MongoInvalidArgumentError('documentLoadConcurrency must be a positive integer');
+    }
+    this.documentLoadConcurrency = concurrency;
     this.s3 = new S3Client(s3Config);
   }
 
@@ -769,15 +777,57 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
     }
   }
 
+  private async *iterateTheseDocuments<T>(
+    keys: Iterable<string>,
+    concurrency = this.documentLoadConcurrency,
+  ): AsyncGenerator<WithId<T>, void, unknown> {
+    type LoadResult =
+      | { document: WithId<T> | null }
+      | { error: unknown };
+    const keyIterator = keys[Symbol.iterator]();
+    const pending: (Promise<LoadResult> | undefined)[] =
+      new Array(Math.max(1, concurrency));
+    let head = 0;
+    let tail = 0;
+    let pendingCount = 0;
+
+    const loadNext = (): boolean => {
+      const next = keyIterator.next();
+      if (next.done) return false;
+      pending[tail] = this.loadRecordByKey(next.value)
+        .then(document => ({ document: document as WithId<T> | null }))
+        .catch((error: any) => error.name === 'NoSuchKey'
+          ? { document: null }
+          : { error });
+      tail = (tail + 1) % pending.length;
+      pendingCount++;
+      return true;
+    };
+
+    for (let index = 0; index < pending.length; index++) {
+      if (!loadNext()) break;
+    }
+
+    while (pendingCount > 0) {
+      const result = await pending[head]!;
+      pending[head] = undefined;
+      head = (head + 1) % pending.length;
+      pendingCount--;
+      loadNext();
+      if ('error' in result) throw result.error;
+      if (result.document !== null) yield result.document;
+    }
+  }
+
   private async loadTheseDocuments<T>(keys: string[]): Promise<WithId<T>[]> {
-    return Promise.all(keys.map(async key => {
-      try {
-        return await this.loadRecordByKey(key);
-      } catch (err: any) {
-        if (err.name === 'NoSuchKey') return null; // Not found
-        throw err; // Re-throw other errors
-      }
-    })).then(docs => docs.filter(doc => doc !== null) as WithId<T>[]);
+    const documents: WithId<T>[] = [];
+    for await (const document of this.iterateTheseDocuments<T>(
+      keys,
+      keys.length,
+    )) {
+      documents.push(document);
+    }
+    return documents;
   }
 
   /**
