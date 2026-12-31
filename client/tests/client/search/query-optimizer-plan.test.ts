@@ -473,6 +473,30 @@ describe('query optimizer S3 scenario contract', () => {
     expect(result.executionStats?.stage).toBe('INDEX_LOOKUP');
   });
 
+  it('repeats core scenarios with identical results and S3 costs', async () => {
+    const run = async (scenario: Scenario) => {
+      clearRequests();
+      const result = await collection.find(
+        scenario.filter,
+        {
+          ...scenario.options,
+          explain: 'executionStats',
+        },
+      );
+      return {
+        ids: result.result?.map(document => document._id) ?? [],
+        candidates: result.executionStats?.candidateIds ?? 0,
+        metrics: metrics(),
+      };
+    };
+
+    for (const scenario of scenarios) {
+      const first = await run(scenario);
+      const second = await run(scenario);
+      expect(second, scenario.name).toEqual(first);
+    }
+  });
+
   it('keeps count and distinct on key-only paths when exact', async () => {
     const count = await collection.countDocuments(
       { status: 'active' },
