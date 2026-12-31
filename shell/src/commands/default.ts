@@ -1,6 +1,7 @@
 import { getLogger } from 'sengo';
 import { parseArgsWithJson } from '../parser.js';
 import type { SengoShell } from '../index.js';
+import { printCommandResult } from './printCommandResult.js';
 
 export const defaultCommand = {
   name: 'default',
@@ -28,12 +29,7 @@ export const defaultCommand = {
           console.log('[DEBUG] Arguments:', JSON.stringify(parsedArgs, null, 2));
         }
         const result = await fn.apply(shell.currentCollection, parsedArgs);
-        if (result?.toArray && typeof result.toArray === 'function') {
-          const docs = await result.toArray();
-          console.log(JSON.stringify(docs, null, 2));
-        } else if (result !== undefined) {
-          console.log(JSON.stringify(result, null, 2));
-        }
+        await printCommandResult(result);
       } catch (err: any) {
         console.error(`Error executing ${command}:`, err.message || err);
         getLogger().error(err, `Error executing ${command}`, { command, args: rest });
