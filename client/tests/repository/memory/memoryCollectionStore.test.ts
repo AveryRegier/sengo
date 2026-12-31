@@ -2,6 +2,19 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { MemoryCollectionStore } from '../../../src/repository/memory/memoryCollectionStore';
 
+async function collectCandidates<T>(
+  store: MemoryCollectionStore<T>,
+  filter: Record<string, any>,
+) {
+  const source = await store.iterateCandidates(filter);
+  const documents: any[] = [];
+  try {
+    for await (const document of source) documents.push(document);
+  } finally {
+    await source.cancel();
+  }
+  return documents;
+}
 
 describe('MemoryCollectionStore', () => {
   let store: MemoryCollectionStore<any>;
@@ -30,12 +43,12 @@ describe('MemoryCollectionStore', () => {
     const doc = { _id: 'del1', foo: 123 };
     await store.replaceOne({ _id: doc._id }, doc);
     // Confirm present
-    let found = await store.findCandidates({ _id: doc._id });
+    let found = await collectCandidates(store, { _id: doc._id });
     expect(found.length).toBe(1);
     // Delete
     await store.deleteOne(doc);
     // Should be gone
-    found = await store.findCandidates({ _id: doc._id });
+    found = await collectCandidates(store, { _id: doc._id });
     expect(found.length).toBe(0);
   });
 });

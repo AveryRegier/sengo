@@ -11,6 +11,20 @@ const opts: S3CollectionStoreOptions = { region: 'us-east-1' };
 const bucket = 'test-bucket';
 const collection = 'animals';
 
+async function collectCandidates<T>(
+  store: S3CollectionStore<T>,
+  filter: Record<string, any>,
+) {
+  const source = await store.iterateCandidates(filter);
+  const documents: any[] = [];
+  try {
+    for await (const document of source) documents.push(document);
+  } finally {
+    await source.cancel();
+  }
+  return documents;
+}
+
 // Simulate a MongoDB network error
 class MongoNetworkError extends Error {
   constructor(message: string) {
@@ -40,14 +54,14 @@ describe('S3CollectionStore', () => {
     s3sim.putObject(`${collection}/data/abc123.json`, JSON.stringify(doc));
     const store = new S3CollectionStore(collection, bucket, opts);
     (store as any).s3 = s3Client;
-    const found = await store.findCandidates({ _id: 'abc123' });
+    const found = await collectCandidates(store, { _id: 'abc123' });
     expect(found).toEqual([doc]);
   });
 
   it('should return [] if document not found by _id', async () => {
     const store = new S3CollectionStore(collection, bucket, opts);
     (store as any).s3 = s3Client;
-    const found = await store.findCandidates({ _id: 'notfound' });
+    const found = await collectCandidates(store, { _id: 'notfound' });
     expect(found).toEqual([]);
   });
 
@@ -338,7 +352,7 @@ describe('S3CollectionStore', () => {
     const store = new S3CollectionStore(collection, bucket, opts);
     await store.close();
     await expect(store.replaceOne({ _id: 'fuzzy' }, { _id: 'fuzzy', name: 'fuzzy' })).rejects.toThrow('Store is closed');
-    await expect(store.findCandidates({ _id: 'abc' })).rejects.toThrow('Store is closed');
+    await expect(store.iterateCandidates({ _id: 'abc' })).rejects.toThrow('Store is closed');
   });
 
   it('can insert and delete a document by _id', async () => {

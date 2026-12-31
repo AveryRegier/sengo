@@ -693,22 +693,6 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
     };
   }
 
-  public async findCandidates(
-    query: Record<string, any>,
-    options?: FindOptions,
-    sink?: ExplainSink,
-    loadDocuments?: CandidateLoadDocuments<T>,
-    readOptions?: import('../index').CandidateReadOptions,
-  ): Promise<WithId<T>[]> {
-    const plan = await this.selectCandidatePlan(
-      query,
-      options,
-      sink,
-      readOptions,
-    );
-    return this.executeCandidatePlan(plan, options, sink, loadDocuments);
-  }
-
   private async executeCandidatePlan(
     plan: S3CandidatePlan<T>,
     options: FindOptions | undefined,
@@ -799,6 +783,19 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
       if (plan.empty) return toCancellableIterable([]);
       const index = plan.index!;
       const prepared = plan.prepared!;
+      if (readOptions?.keysOnly && plan.canUseKeysAsResult) {
+        const source = toCancellableIterable(
+          plan.candidateIds!.map(id => ({ _id: id } as WithId<T>)),
+        );
+        return Object.assign(source, {
+          documentsLoaded: () => 0,
+          candidatePlanMetadata: (): CandidatePlanMetadata => ({
+            mode: 'indexLookup',
+            canUseKeysAsResult: true,
+            indexName: plan.index?.name,
+          }),
+        });
+      }
         const sortFields = Object.keys(options?.sort ?? {});
         const hasSort = sortFields.length > 0;
         const unsafeIdSort = this.idOrderingUnsafe === true &&

@@ -26,6 +26,21 @@ function setup(pageSize: number) {
   return { simulator, store, requests };
 }
 
+async function collectCandidates<T>(
+  store: S3CollectionStore<T>,
+  filter: Record<string, any>,
+  options?: any,
+) {
+  const source = await store.iterateCandidates(filter, options);
+  const documents: any[] = [];
+  try {
+    for await (const document of source) documents.push(document);
+  } finally {
+    await source.cancel();
+  }
+  return documents;
+}
+
 describe('S3 collection listing pagination', () => {
   it('streams collection candidates without collecting all keys', async () => {
     const { simulator, store, requests } = setup(1);
@@ -80,7 +95,7 @@ describe('S3 collection listing pagination', () => {
       }));
     }
 
-    const docs = await store.findCandidates({}, { limit: 1 });
+    const docs = await collectCandidates(store, {}, { limit: 1 });
 
     expect(docs).toHaveLength(1);
     expect(requests.filter(request => request.prefix === 'items/data/'))
@@ -102,7 +117,7 @@ describe('S3 collection listing pagination', () => {
       value: 'target',
     }));
 
-    const docs = await store.findCandidates({ value: 'target' }, { limit: 1 });
+    const docs = await collectCandidates(store, { value: 'target' }, { limit: 1 });
 
     expect(docs).toMatchObject([{ _id: 'b' }]);
     expect(requests.filter(request => request.prefix === 'items/data/'))
@@ -195,13 +210,8 @@ describe('S3 collection listing pagination', () => {
       const id = String(i).padStart(4, '0');
       simulator.putObject(`items/data/${id}.json`, JSON.stringify({ _id: id, value: 'x' }));
     }
-    let listedKeys: string[] = [];
-    const docs = await store.findCandidates({}, undefined, undefined, async request => {
-      listedKeys = request.keys;
-      return request.loadDefault();
-    });
+    const docs = await collectCandidates(store, {});
     expect(docs).toHaveLength(1001);
-    expect(listedKeys).toContain('items/data/1000.json');
     expect(requests.filter(request => request.prefix === 'items/data/').map(request => request.token))
       .toEqual([undefined, '1000']);
   });
@@ -213,7 +223,7 @@ describe('S3 collection listing pagination', () => {
     }
     await store.createIndex('value_1', [{ field: 'value', order: 1 }]);
     expect(JSON.parse(simulator.getFile('items/indices/value_1/c.json')!)).toEqual(['c']);
-    expect(await store.findCandidates({ value: 'c' })).toMatchObject([{ _id: 'c' }]);
+    expect(await collectCandidates(store, { value: 'c' })).toMatchObject([{ _id: 'c' }]);
   });
 
   it('loads index metadata from every page', async () => {
@@ -244,7 +254,7 @@ describe('S3 collection listing pagination', () => {
       if (command instanceof ListObjectsV2Command) return { Contents: [], IsTruncated: true };
       throw new Error('unexpected command');
     };
-    await expect(store.findCandidates({})).rejects.toThrow(/continuation token/i);
+    await expect(collectCandidates(store, {})).rejects.toThrow(/continuation token/i);
   });
 
   it('rejects a repeated continuation token instead of looping forever', async () => {
@@ -271,7 +281,7 @@ describe('S3 collection listing pagination', () => {
       if (!command.input.ContinuationToken) return { Contents: [{ Key: 'items/data/a.json' }], IsTruncated: true, NextContinuationToken: 'next' };
       throw new Error('listing failed');
     };
-    await expect(store.findCandidates({})).rejects.toThrow('listing failed');
+    await expect(collectCandidates(store, {})).rejects.toThrow('listing failed');
   });
 
   it('does not treat a bucket disappearing on a later page as an empty collection', async () => {
@@ -281,7 +291,7 @@ describe('S3 collection listing pagination', () => {
       if (!command.input.ContinuationToken) return { Contents: [], IsTruncated: true, NextContinuationToken: 'next' };
       throw Object.assign(new Error('missing bucket'), { name: 'NoSuchBucket' });
     };
-    await expect(store.findCandidates({})).rejects.toThrow(/disappeared during a paginated listing/i);
+    await expect(collectCandidates(store, {})).rejects.toThrow(/disappeared during a paginated listing/i);
   });
 
   it('does not delete index metadata if listing later entry pages fails', async () => {

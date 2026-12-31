@@ -1,5 +1,8 @@
 import { Follower } from 'clox';
-import type { CandidateLoadDocuments, CollectionStore } from '../../repository/index';
+import type {
+  CandidatePlanMetadata,
+  CollectionStore,
+} from '../../repository/index';
 import type { FindCursor, WithId } from '../../types';
 import { projectDocument, validateProjection } from '../../util/projection';
 import { sort } from '../../util/sort.js';
@@ -94,21 +97,30 @@ export class CollectionSearch<T> {
     const collector = new DistinctValueCollector(fieldPath);
     let indexedValue: unknown[] | undefined;
 
-    const documents = await this.collection.store.findCandidates(
+    const source = await this.collection.store.iterateCandidates(
       filter,
       undefined,
       undefined,
-      async request => {
-        if (canReturnIndexedDistinctValue(request, fieldPath, filter)) {
-          indexedValue = request.keys.length > 0 ? [filter[fieldPath]] : [];
-          return [];
-        }
-
-        const loaded = await request.loadDefault();
-        return filterMatchingDocuments(loaded, filter);
-      },
-      { forceIndexEntryRefresh: true },
+      { forceIndexEntryRefresh: true, keysOnly: true },
     );
+    const metadata = source.candidatePlanMetadata?.() as
+      CandidatePlanMetadata | undefined;
+    const documents: WithId<T>[] = [];
+    try {
+      for await (const document of source) {
+        if (
+          metadata?.mode === 'indexLookup' &&
+          metadata.canUseKeysAsResult &&
+          canReturnIndexedDistinctValueFromMetadata(fieldPath, filter)
+        ) {
+          indexedValue = [filter[fieldPath]];
+          break;
+        }
+        if (matchesDocument(document, filter)) documents.push(document);
+      }
+    } finally {
+      await source.cancel();
+    }
 
     return indexedValue ?? collector.collect(documents);
   }
@@ -311,28 +323,18 @@ export class CollectionSearch<T> {
     const logger = getLogger();
     const follower = new Follower(logger);
     const loader = async () => {
+      if (!options?.explain) assertSupportedQueryOperators(filter);
       const loadStartMs = Date.now();
+      let count = 0;
       let usedIndexOnly = false;
       let loadedDocsCount = 0;
       let loadMode: 'idLookup' | 'indexLookup' | 'scan' = 'scan';
-
-      const docs = await follower.follow(
-        () => this.findFilterSort(
+      const source = await follower.follow(
+        () => this.collection.store.iterateCandidates(
           filter,
           undefined,
           sink,
-          async request => {
-            loadMode = request.mode;
-            if (request.mode === 'indexLookup' && request.canUseKeysAsResult) {
-              usedIndexOnly = true;
-              return request.keys.map(key => ({ _id: key } as WithId<T>));
-            }
-
-            const loaded = await request.loadDefault();
-            loadedDocsCount += loaded.length;
-            return filterMatchingDocuments(loaded, filter);
-          },
-          true,
+          { keysOnly: true },
         ),
         logger => logger.addContexts({
           cn: 'SengoCollection',
@@ -340,10 +342,22 @@ export class CollectionSearch<T> {
           collection: this.collection.name,
         }),
       );
+      const metadata = source.candidatePlanMetadata?.() as CandidatePlanMetadata | undefined;
+      loadMode = metadata?.mode ?? 'scan';
+      usedIndexOnly = metadata?.mode === 'indexLookup' &&
+        metadata.canUseKeysAsResult;
+      try {
+        for await (const document of source) {
+          if (usedIndexOnly || matchesDocument(document, filter)) count++;
+        }
+      } finally {
+        await source.cancel();
+      }
+      loadedDocsCount = source.documentsLoaded?.() ?? (usedIndexOnly ? 0 : count);
       sink.onTimingPart('documentLoad', Date.now() - loadStartMs, loadedDocsCount);
 
       const sliced = applyCountWindow(
-        docs,
+        Array.from({ length: count }, (_, index) => index),
         normalizeCountOption(options?.skip),
         normalizeCountOption(options?.limit),
       );
@@ -465,49 +479,6 @@ export class CollectionSearch<T> {
     return docs;
   }
 
-  private async findFilterSort(
-    query: Record<string, any>,
-    options?: FindOptions,
-    sink?: ExplainSink,
-    loadDocuments?: CandidateLoadDocuments<T>,
-    candidatesAlreadyFiltered = false,
-  ): Promise<WithId<T>[]> {
-    if (!options?.explain) assertSupportedQueryOperators(query);
-    if (options?.projection) validateProjection(options.projection);
-    const skip = options?.skip ?? 0;
-    const candidateOptions: FindOptions | undefined = options
-      ? {
-        ...options,
-        ...(options.limit !== undefined && options.limit > 0
-          ? { limit: options.limit + skip }
-          : {}),
-      }
-      : undefined;
-    let promise = this.collection.store.findCandidates(
-      query,
-      candidateOptions,
-      sink,
-      loadDocuments,
-    ).then(results => candidatesAlreadyFiltered
-      ? results
-      : filterMatchingDocuments(results, query));
-    if (options?.sort) {
-      promise = promise.then(docs => sort<WithId<T>>(options.sort!)(docs));
-    }
-    if (options?.skip !== undefined && options.skip > 0) {
-      promise = promise.then(docs =>
-        candidateOptions?.skip === 0 ? docs : docs.slice(options.skip));
-    }
-    if (options?.limit !== undefined && options.limit > 0) {
-      promise = promise.then(docs => docs.slice(0, options.limit));
-    }
-    if (options?.projection) {
-      promise = promise.then(docs => docs.map(doc =>
-        projectDocument<WithId<T>, WithId<T>>(doc, options.projection!, query)));
-    }
-    return promise;
-  }
-
   private async recordReadExplain(
     sink: ExplainSink,
     query: Record<string, any>,
@@ -547,20 +518,16 @@ function applyCountWindow<T>(docs: T[], skip?: number, limit?: number): T[] {
   return limit !== undefined ? afterSkip.slice(0, limit) : afterSkip;
 }
 
-function canReturnIndexedDistinctValue<T>(
-  request: Parameters<CandidateLoadDocuments<T>>[0],
+function canReturnIndexedDistinctValueFromMetadata(
   field: string,
   filter: Record<string, any>,
 ): boolean {
   if (
-    request.mode !== 'indexLookup' ||
-    !request.canUseKeysAsResult ||
     Object.keys(filter).length !== 1 ||
     !Object.prototype.hasOwnProperty.call(filter, field)
   ) {
     return false;
   }
-
   const value = filter[field];
   return value === null ||
     (typeof value !== 'object' && typeof value !== 'function');

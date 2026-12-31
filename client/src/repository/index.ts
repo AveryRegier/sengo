@@ -29,6 +29,7 @@ export type CandidateLoadDocuments<T> = (request: CandidateLoadRequest<T>) => Pr
 
 export type CandidateReadOptions = {
   forceIndexEntryRefresh?: boolean;
+  keysOnly?: boolean;
 };
 
 export type CandidatePlanMetadata = {
@@ -46,13 +47,6 @@ export interface CollectionStore<T> {
   deleteOne(doc: WithId<T>): Promise<void>;
   dropIndex(name: string): Promise<void>;
   estimatedDocumentCount(): Promise<number>;
-  findCandidates(
-    query: Record<string, any>,
-    options?: FindOptions,
-    sink?: ExplainSink,
-    loadDocuments?: CandidateLoadDocuments<T>,
-    readOptions?: CandidateReadOptions,
-  ): Promise<WithId<T>[]>
   iterateCandidates(
     query: Record<string, any>,
     options?: FindOptions,

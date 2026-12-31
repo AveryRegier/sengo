@@ -117,7 +117,7 @@ export class MemoryCollectionStore<T> implements CollectionStore<T> {
     return bestIndex;
   }
 
-  async findCandidates(
+  private async materializeCandidates(
     query: Record<string, any>,
     options?: FindOptions,
     sink?: ExplainSink,
@@ -201,8 +201,18 @@ export class MemoryCollectionStore<T> implements CollectionStore<T> {
     sink?: ExplainSink,
     readOptions?: import('../index').CandidateReadOptions,
   ) {
+    if (readOptions?.keysOnly) {
+      return toCancellableIterable(
+        await this.materializeCandidates(query, options, sink, async request => {
+          if (!request.canUseKeysAsResult) {
+            return request.loadDefault();
+          }
+          return request.keys.map(_id => ({ _id } as WithId<T>));
+        }, readOptions),
+      );
+    }
     return toCancellableIterable(
-      await this.findCandidates(query, options, sink, undefined, readOptions),
+      await this.materializeCandidates(query, options, sink, undefined, readOptions),
     );
   }
 
