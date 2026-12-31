@@ -17,6 +17,11 @@ import { describeQueryExpressions } from './expr/explain';
 import { assertSupportedQueryOperators } from './queryValidation';
 import { filterMatchingDocuments } from './queryFilter';
 import type { CountDocumentsOptions, FindOptions } from './types';
+import {
+  CancellableIterator,
+  type CancellableAsyncIterable,
+} from '../../util/cancellableIterator';
+import { matchesDocument } from './queryFilter';
 
 type SearchCollection<T> = {
   readonly name: string;
@@ -32,6 +37,50 @@ type ReadExplainStats = {
   limitNote?: string;
   loadMode: 'idLookup' | 'indexLookup' | 'scan';
 };
+
+class SearchResultIterator<T> extends CancellableIterator<WithId<T>> {
+  private readonly candidates: AsyncIterator<WithId<T>>;
+  private skipped = 0;
+  private emitted = 0;
+
+  constructor(
+    candidates: CancellableAsyncIterable<WithId<T>>,
+    private readonly query: Record<string, any>,
+    private readonly options?: FindOptions,
+  ) {
+    super([candidates]);
+    this.candidates = this.upstream<WithId<T>>();
+  }
+
+  protected async readNext(): Promise<IteratorResult<WithId<T>>> {
+    while (true) {
+      const next = await this.candidates.next();
+      if (next.done) return next;
+      if (!matchesDocument(next.value, this.query)) continue;
+      const skip = this.options?.skip ?? 0;
+      if (this.skipped < skip) {
+        this.skipped++;
+        continue;
+      }
+      if (
+        this.options?.limit !== undefined &&
+        this.options.limit > 0 &&
+        this.emitted >= this.options.limit
+      ) {
+        return { done: true, value: undefined };
+      }
+      const value = this.options?.projection
+        ? projectDocument<WithId<T>, WithId<T>>(
+          next.value,
+          this.options.projection,
+          this.query,
+        )
+        : next.value;
+      this.emitted++;
+      return { done: false, value };
+    }
+  }
+}
 
 export class CollectionSearch<T> {
   constructor(private readonly collection: SearchCollection<T>) {}
@@ -78,6 +127,25 @@ export class CollectionSearch<T> {
 
     const loader = (cursorOptions: FindOptions) =>
       this.loadFindResults(query, cursorOptions, sink, 'find');
+    const iteratorLoader = async (cursorOptions: FindOptions) => {
+      assertSupportedQueryOperators(query);
+      if (cursorOptions.projection) validateProjection(cursorOptions.projection);
+      const candidateOptions = {
+        ...cursorOptions,
+        ...(cursorOptions.limit !== undefined && cursorOptions.limit > 0
+          ? { limit: cursorOptions.limit + (cursorOptions.skip ?? 0) }
+          : {}),
+      };
+      const candidates = await this.collection.store.iterateCandidates(
+        query,
+        candidateOptions,
+        sink,
+      );
+      return new SearchResultIterator(candidates, query, {
+        ...cursorOptions,
+        skip: candidateOptions.skip,
+      });
+    };
     const explainLoader = async (
       cursorOptions: FindOptions,
       verbosity: ExplainVerbosity,
@@ -133,6 +201,7 @@ export class CollectionSearch<T> {
       options,
       async cursorOptions => (await loader(cursorOptions)).length,
       explainLoader,
+      iteratorLoader,
     );
   }
 

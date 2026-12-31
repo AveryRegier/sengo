@@ -5,8 +5,12 @@ import type { CursorFlag, FindCursor } from '../../types';
 import type { Sort } from '../../util/sort.js';
 import { projectDocument, type ProjectionSpec } from '../../util/projection';
 import type { ExplainResult, ExplainVerbosity } from '../explain';
+import type { CancellableAsyncIterable } from '../../util/cancellableIterator';
 
 type Loader<T> = (options: FindOptions) => Promise<T[]>;
+type IteratorLoader<T> = (
+  options: FindOptions,
+) => Promise<CancellableAsyncIterable<T>>;
 type CountLoader = (options: FindOptions) => Promise<number>;
 type ExplainLoader<T> = (
   options: FindOptions,
@@ -93,6 +97,10 @@ export class LoadCursor<T> implements FindCursor<T> {
   private _closed = false;
   private _initialized = false;
   private _loadPromise: Promise<T[]> | undefined;
+  private _source?: CancellableAsyncIterable<T>;
+  private _sourceIterator?: AsyncIterator<T>;
+  private _sourcePromise?: Promise<CancellableAsyncIterable<T>>;
+  private _peek?: IteratorResult<T>;
   private _configurationError: Error | undefined;
   private _options: FindOptions;
 
@@ -101,6 +109,7 @@ export class LoadCursor<T> implements FindCursor<T> {
     options: FindOptions = {},
     private readonly _countLoader?: CountLoader,
     private readonly _explainLoader?: ExplainLoader<T>,
+    private readonly _iteratorLoader?: IteratorLoader<T>,
   ) {
     this._options = {
       ...options,
@@ -127,6 +136,20 @@ export class LoadCursor<T> implements FindCursor<T> {
     return this._docs;
   }
 
+  private async ensureIterator(): Promise<AsyncIterator<T>> {
+    this.rejectOrInitialize();
+    if (!this._sourceIterator) {
+      this._sourcePromise ??= this._iteratorLoader!(this._options);
+      this._source = await this._sourcePromise;
+      this._sourceIterator = this._source[Symbol.asyncIterator]();
+    }
+    return this._sourceIterator;
+  }
+
+  private canIterate(): boolean {
+    return !!this._iteratorLoader && !this._options.sort;
+  }
+
   private setConfigurationError(error: unknown): void {
     this._configurationError = error instanceof Error
       ? error
@@ -135,6 +158,7 @@ export class LoadCursor<T> implements FindCursor<T> {
 
   public async next(): Promise<T | null> {
     if (this._closed) return null;
+    if (this.canIterate()) return this.nextFromIterator();
     const docs = await this.ensureLoaded();
     if (this._closed) return null;
     if (this._index < docs.length) {
@@ -146,8 +170,32 @@ export class LoadCursor<T> implements FindCursor<T> {
     return null;
   }
 
+  private async nextFromIterator(): Promise<T | null> {
+    const current = this._peek ?? await (await this.ensureIterator()).next();
+    this._peek = undefined;
+    if (current.done) {
+      await this.close();
+      return null;
+    }
+    return current.value;
+  }
+
   public async toArray(): Promise<T[]> {
     if (this._closed) return [];
+    if (this.canIterate()) {
+      const remaining: T[] = [];
+      let started = false;
+      try {
+        const source = await this._sourceForIteration();
+        started = true;
+        for await (const document of source) {
+          remaining.push(document);
+        }
+      } finally {
+        if (started) await this.close();
+      }
+      return remaining;
+    }
     const docs = await this.ensureLoaded();
     const remaining = docs.slice(this._index);
     this._index = docs.length;
@@ -156,11 +204,22 @@ export class LoadCursor<T> implements FindCursor<T> {
   }
 
   public async close(): Promise<void> {
+    if (!this._closed) await this._source?.cancel();
     this._closed = true;
+    this._source = undefined;
+    this._sourceIterator = undefined;
+    this._sourcePromise = undefined;
+    this._peek = undefined;
   }
 
   public async hasNext(): Promise<boolean> {
     if (this._closed) return false;
+    if (this.canIterate()) {
+      if (!this._peek) this._peek = await (await this.ensureIterator()).next();
+      if (!this._peek.done) return true;
+      await this.close();
+      return false;
+    }
     const docs = await this.ensureLoaded();
     const result = this._index < docs.length;
     if (!result) this._closed = true;
@@ -172,9 +231,13 @@ export class LoadCursor<T> implements FindCursor<T> {
   }
 
   public async forEach(callback: (doc: T) => boolean | void): Promise<void> {
-    let doc: T | null;
-    while ((doc = await this.next()) !== null) {
-      if (callback(doc) === false) return;
+    try {
+      let doc: T | null;
+      while ((doc = await this.next()) !== null) {
+        if (callback(doc) === false) return;
+      }
+    } finally {
+      if (this.canIterate()) await this.close();
     }
   }
 
@@ -315,6 +378,7 @@ export class LoadCursor<T> implements FindCursor<T> {
       this._options,
       this._countLoader,
       this._explainLoader,
+      this._iteratorLoader,
     );
   }
 
@@ -324,6 +388,10 @@ export class LoadCursor<T> implements FindCursor<T> {
     this._closed = false;
     this._initialized = false;
     this._loadPromise = undefined;
+    this._source = undefined;
+    this._sourceIterator = undefined;
+    this._sourcePromise = undefined;
+    this._peek = undefined;
   }
 
   public stream(): Readable & AsyncIterable<T> {
@@ -331,6 +399,7 @@ export class LoadCursor<T> implements FindCursor<T> {
   }
 
   public bufferedCount(): number {
+    if (this.canIterate()) return this._peek?.done === false ? 1 : 0;
     return this._docs ? this._docs.length - this._index : 0;
   }
 
@@ -352,6 +421,29 @@ export class LoadCursor<T> implements FindCursor<T> {
     while ((doc = await this.next()) !== null) {
       yield doc;
     }
+  }
+
+  private async _sourceForIteration(): Promise<AsyncIterable<T>> {
+    this.rejectOrInitialize();
+    if (!this._sourcePromise) {
+      this._sourcePromise = this._iteratorLoader!(this._options);
+    }
+    const source = this._source ?? await this._sourcePromise;
+    if (!this._source) {
+      this._source = source;
+      this._sourcePromise = Promise.resolve(source);
+    }
+    if (this._peek && !this._peek.done) {
+      const peek = this._peek;
+      this._peek = undefined;
+      return {
+        async *[Symbol.asyncIterator]() {
+          yield peek.value;
+          for await (const value of source) yield value;
+        },
+      };
+    }
+    return source;
   }
 }
 
