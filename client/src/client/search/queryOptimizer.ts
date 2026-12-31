@@ -98,7 +98,9 @@ export class QueryOptimizer {
     selectedIndex: SelectedIndexEffectContext,
   ): boolean {
     const fields = Object.entries(query);
-    if (fields.length === 0) return false;
+    if (fields.length === 0) {
+      return selectedIndex.documentCoverageComplete;
+    }
 
     return fields.every(([field, value]) => {
       if (isOperatorRecord(value)) {

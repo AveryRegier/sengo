@@ -164,7 +164,18 @@ export class MemoryCollectionStore<T> implements CollectionStore<T> {
         const hasSort = sortFields.length > 0;
         const skip = options?.skip ?? 0;
         const canSkipCandidates = skip > 0 &&
-          index.fullyCoversQuery(queryForIndex, analysis.hasResidual, prepared.finalFieldFiltered) &&
+          !analysis.hasResidual &&
+          QueryOptimizer.hasExactIndexProof(
+            queryForIndex,
+            index.appliedPredicates(
+              queryForIndex,
+              prepared.finalFieldFiltered,
+            ),
+            index.selectedIndexEffectContext(
+              indexKeys,
+              prepared.finalFieldFiltered,
+            ),
+          ) &&
           (!hasSort || prepared.ordered);
         const keys = Array.from(idsSet).slice(canSkipCandidates ? skip : 0);
         if (canSkipCandidates && options) options.skip = 0;

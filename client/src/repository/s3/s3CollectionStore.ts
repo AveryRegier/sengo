@@ -709,10 +709,14 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
       const finalFieldFiltered = false;
       const candidateSkip = options?.skip ?? 0;
       const canSkipCandidates = candidateSkip > 0 &&
-        index.fullyCoversQuery(
+        !analysis.hasResidual &&
+        QueryOptimizer.hasExactIndexProof(
           queryForIndex,
-          analysis.hasResidual,
-          finalFieldFiltered,
+          index.appliedPredicates(queryForIndex, finalFieldFiltered),
+          index.selectedIndexEffectContext(
+            indexKeyValues,
+            finalFieldFiltered,
+          ),
         );
       if (canSkipCandidates && options) options.skip = 0;
       sink?.onPlanWinner('INDEX_LOOKUP', index.name, undefined, index.stats);
@@ -776,10 +780,14 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
       sortFields[0] === '_id';
     const skip = options?.skip ?? 0;
     const canSkipCandidates = skip > 0 &&
-      index.fullyCoversQuery(
+      !analysis.hasResidual &&
+      QueryOptimizer.hasExactIndexProof(
         queryForIndex,
-        analysis.hasResidual,
-        prepared.finalFieldFiltered,
+        index.appliedPredicates(queryForIndex, prepared.finalFieldFiltered),
+        index.selectedIndexEffectContext(
+          indexKeyValues,
+          prepared.finalFieldFiltered,
+        ),
       ) &&
       (!hasSort || (prepared.ordered && !unsafeIdSort)) &&
       !prepared.orderedEntries;

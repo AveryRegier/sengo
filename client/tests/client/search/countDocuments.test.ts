@@ -247,6 +247,36 @@ describe('countDocuments S3 optimization', () => {
     expect(s3sim.getDocumentAccessLog()).toHaveLength(2);
   });
 
+  it('applies skip after verification for narrowing index candidates', async () => {
+    const typed = client.db('s3').collection<{ value: unknown }>('typed-skip');
+    (typed.store as any).s3 = { send: sendMock };
+    await typed.insertMany([
+      { _id: 'numeric-first', value: 7 },
+      { _id: 'string-false-positive', value: '7' },
+      { _id: 'numeric-second', value: 7 },
+      { _id: 'unrelated', value: 8 },
+    ]);
+    await typed.createIndex({ value: 1 });
+    s3sim.clearLogs();
+
+    const result = await typed.find(
+      { value: 7 },
+      { skip: 1, limit: 1, explain: 'executionStats' },
+    );
+
+    expect(result.result?.map(document => document._id)).toEqual(['numeric-second']);
+    expect(result.executionStats?.stage).toBe('INDEX_LOOKUP');
+    expect(result.executionStats?.expressionStats).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          operator: '$eq',
+          indexEffect: expect.objectContaining({ kind: 'narrowing' }),
+        }),
+      ]),
+    );
+    expect(s3sim.getDocumentAccessLog()).toHaveLength(3);
+  });
+
   it('counts $in with a compound index final-field filter without loading documents', async () => {
     await collection.dropIndex('status_1');
     await collection.createIndex({ status: 1, priority: 1 });
