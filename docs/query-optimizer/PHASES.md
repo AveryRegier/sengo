@@ -1,6 +1,8 @@
 # Delivery phases
 
-Load only current phase file.
+Load only current phase file. Each phase file is self-contained: it contains the
+design invariants, source map, checks, and boundaries needed for that phase.
+Read [DESIGN.md](./DESIGN.md) only when changing optimizer-wide policy.
 
 - Phase 0 complete: [baseline](./phases/00-baseline.md)
 - Phase 1 next: [index statistics](./phases/01-index-statistics.md)
@@ -9,6 +11,7 @@ Load only current phase file.
 - Future: [04 OR plans](./phases/04-or-plans.md)
 - Future: [05 order, limit, skip](./phases/05-order-limit-skip.md)
 - Future: [06 selection](./phases/06-plan-selection.md)
+- Final: [07 consolidation](./phases/07-consolidation.md)
 
 ## Phase protocol
 

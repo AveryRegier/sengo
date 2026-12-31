@@ -28,6 +28,8 @@ Plan:
 4. Build AND intersection and OR union plans across multiple indexes.
 5. Reuse indexed sort/limit behavior.
 6. Expand tests as optimizer gains capability.
+7. Consolidate durable decisions into system documentation and remove completed
+   phase-plan files.
 
 Constraints:
 
