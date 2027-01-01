@@ -9,8 +9,8 @@ Read [DESIGN.md](./DESIGN.md) only when changing optimizer-wide policy.
 - Phase 2 complete: [index effects](./phases/02-index-effects.md)
 - Phase 3 complete: [AND plans](./phases/03-and-plans.md)
 - Phase 4 complete (independent review approved): [OR plans](./phases/04-or-plans.md)
-- Next: [05 order, limit, skip](./phases/05-order-limit-skip.md)
-- Future: [06 selection](./phases/06-plan-selection.md)
+- Phase 5 complete (independent review approved): [order, limit, skip](./phases/05-order-limit-skip.md)
+- Next: [06 selection](./phases/06-plan-selection.md)
 - Final: [07 consolidation](./phases/07-consolidation.md)
 
 ## Phase protocol
