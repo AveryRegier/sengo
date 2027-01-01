@@ -102,6 +102,12 @@ Skip is different. It may move before document verification only when:
 
 Otherwise skip applies after post-load verification.
 
+ObjectId and its exact 24-character hexadecimal string share one logical
+reference value. Therefore a non-unique stringified index entry can be exact for
+that collision. Numeric-string, date-string, boolean-string, object, and array
+collisions remain narrowing, load only entry candidates, and cannot authorize
+candidate-level skip.
+
 Ordering is a separate plan property:
 
 - exact;

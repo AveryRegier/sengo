@@ -27,10 +27,18 @@ This is a deliberate Sengo behavior, even though MongoDB normally keeps BSON
 strings and ObjectIds type-distinct. It is not a request to apply JavaScript
 string coercion to other fields.
 
-Fields other than `_id` use strict BSON-aware equality:
+Ordinary fields use strict BSON-aware equality except for one practical
+reference-identity rule: an `ObjectId` and the exact 24-character hexadecimal
+string for that same ObjectId compare as one Sengo value. Reference fields
+commonly contain either representation, so this keeps field equality, indexed
+lookups, distinct, and unique constraints consistent with `_id`.
 
-- number, string, date, array, document, and BSON identifier types remain
-  distinct as appropriate;
+This exception does not coerce other values:
+
+- numbers and numeric-looking strings remain distinct;
+- dates, booleans, arrays, documents, and other BSON types remain distinct;
+- uppercase/lowercase hexadecimal spellings identify the same ObjectId;
+- no generic JavaScript `String(value)` coercion applies to ordinary fields;
 - BSON numeric representations compare and deduplicate by numeric value;
 - embedded documents preserve field order.
 
@@ -39,25 +47,27 @@ Fields other than `_id` use strict BSON-aware equality:
 When MongoDB compatibility and a Sengo storage invariant conflict:
 
 1. Preserve the documented Sengo invariant.
-2. Keep the exception narrowly scoped; do not generalize it into ordinary BSON
-   comparison.
+2. Keep exceptions narrowly scoped to documented identity behavior.
 3. Add a focused compatibility test for the Sengo behavior.
 4. Add or update this document and the operator/index documentation.
 5. Record the difference as an explicit limitation, not as accidental MongoDB
    parity.
 
-Do not remove `_id` string normalization to make generic BSON equality more
-MongoDB-like. That would break direct object-key addressing and can replace one
-S3 request with a scan or additional lookup. Adding a compatibility mode is
-possible, but only if it has explicit API scope, tests, and no performance cost
-for Sengo's default mode.
+Do not remove `_id` string normalization or the ObjectId/hex reference rule.
+Removing either would make one logical identity address different documents or
+index entries and can replace direct lookups with scans. Adding a compatibility
+mode is possible, but only if it has explicit API scope, tests, and no
+performance cost for Sengo's default mode.
 
 ## Implementation boundary
 
 - BSON value equality and ordering live in
   [`client/src/util/bsonValue.ts`](../client/src/util/bsonValue.ts).
-- `_id` string identity uses `normalizeSengoId` in that module.
-- S3 document paths and `_id` equality/membership operators are the consumers
-  of that identity function.
-- Other field values must use `bsonValueEquals`, `bsonValueCompare`, or
-  `bsonValueKey`, not `String(value)`.
+- `_id` document-path identity uses `normalizeSengoId` in that module.
+- `sengoObjectIdHex` identifies only ObjectId/24-hex equivalence.
+- All field equality and index-key semantics consume `bsonValueEquals`,
+  `bsonValueCompare`, or `bsonValueKey`.
+- Type-preserving unique indexes canonicalize ObjectId and matching hex strings
+  to one key. They also probe legacy type-separated keys during migration.
+- Non-unique indexes may stringify keys. ObjectId/hex collisions are exact under
+  this rule; unrelated lossy collisions remain narrowing.

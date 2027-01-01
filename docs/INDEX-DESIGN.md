@@ -15,10 +15,10 @@ The index key definition is ordered. Every declared field participates in the lo
 - Contents: The full document, including `_id`.
 - `_id` lookups use this path directly.
 
-The path is derived from the string form of `_id`. This intentionally means an
-`ObjectId` and its hexadecimal string representation address the same Sengo
-document. This is a storage-identity decision, not general BSON equality; see
-[Sengo Design Decisions](SENGO-DESIGN-DECISIONS.md#_id-is-a-string-backed-storage-identity).
+The path is derived from the string form of `_id`. An `ObjectId` and matching
+24-character hexadecimal string are one Sengo identity there and in ordinary
+reference fields. No other JavaScript string collision is treated as identity;
+see [Sengo Design Decisions](SENGO-DESIGN-DECISIONS.md#_id-is-a-string-backed-storage-identity).
 
 ### Index metadata
 
@@ -44,6 +44,15 @@ Example:
 - A single-field index uses the field value as `entryKey`.
 - A compound index uses the values of all leading (non-final) fields, joined by `|` after URI encoding.
 - The final declared field is stored with each ID in the entry data. It remains part of the logical compound key and provides ordering/filter data.
+
+Unique indexes use type-preserving keys, with ObjectId and matching hexadecimal
+strings canonicalized to one `objectId:<hex>` key. Queries and writes also probe
+legacy `bson:ObjectId:<hex>` and `string:"<hex>"` entry paths so indexes created
+before this canonicalization remain readable and enforce uniqueness.
+
+Non-unique indexes retain stringified entry paths. The ObjectId/hex collision is
+therefore semantically exact; other lossy collisions are reported as narrowing
+and verified after candidate documents load.
 
 For example, index `{ category: 1, priority: 1 }` puts all documents with `category: "work"` in:
 
