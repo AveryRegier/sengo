@@ -1,4 +1,4 @@
-import type { PlanEstimate } from '../../client/explain.js';
+import type { PlanEstimate } from './estimates.js';
 import type { ExplainSink } from '../../client/explain.js';
 import type { FindOptions } from '../../client/search/types.js';
 import type { NormalizedIndexKeyRecord } from '../index.js';
@@ -17,14 +17,10 @@ export type PlannerIndex = {
   ): number;
 };
 
-export type PlannerEstimate = PlanEstimate & {
-  candidateIds?: number;
-};
-
 export type RankedPlannerIndex<TIndex extends PlannerIndex> = {
   index: TIndex;
   score: number;
-  estimate?: PlannerEstimate;
+  estimate?: PlanEstimate;
   exactWindow: boolean;
   hinted: boolean;
 };
@@ -44,8 +40,8 @@ export function isExactWindowScore(score: number): boolean {
 }
 
 export function comparePlannerEstimates(
-  left: PlannerEstimate,
-  right: PlannerEstimate,
+  left: PlanEstimate,
+  right: PlanEstimate,
 ): number {
   const leftDocuments = left.documentGets ??
     left.candidateIds ??
@@ -74,7 +70,7 @@ export function rankPlannerIndexes<TIndex extends PlannerIndex>(
   query: Record<string, any>,
   options: FindOptions | undefined,
   estimate: (index: TIndex, query: Record<string, any>) =>
-    PlannerEstimate | undefined,
+    PlanEstimate | undefined,
   allowSortOnly = true,
   hintedIndex?: TIndex,
   sink?: ExplainSink,

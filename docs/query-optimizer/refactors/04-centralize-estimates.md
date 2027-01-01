@@ -2,6 +2,11 @@
 
 Goal: represent cost composition once.
 
+The shared planner estimate module owns leaf, intersection, and union
+composition. Adapters supply their existing membership, request, and byte
+inputs; explain consumes the same estimate type. These estimates remain
+heuristics and do not replace loaded candidate IDs.
+
 ## Deliver
 
 Extract estimate construction for:

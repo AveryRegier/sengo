@@ -275,6 +275,37 @@ describe('persisted statistics plan selection', () => {
     expect(result.executionStats!.estimated.documentGets).toBeUndefined();
   });
 
+  it('keeps an intersection correct when its source statistics are absent', async () => {
+    await collection.createIndex({ name: 1 });
+    for (const indexName of ['kind_1', 'kind_1_score_-1', 'name_1']) {
+      replaceMetadata(indexName, metadata => {
+        delete metadata.stats;
+      });
+    }
+    simulator.clearLogs();
+
+    const result = await coldCollection().find(
+      { kind: 'a', name: 'two' },
+      { explain: 'executionStats' },
+    );
+
+    expect(result.result?.map(document => document._id)).toEqual(['a2']);
+    expect(result.queryPlanner!.winningPlan.sourceIndexes).toHaveLength(2);
+    expect(result.queryPlanner!.winningPlan.estimate).toMatchObject({
+      candidateIds: undefined,
+      documentGets: undefined,
+      indexEntryReads: 2,
+      listOperations: 0,
+      indexBytes: 0,
+    });
+    expect(documentGets()).toBe(1);
+    expect(collectionLists()).toBe(0);
+    expect(simulator.getLogs().filter(log =>
+      (log.command === 'getObject' || log.command === 'headObject') &&
+      log.key.includes('/indices/')
+    ).length).toBeLessThanOrEqual(5);
+  });
+
   it('does not let stale estimates remove true matches', async () => {
     replaceMetadata('kind_1', metadata => {
       metadata.stats = {

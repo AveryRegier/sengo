@@ -1,4 +1,5 @@
-import type { ExplainSink, PlanEstimate } from '../../client/explain.js';
+import type { ExplainSink } from '../../client/explain.js';
+import type { PlanEstimate } from '../planner/estimates.js';
 import type { ExplainVerbosity } from '../../client/explain.js';
 import { NullExplainSink } from '../../client/explain.js';
 import { QueryOptimizer } from '../../client/search/queryOptimizer.js';

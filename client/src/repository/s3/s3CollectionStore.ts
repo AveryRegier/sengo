@@ -6,7 +6,13 @@ import { S3CollectionIndex } from './s3CollectionIndex';
 import { bsonJsonCodec } from '../../util/bsonJson';
 import type { CandidateLoadDocuments, CollectionStore } from '../';
 import type { CandidatePlanMetadata } from '../index';
-import type { PlanEstimate } from '../../client/explain.js';
+import {
+  estimateIndexMemberships,
+  intersectionEstimate,
+  leafEstimate,
+  unionEstimate,
+  type PlanEstimate,
+} from '../planner/estimates.js';
 import {
   S3Client,
   PutObjectCommand,
@@ -1004,18 +1010,14 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
       return undefined;
     }
     const keys = index.findKeysForQuery(query);
-    const averageMemberships =
-      stats.membershipCount / stats.entryCount;
     const averageEntryBytes =
       stats.totalEntryBytes / stats.entryCount;
-    const candidateIds = keys.length * averageMemberships;
-    return {
-      candidateIds,
-      documentGets: candidateIds,
+    return leafEstimate({
+      candidateIds: estimateIndexMemberships(keys.length, stats, 'average-first'),
       indexEntryReads: keys.length,
       listOperations: 0,
       indexBytes: keys.length * averageEntryBytes,
-    };
+    });
   }
 
   private async selectCandidatePlan(
@@ -1406,32 +1408,26 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
       const sourceIndexes = intersectionSources.map(source =>
         source.index.name
       );
-      const estimate = this.composeEstimates(
+      const estimate = intersectionEstimate(
         intersectionSources.map(source => {
           const stats = planContext.indexStats(source.index);
-          const averageMemberships =
+          const candidateIds =
             stats && stats.entryCount > 0
-              ? stats.membershipCount / stats.entryCount
-              : Number.POSITIVE_INFINITY;
-          const candidateIds = source.keys.length * averageMemberships;
+              ? estimateIndexMemberships(source.keys.length, stats, 'average-first')
+              : source.keys.length * Number.POSITIVE_INFINITY;
           const averageBytes =
             stats && stats.entryCount > 0
               ? stats.totalEntryBytes / stats.entryCount
               : 0;
-          return {
+          return leafEstimate({
             candidateIds: Number.isFinite(candidateIds)
-              ? candidateIds
-              : undefined,
-            documentGets: Number.isFinite(candidateIds)
               ? candidateIds
               : undefined,
             indexEntryReads: source.keys.length,
             listOperations: 0,
             indexBytes: source.keys.length * averageBytes,
-          };
+          });
         }),
-        'intersection',
-        planContext,
       );
       const hintContributed = hintedIndex !== undefined &&
         sourceIndexes.includes(hintedIndex.name);
@@ -1855,13 +1851,12 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
   ): PlanEstimate | undefined {
     if (plan.kind === 'idLookup') {
       const count = plan.keys?.length ?? 0;
-      return {
+      return leafEstimate({
         candidateIds: count,
-        documentGets: count,
         indexEntryReads: 0,
         listOperations: 0,
         indexBytes: 0,
-      };
+      });
     }
     if (plan.logicalSources) {
       return this.estimateCandidateTree(plan.logicalSources, context);
@@ -1871,11 +1866,7 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
         this.estimateIndexPlan(source.index, plan.analysis.indexQuery, context)
       );
       return estimates.every(Boolean)
-        ? this.composeEstimates(
-            estimates as PlanEstimate[],
-            'intersection',
-            context,
-          )
+        ? intersectionEstimate(estimates as PlanEstimate[])
         : undefined;
     }
     return plan.index
@@ -1896,48 +1887,12 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
     if (estimates.some(estimate => estimate === undefined)) {
       return undefined;
     }
-    return this.composeEstimates(
-      estimates as PlanEstimate[],
-      tree.kind,
-      context,
-    );
-  }
-
-  private composeEstimates(
-    estimates: PlanEstimate[],
-    operation: 'intersection' | 'and' | 'or',
-    context: S3ImmutablePlanContext,
-  ): PlanEstimate {
-    const candidateIds = operation === 'or'
-      ? Math.min(
-          estimates.reduce(
-            (sum, estimate) => sum + (estimate.candidateIds ?? 0),
-            0,
-          ),
+    return tree.kind === 'or'
+      ? unionEstimate(
+          estimates as PlanEstimate[],
           this.collectionDocumentEstimate(context),
         )
-      : Math.min(...estimates.map(estimate =>
-          estimate.candidateIds ?? Number.POSITIVE_INFINITY
-        ));
-    const safeCandidateIds = Number.isFinite(candidateIds)
-      ? candidateIds
-      : undefined;
-    return {
-      candidateIds: safeCandidateIds,
-      documentGets: safeCandidateIds,
-      indexEntryReads: estimates.reduce(
-        (sum, estimate) => sum + estimate.indexEntryReads,
-        0,
-      ),
-      listOperations: estimates.reduce(
-        (sum, estimate) => sum + estimate.listOperations,
-        0,
-      ),
-      indexBytes: estimates.reduce(
-        (sum, estimate) => sum + estimate.indexBytes,
-        0,
-      ),
-    };
+      : intersectionEstimate(estimates as PlanEstimate[]);
   }
 
   private collectionDocumentEstimate(context: S3ImmutablePlanContext): number {

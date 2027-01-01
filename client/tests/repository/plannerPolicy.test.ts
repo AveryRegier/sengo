@@ -6,6 +6,11 @@ import {
   type PlannerIndex,
 } from '../../src/repository/planner/policy';
 import { resolvePlannerHint } from '../../src/repository/planner/hints';
+import {
+  intersectionEstimate,
+  leafEstimate,
+  unionEstimate,
+} from '../../src/repository/planner/estimates';
 
 function index(
   name: string,
@@ -29,6 +34,30 @@ function index(
 }
 
 describe('shared planner policy', () => {
+  it('composes source estimates without confusing estimated and actual candidates', () => {
+    const first = leafEstimate({
+      candidateIds: 8, indexEntryReads: 2, listOperations: 1, indexBytes: 120,
+    });
+    const second = leafEstimate({
+      candidateIds: 5, indexEntryReads: 1, listOperations: 0, indexBytes: 40,
+    });
+    expect(intersectionEstimate([first, second])).toEqual({
+      candidateIds: 5, documentGets: 5,
+      indexEntryReads: 3, listOperations: 1, indexBytes: 160,
+    });
+    expect(unionEstimate([first, second], 10)).toEqual({
+      candidateIds: 10, documentGets: 10,
+      indexEntryReads: 3, listOperations: 1, indexBytes: 160,
+    });
+
+    const unknown = leafEstimate({
+      indexEntryReads: 1, listOperations: 0, indexBytes: 0,
+    });
+    expect(intersectionEstimate([unknown, first]).candidateIds).toBe(8);
+    expect(intersectionEstimate([unknown]).candidateIds).toBeUndefined();
+    expect(unionEstimate([unknown, first], Infinity).candidateIds).toBe(8);
+  });
+
   it('resolves named, pattern, natural, and built-in id hints', () => {
     const named = index('name_1', 1);
     const indexes = new Map([[named.name, named]]);

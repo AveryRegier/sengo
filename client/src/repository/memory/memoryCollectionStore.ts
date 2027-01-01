@@ -17,8 +17,8 @@ import {
 import {
   hintCanSafelyContribute,
   rankPlannerIndexes,
-  type PlannerEstimate,
 } from '../planner/policy.js';
+import { estimateIndexMemberships, leafEstimate } from '../planner/estimates.js';
 
 export class MemoryCollectionIndex extends BaseCollectionIndex implements CollectionIndex {
   private entries: Map<string, any> = new Map(); // Map from index key to IndexEntry
@@ -158,16 +158,15 @@ export class MemoryCollectionStore<T> implements CollectionStore<T> {
         : [];
         const candidateIds = stats && stats.entryCount > 0 &&
           index.canSatisfyQuery(indexQuery)
-          ? keys.length * stats.membershipCount / stats.entryCount
+          ? estimateIndexMemberships(keys.length, stats, 'multiply-first')
           : Number.POSITIVE_INFINITY;
         return Number.isFinite(candidateIds)
-          ? {
+          ? leafEstimate({
               candidateIds,
-              documentGets: candidateIds,
               indexEntryReads: keys.length,
               listOperations: 0,
               indexBytes: 0,
-            } satisfies PlannerEstimate
+            })
           : undefined;
       },
       allowSortOnly,

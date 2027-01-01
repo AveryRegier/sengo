@@ -842,6 +842,14 @@ describe('query optimizer S3 scenario contract', () => {
     expect(actualMetrics.documentGets).toBe(12);
     expect(actualMetrics.collectionLists).toBe(0);
     expect(actualMetrics.collectionGets).toBe(actualMetrics.documentGets);
+    expect(result.queryPlanner?.winningPlan.estimate).toEqual(
+      expect.objectContaining({
+        candidateIds: 48,
+        documentGets: 48,
+        indexEntryReads: 2,
+        listOperations: 0,
+      }),
+    );
     expect(result.executionStats?.stage).toBe('INDEX_LOOKUP');
     expect(result.executionStats?.indexName).toBe('region_1');
     expect(result.executionStats?.expressionStats).toEqual(

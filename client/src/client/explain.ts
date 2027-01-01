@@ -1,4 +1,6 @@
 import type { IndexBuildStats } from '../repository/collectionIndex';
+import type { PlanEstimate } from '../repository/planner/estimates.js';
+export type { PlanEstimate } from '../repository/planner/estimates.js';
 import type {
   IndexEffect,
   SelectedIndexEffectContext,
@@ -35,14 +37,6 @@ export type CandidateComposition = {
   inputCandidateIds: number[];
   candidateIds?: number;
   sourceIndexes: string[];
-};
-
-export type PlanEstimate = {
-  candidateIds?: number;
-  documentGets?: number;
-  indexEntryReads: number;
-  listOperations: number;
-  indexBytes: number;
 };
 
 export type CandidatePlanExplanation = {
