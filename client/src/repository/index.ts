@@ -11,6 +11,7 @@ export { MemoryStore, MemoryCollectionStore } from './memory/index';
 export { S3Store, S3CollectionStore, S3CollectionIndex } from './s3/index';
 export type { CollectionIndex } from './collectionIndex';
 export * from './collectionIndex';
+export * from './logicalExecution';
 
 
 export type NormalizedIndexKeyRecord = { field: string, order: Order };

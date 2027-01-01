@@ -55,6 +55,15 @@ export class S3CollectionIndex extends BaseCollectionIndex {
     return this.indexEntryCache;
   }
 
+  public async *iterateOrderedCandidatesForKeys(
+    keys: string[],
+    sink?: ExplainSink,
+    options?: CandidateReadOptions,
+    concurrency = 20,
+  ) {
+    yield* this.iterateCandidatesForKeys(keys, sink, options, concurrency);
+  }
+
   public override async updateIndexOnDocumentUpdate(
     oldDoc: Record<string, any>,
     newDoc: Record<string, any>,
