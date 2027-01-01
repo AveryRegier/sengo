@@ -1,6 +1,6 @@
 import { Readable } from 'node:stream';
 import { MongoInvalidArgumentError, MongoServerError } from '../../errors.js';
-import type { FindOptions } from './types';
+import type { FindOptions, Hint } from './types';
 import type { CursorFlag, FindCursor } from '../../types';
 import type { Sort } from '../../util/sort.js';
 import { projectDocument, type ProjectionSpec } from '../../util/projection';
@@ -335,6 +335,14 @@ export class LoadCursor<T> implements FindCursor<T> {
     return this;
   }
 
+  public hint(hint: Hint): this {
+    if (this._initialized) {
+      throw new MongoInvalidArgumentError('Cursor is already initialized');
+    }
+    this._options.hint = hint;
+    return this;
+  }
+
   public maxTimeMS(value: number): this {
     let normalized: number;
     try {
@@ -518,6 +526,11 @@ class MappedCursor<T, U> implements FindCursor<U> {
 
   limit(amount: number): this {
     this._source.limit(amount);
+    return this;
+  }
+
+  hint(hint: Hint): this {
+    this._source.hint(hint);
     return this;
   }
 

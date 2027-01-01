@@ -227,6 +227,8 @@ const nextWeekReleases = await collection.find({
   - `options.sort`
   - `options.skip`
   - `options.limit`
+  - `options.hint` accepts an existing index name or key pattern
+  - `options.hint: { $natural: 1 | -1 }` forces forward or reverse collection scan order
   - `options.projection`
     - inclusion/exclusion, nested objects, and dotted fields
     - `$slice`, `$elemMatch`, and positional `field.$` array projections
@@ -234,9 +236,24 @@ const nextWeekReleases = await collection.find({
   - `options.batchSize`
   - `maxTimeMS(value)` accepts zero or a positive 32-bit integer
   - `addCursorFlag(flag, value)` supports `tailable`, `oplogReplay`, `noCursorTimeout`, `awaitData`, `exhaust`, and `partial`
-  - Cursor methods include `next`, `tryNext`, `toArray`, `hasNext`, `forEach`, `stream`, `close`, `isClosed`, `isExhausted`, `bufferedCount`, `clone`, `rewind`, `map`, `project`, `count`, `batchSize`, `sort`, `skip`, `limit`, `explain`, and async iteration.
+  - Cursor methods include `next`, `tryNext`, `toArray`, `hasNext`, `forEach`, `stream`, `close`, `isClosed`, `isExhausted`, `bufferedCount`, `clone`, `rewind`, `map`, `project`, `count`, `batchSize`, `sort`, `skip`, `limit`, `hint`, `explain`, and async iteration.
   - Cursor query modifiers apply in sort, skip, limit order, regardless of chain order.
   - Option and cursor-method forms are deferred until iteration or `toArray()` and use the same optimized query path.
+  - `hint(...)` anchors an existing index by name or key pattern while
+    preserving safe companion sources. Invalid hints fail during query
+    execution with `MongoServerError` code `2`.
+  - Example:
+    ```typescript
+    const quickest = await collection.find({ cuisine: 'Italian' })
+      .hint('prepMinutes_1')
+      .sort({ prepMinutes: -1 })
+      .limit(1)
+      .toArray();
+    const reversed = await collection.find(
+      { cuisine: 'Italian' },
+      { hint: { $natural: -1 } },
+    ).toArray();
+    ```
 - `findOne(query, options?)`
   - `options.sort`
   - `options.limit` may be passed, but Sengo forces `limit: 1` internally.

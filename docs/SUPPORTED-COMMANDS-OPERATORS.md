@@ -87,6 +87,9 @@ This section lists options supported by each client command, including commands 
     - options.sort supported
     - options.skip supported
     - options.limit supported
+    - options.hint supported with an existing index name or key pattern as a
+      soft source anchor; companion safe AND/OR sources remain active
+    - `{ $natural: 1 }` and `{ $natural: -1 }` force forward and reverse collection scans
     - options.projection supported
       - supports inclusion/exclusion, nested fields, and dotted paths through objects and arrays
       - supports array operators `$slice`, `$elemMatch`, and positional `field.$` projection
@@ -95,7 +98,12 @@ This section lists options supported by each client command, including commands 
     - projection implementation: [client/src/util/projection.ts](../client/src/util/projection.ts)
     - projection compatibility test: [client/tests/client/search/projection-compatibility.test.ts](../client/tests/client/search/projection-compatibility.test.ts)
     - options.batchSize supported as a deferred cursor requirement
-    - returned cursor supports `next`, `tryNext`, `toArray`, `hasNext`, async iteration, `forEach`, `isClosed`, `isExhausted`, `map`, `project`, `count`, `batchSize`, `sort`, `skip`, `limit`, and `close`
+    - returned cursor supports `next`, `tryNext`, `toArray`, `hasNext`, async iteration, `forEach`, `isClosed`, `isExhausted`, `map`, `project`, `count`, `batchSize`, `sort`, `skip`, `limit`, `hint`, and `close`
+    - changing `cursor.hint(...)` after cursor initialization throws
+      `MongoInvalidArgumentError`
+    - a hint that does not identify an existing index throws
+      `MongoServerError` with code `2`
+    - `null` and `{}` are inert; invalid hint shapes fail explicitly
     - cursor modifiers apply as sort, skip, then limit regardless of chain order
     - option and cursor-method forms remain lazy and use the same index planning and document-load path
     - indexed limits are applied after any filters and sort fields not fully covered by the index; unsorted queries stop loading candidates once enough documents match
@@ -107,6 +115,7 @@ This section lists options supported by each client command, including commands 
     - sort usage in [client/tests/client/search/compound-index.test.ts](../client/tests/client/search/compound-index.test.ts#L163)
     - limit usage in [client/tests/client/search/find/find-with-limit.test.ts](../client/tests/client/search/find/find-with-limit.test.ts#L53)
     - cursor contract in [client/tests/client/search/cursor.test.ts](../client/tests/client/search/cursor.test.ts)
+    - index hint behavior and S3 cost in [client/tests/client/search/index-hint.test.ts](../client/tests/client/search/index-hint.test.ts)
 - SengoCollection.findOne(query, options?)
   - Supported options/args:
     - query required

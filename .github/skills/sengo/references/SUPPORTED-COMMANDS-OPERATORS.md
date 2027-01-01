@@ -139,6 +139,9 @@ predicates alongside it to minimize S3 document fetches.
   - `options.sort`
   - `options.skip`
   - `options.limit`
+  - `options.hint` accepts an existing index name or key pattern
+  - `{ $natural: 1 }` forces a forward collection scan; `{ $natural: -1 }`
+    forces a reverse collection scan
   - `options.projection`
     - inclusion/exclusion and nested object or dotted paths
     - dotted paths preserve embedded-document and array shape
@@ -148,7 +151,23 @@ predicates alongside it to minimize S3 document fetches.
   - `addCursorFlag(flag, value)` accepts `tailable`, `oplogReplay`, `noCursorTimeout`, `awaitData`, `exhaust`, and `partial`; these are cursor modifiers and do not change S3 storage behavior.
   - Cursor consumption methods: `next`, `tryNext`, `toArray`, `hasNext`, `forEach`, `stream`, `close`, and async iteration.
   - Cursor state methods: `isClosed`, `isExhausted`, `bufferedCount`, `clone`, and `rewind`.
-  - Cursor transformation/query methods: `map`, `project`, `count`, `batchSize`, `sort`, `skip`, and `limit`.
+  - Cursor transformation/query methods: `map`, `project`, `count`,
+    `batchSize`, `sort`, `skip`, `limit`, and `hint`.
+  - `cursor.hint(...)` accepts the same values as `options.hint`; changing it
+    after cursor initialization throws `MongoInvalidArgumentError`.
+  - A hint that does not identify an existing index throws `MongoServerError`
+    with code `2`.
+  - Named/key-pattern hints are soft source anchors. They compose with safe
+    AND/OR companion sources and combine with `sort` and `limit`; explain
+    reports whether the anchored index contributed.
+  - Example:
+    ```typescript
+    const fastest = await collection.find({ cuisine: 'Italian' })
+      .hint({ prepMinutes: 1 })
+      .sort({ prepMinutes: -1 })
+      .limit(1)
+      .toArray();
+    ```
   - `cursor.explain(verbosity?)` executes the cursor query independently, defaults to `executionStats`, and does not consume or reposition the cursor.
   - Cursor query modifiers always apply in sort, skip, limit order.
   - Option and cursor-method forms execute lazily and share the same index plan and document-load path.

@@ -3,6 +3,7 @@ import type { Readable } from "node:stream";
 import { SortDirection } from "./util/sort";
 import type { ProjectionSpec } from "./util/projection";
 import type { ExplainResult, ExplainVerbosity } from "./client/explain";
+import type { Hint } from "./client/search/types";
 
 type EnhancedOmit<T, K extends PropertyKey> =
   string extends keyof T
@@ -57,6 +58,7 @@ export type Cursor<T> = {
   sort(spec: unknown): FindCursor<T>;
   skip(amount: number): FindCursor<T>;
   limit(amount: number): FindCursor<T>;
+  hint(hint: Hint): FindCursor<T>;
   maxTimeMS(value: number): FindCursor<T>;
   addCursorFlag(flag: CursorFlag, value: boolean): FindCursor<T>;
   clone(): FindCursor<T>;
