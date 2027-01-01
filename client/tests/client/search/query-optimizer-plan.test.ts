@@ -7,6 +7,10 @@ import { sort } from '../../../src/util/sort';
 import type { FindOptions } from '../../../src/client/search/types';
 import type { WithId } from '../../../src/types';
 import { S3BucketSimulator } from '../../repository/s3/S3BucketSimulator';
+import {
+  countCollectionListRequests,
+  countDocumentGets,
+} from '../../testutils/optimizerTestUtils';
 
 type FixtureDocument = {
   _id?: string;
@@ -149,13 +153,12 @@ describe('query optimizer S3 scenario contract', () => {
 
   function metrics(): RequestMetrics {
     const logs = simulator.getLogs();
-    const collectionLogs = logs.filter(log => log.key.includes('/data/'));
     const indexLogs = logs.filter(log => log.key.includes('/indices/'));
     const listRequests = requests.filter(request =>
       request.name === 'ListObjectsV2Command'
     );
     return {
-      documentGets: collectionLogs.filter(log => log.command === 'getObject').length,
+      documentGets: countDocumentGets(simulator),
       indexReads: logs.filter(log =>
         (log.command === 'getObject' || log.command === 'headObject') &&
         log.key.includes('/indices/')
@@ -163,13 +166,13 @@ describe('query optimizer S3 scenario contract', () => {
       listReads: listRequests.length,
       getObjects: logs.filter(log => log.command === 'getObject').length,
       headObjects: logs.filter(log => log.command === 'headObject').length,
-      collectionGets: collectionLogs.filter(log => log.command === 'getObject').length,
-      collectionHeads: collectionLogs.filter(log => log.command === 'headObject').length,
+      collectionGets: countDocumentGets(simulator),
+      collectionHeads: logs.filter(log =>
+        log.command === 'headObject' && log.key.includes('/data/')
+      ).length,
       indexGets: indexLogs.filter(log => log.command === 'getObject').length,
       indexHeads: indexLogs.filter(log => log.command === 'headObject').length,
-      collectionLists: listRequests.filter(request =>
-        request.prefix?.includes('/data/')
-      ).length,
+      collectionLists: countCollectionListRequests(simulator, listRequests),
       indexLists: listRequests.filter(request =>
         request.prefix?.includes('/indices/')
       ).length,

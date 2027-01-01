@@ -4,6 +4,13 @@ import type { SengoCollection } from '../../../src/client/collection';
 import { S3CollectionIndex } from '../../../src/repository/s3/s3CollectionIndex';
 import type { WithId } from '../../../src/types';
 import { S3BucketSimulator } from '../../repository/s3/S3BucketSimulator';
+import {
+  coldCollection as createColdCollection,
+  countCollectionListRequests,
+  countDocumentGets,
+  expectWinningIndex,
+  replaceIndexMetadata,
+} from '../../testutils/optimizerTestUtils';
 
 type RankedDocument = {
   kind: string;
@@ -45,31 +52,19 @@ describe('persisted statistics plan selection', () => {
     indexName: string,
     change: (indexMetadata: Record<string, any>) => void,
   ): void {
-    const key = `ranked-plans/indices/${indexName}.json`;
-    const indexMetadata = metadata(indexName);
-    change(indexMetadata);
-    simulator.putObject(key, JSON.stringify(indexMetadata));
+    replaceIndexMetadata(simulator, 'ranked-plans', indexName, change);
   }
 
   function coldCollection(): SengoCollection<RankedDocument> {
-    const client = new SengoClient();
-    const cold = client.db('s3').collection<RankedDocument>('ranked-plans');
-    (cold.store as any).s3 = {
-      send: (command: any) => simulator.handleCommand(command),
-    };
-    return cold;
+    return createColdCollection<RankedDocument>('s3', 'ranked-plans', simulator);
   }
 
   function documentGets(): number {
-    return simulator.getLogs().filter(log =>
-      log.command === 'getObject' && log.key.includes('/data/')
-    ).length;
+    return countDocumentGets(simulator);
   }
 
   function collectionLists(): number {
-    return simulator.getLogs().filter(log =>
-      log.command === 'listObjectsV2' && log.key.includes('/data/')
-    ).length;
+    return countCollectionListRequests(simulator);
   }
 
   it('uses the same statistics for ranking and explain after live stats change', async () => {
@@ -137,8 +132,7 @@ describe('persisted statistics plan selection', () => {
     expect(sparse.result).toEqual([
       expect.objectContaining({ name: 'two' }),
     ]);
-    expect(sparse.queryPlanner!.winningPlan.indexName)
-      .toBe('kind_1_score_-1');
+    expectWinningIndex(sparse, 'kind_1_score_-1');
     expect(sparse.queryPlanner!.winningPlan.sourceIndexes)
       .toEqual(['kind_1_score_-1']);
     expect(sparse.queryPlanner!.winningPlan.estimate).toEqual({

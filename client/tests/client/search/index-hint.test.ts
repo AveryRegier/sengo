@@ -4,6 +4,12 @@ import type { SengoCollection } from '../../../src/client/collection';
 import { MongoServerError } from '../../../src/errors';
 import type { WithId } from '../../../src/types';
 import { S3BucketSimulator } from '../../repository/s3/S3BucketSimulator';
+import {
+  coldCollection as createColdCollection,
+  countCollectionListRequests,
+  countIndexEntryGets,
+  replaceIndexMetadata as replaceSharedIndexMetadata,
+} from '../../testutils/optimizerTestUtils';
 
 type Recipe = {
   name: string;
@@ -14,7 +20,7 @@ type Recipe = {
 describe('index hints', () => {
   let collection: SengoCollection<Recipe>;
   let simulator: S3BucketSimulator;
-  let requests: string[];
+  let requests: { name: string; prefix: string | undefined }[];
 
   beforeEach(async () => {
     const client = new SengoClient();
@@ -22,7 +28,10 @@ describe('index hints', () => {
     collection = client.db('s3').collection<Recipe>('hinted-recipes');
     (collection.store as any).s3 = {
       send: async (command: any) => {
-        requests.push(command.constructor.name);
+        requests.push({
+          name: command.constructor.name,
+          prefix: command.input?.Prefix,
+        });
         return simulator.handleCommand(command);
       },
     };
@@ -50,41 +59,35 @@ describe('index hints', () => {
   const orderedNames = (documents: WithId<Recipe>[]) =>
     documents.map(document => document.name);
 
-  const documentFetches = () =>
-    simulator.getLogs().filter(log =>
+  const documentFetches = () => {
+    return simulator.getLogs().filter(log =>
       log.command === 'getObject' && log.key.includes('/data/')
     );
+  };
   const listRequests = () =>
-    requests.filter(request => request === 'ListObjectsV2Command');
-  const indexEntryFetches = () =>
-    simulator.getLogs().filter(log =>
-      log.command === 'getObject' &&
-      log.key.includes('/indices/') &&
-      log.key.slice(log.key.indexOf('/indices/') + '/indices/'.length)
-        .includes('/')
-    );
+    requests.filter(request => request.name === 'ListObjectsV2Command');
+  const indexEntryFetches = () => ({
+    length: countIndexEntryGets(simulator),
+  });
   const collectionListRequests = () =>
-    simulator.getLogs().filter(log =>
-      log.command === 'listObjectsV2' && log.key.includes('/data/')
-    );
+    ({
+      length: countCollectionListRequests(simulator, requests),
+    });
 
   function coldCollection(): SengoCollection<Recipe> {
-    const cold = new SengoClient().db('s3')
-      .collection<Recipe>('hinted-recipes');
-    (cold.store as any).s3 = {
-      send: (command: any) => simulator.handleCommand(command),
-    };
-    return cold;
+    return createColdCollection<Recipe>('s3', 'hinted-recipes', simulator);
   }
 
   function replaceIndexMetadata(
     indexName: string,
     change: (metadata: Record<string, any>) => void,
   ): void {
-    const key = `hinted-recipes/indices/${indexName}.json`;
-    const metadata = JSON.parse(simulator.dump()[key]);
-    change(metadata);
-    simulator.putObject(key, JSON.stringify(metadata));
+    replaceSharedIndexMetadata(
+      simulator,
+      'hinted-recipes',
+      indexName,
+      change,
+    );
   }
 
   it('keeps the normal indexed query path when no hint is supplied', async () => {
@@ -509,16 +512,14 @@ describe('index hints', () => {
     expect(simulator.getIndexAccessLog()).toEqual([]);
   });
 
-  it('rejects hints that do not identify an existing index', async () => {
-    const missingName = collection.find({}).hint('missing_index').toArray();
-    const missingPattern = collection.find({})
-      .hint({ prepMinutes: -1 })
-      .toArray();
+  it.each([
+    { name: 'index name', hint: 'missing_index' },
+    { name: 'index pattern', hint: { prepMinutes: -1 } },
+  ])('rejects $name hints that do not identify an existing index', async ({ hint }) => {
+    const result = collection.find({}, { hint }).toArray();
 
-    await expect(missingName).rejects.toBeInstanceOf(MongoServerError);
-    await expect(missingName).rejects.toMatchObject({ code: 2 });
-    await expect(missingPattern).rejects.toBeInstanceOf(MongoServerError);
-    await expect(missingPattern).rejects.toMatchObject({ code: 2 });
+    await expect(result).rejects.toBeInstanceOf(MongoServerError);
+    await expect(result).rejects.toMatchObject({ code: 2 });
   });
 
   it('rejects invalid hint shapes during execution', async () => {
