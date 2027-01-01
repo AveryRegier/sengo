@@ -11,6 +11,7 @@ import {
 } from '../../testutils/optimizerTestUtils';
 
 type RankedDocument = {
+  _id?: string;
   kind: string;
   score: number;
   name: string;
