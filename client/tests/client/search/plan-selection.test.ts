@@ -35,14 +35,19 @@ describe('persisted statistics plan selection', () => {
     simulator.clearLogs();
   });
 
+  function metadata(indexName: string): Record<string, any> {
+    const key = `ranked-plans/indices/${indexName}.json`;
+    return JSON.parse(simulator.dump()[key]);
+  }
+
   function replaceMetadata(
     indexName: string,
-    change: (metadata: Record<string, any>) => void,
+    change: (indexMetadata: Record<string, any>) => void,
   ): void {
     const key = `ranked-plans/indices/${indexName}.json`;
-    const metadata = JSON.parse(simulator.dump()[key]);
-    change(metadata);
-    simulator.putObject(key, JSON.stringify(metadata));
+    const indexMetadata = metadata(indexName);
+    change(indexMetadata);
+    simulator.putObject(key, JSON.stringify(indexMetadata));
   }
 
   function coldCollection(): SengoCollection<RankedDocument> {
@@ -53,6 +58,140 @@ describe('persisted statistics plan selection', () => {
     };
     return cold;
   }
+
+  function documentGets(): number {
+    return simulator.getLogs().filter(log =>
+      log.command === 'getObject' && log.key.includes('/data/')
+    ).length;
+  }
+
+  function collectionLists(): number {
+    return simulator.getLogs().filter(log =>
+      log.command === 'listObjectsV2' && log.key.includes('/data/')
+    ).length;
+  }
+
+  it('measurably selects sparse stats over a dense alternative', async () => {
+    replaceMetadata('kind_1', metadata => {
+      metadata.stats = {
+        ...metadata.stats,
+        entryCount: 2,
+        membershipCount: 6,
+      };
+    });
+    replaceMetadata('kind_1_score_-1', metadata => {
+      metadata.stats = {
+        ...metadata.stats,
+        entryCount: 2,
+        membershipCount: 2,
+      };
+    });
+    const denseIndexBytes =
+      metadata('kind_1').stats.totalEntryBytes / 2;
+    const sparseIndexBytes =
+      metadata('kind_1_score_-1').stats.totalEntryBytes / 2;
+    simulator.clearLogs();
+
+    const sparse = await coldCollection().find(
+      { kind: 'a', score: 2 },
+      { sort: { name: 1 }, explain: 'executionStats' },
+    );
+    const sparseDocumentGets = documentGets();
+
+    expect(sparse.result).toEqual([
+      expect.objectContaining({ name: 'two' }),
+    ]);
+    expect(sparse.queryPlanner!.winningPlan.indexName)
+      .toBe('kind_1_score_-1');
+    expect(sparse.queryPlanner!.winningPlan.sourceIndexes)
+      .toEqual(['kind_1_score_-1']);
+    expect(sparse.queryPlanner!.winningPlan.estimate).toEqual({
+      candidateIds: 1,
+      documentGets: 1,
+      indexEntryReads: 1,
+      listOperations: 0,
+      indexBytes: sparseIndexBytes,
+    });
+    expect(sparse.executionStats!.actual.documentGets).toBe(1);
+    expect(sparseDocumentGets).toBe(1);
+
+    simulator.clearLogs();
+    const dense = await coldCollection().find(
+      { kind: 'a', score: 2 },
+      {
+        hint: 'kind_1',
+        sort: { name: 1 },
+        explain: 'executionStats',
+      },
+    );
+    const denseDocumentGets = documentGets();
+
+    expect(dense.result).toEqual([
+      expect.objectContaining({ name: 'two' }),
+    ]);
+    expect(dense.queryPlanner!.winningPlan.indexName).toBe('kind_1');
+    expect(dense.queryPlanner!.winningPlan.sourceIndexes).toEqual(['kind_1']);
+    expect(dense.queryPlanner!.winningPlan.estimate).toEqual({
+      candidateIds: 3,
+      documentGets: 3,
+      indexEntryReads: 1,
+      listOperations: 0,
+      indexBytes: denseIndexBytes,
+    });
+    expect(dense.executionStats!.actual.documentGets).toBe(4);
+    expect(denseDocumentGets).toBe(4);
+    expect(denseDocumentGets - sparseDocumentGets).toBe(3);
+  });
+
+  it('preserves indexed correctness when ranking stats are stale or absent', async () => {
+    replaceMetadata('kind_1', metadata => {
+      metadata.stats = {
+        ...metadata.stats,
+        entryCount: 2,
+        membershipCount: 2,
+      };
+    });
+    replaceMetadata('kind_1_score_-1', metadata => {
+      metadata.stats = {
+        ...metadata.stats,
+        entryCount: 2,
+        membershipCount: 100,
+      };
+    });
+    simulator.clearLogs();
+
+    const stale = await coldCollection().find(
+      { kind: 'a', score: 2 },
+      { sort: { name: 1 }, explain: 'executionStats' },
+    );
+
+    expect(stale.queryPlanner!.winningPlan.stage).toBe('INDEX_LOOKUP');
+    expect(stale.queryPlanner!.winningPlan.indexName).toBe('kind_1');
+    expect(stale.result?.map(document => document.name)).toEqual(['two']);
+    expect(stale.executionStats!.actual.documentGets).toBe(4);
+    expect(documentGets()).toBe(4);
+    expect(collectionLists()).toBe(0);
+
+    replaceMetadata('kind_1', metadata => {
+      delete metadata.stats;
+    });
+    replaceMetadata('kind_1_score_-1', metadata => {
+      delete metadata.stats;
+    });
+    simulator.clearLogs();
+
+    const missing = await coldCollection().find(
+      { kind: 'a', score: 2 },
+      { sort: { name: 1 }, explain: 'executionStats' },
+    );
+
+    expect(missing.queryPlanner!.winningPlan.stage).toBe('INDEX_LOOKUP');
+    expect(missing.queryPlanner!.winningPlan.indexName).toBe('kind_1');
+    expect(missing.result?.map(document => document.name)).toEqual(['two']);
+    expect(missing.executionStats!.estimated.documentGets).toBeUndefined();
+    expect(documentGets()).toBe(4);
+    expect(collectionLists()).toBe(0);
+  });
 
   it('uses persisted statistics to rank competing safe indexes', async () => {
     replaceMetadata('kind_1', metadata => {
