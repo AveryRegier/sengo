@@ -195,4 +195,37 @@ describe('BSON equality and ordering integration', () => {
       .resolves.toMatchObject({ _id: 'upper' });
     expect(simulator.getDocumentAccessLog()).toHaveLength(1);
   });
+
+  it('reads uppercase hexadecimal values already present in the current format', async () => {
+    const id = new ObjectId('66c000000000000000000014');
+    const current = client.db('s3').collection<ValueDocument>('current-uppercase');
+    (current.store as any).s3 = {
+      send: simulator.handleCommand.bind(simulator),
+    };
+    await current.insertOne({
+      _id: 'stored-upper',
+      value: id.toHexString().toUpperCase(),
+    });
+    await current.createIndex({ value: 1 });
+
+    const state = simulator.dump();
+    const lowerKey = Object.keys(state).find(key =>
+      key.startsWith(`current-uppercase/indices/value_1/${id.toHexString()}`)
+    );
+    expect(lowerKey).toBeDefined();
+    const upperKey = lowerKey!.replace(
+      `${id.toHexString()}.json`,
+      `${id.toHexString().toUpperCase()}.json`,
+    );
+    simulator.putObject(upperKey, state[lowerKey!]);
+    simulator.deleteObject(lowerKey!);
+    simulator.clearLogs();
+
+    await expect(current.findOne({ value: id.toHexString() }))
+      .resolves.toMatchObject({ _id: 'stored-upper' });
+    expect(simulator.getDocumentAccessLog()).toHaveLength(1);
+    expect(simulator.getIndexAccessLogDetailed().filter(entry =>
+      entry.command === 'getObject'
+    )).toHaveLength(2);
+  });
 });

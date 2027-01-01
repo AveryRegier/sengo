@@ -1330,7 +1330,10 @@ export abstract class BaseCollectionIndex implements CollectionIndex {
 
   private lookupComponents(value: unknown): string[] {
     const objectId = sengoObjectIdHex(value);
-    if (!this.unique) return [objectId ?? `${value}`];
+    if (!this.unique) {
+      if (objectId === undefined) return [`${value}`];
+      return [...new Set([objectId, objectId.toUpperCase()])];
+    }
     const hex = sengoObjectIdHex(value);
     if (hex === undefined) return [encodeUniqueIndexPathComponent(value)];
     return [

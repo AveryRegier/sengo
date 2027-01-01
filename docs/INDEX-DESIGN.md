@@ -47,7 +47,7 @@ Example:
 
 Unique indexes retain their current type-preserving entry formats. ObjectId and
 matching hexadecimal-string lookups check both current encodings, so no index
-serialization or data migration is required.
+serialization change is required.
 
 Non-unique indexes retain stringified entry paths. Their 24-hex ObjectId values
 normalize casing for one current entry key. Other lossy collisions are reported
