@@ -1045,6 +1045,27 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
     if (this.closed) throw new MongoClientClosedError('Store is closed');
     if (!recordPlanWinner) sink = suppressPlanWinnerEvents(sink);
     const normalizedHint = context?.normalizedHint ?? normalizeIndexHint(options?.hint);
+    const naturalDirection = naturalHintDirection(normalizedHint);
+    // These paths need no index metadata, so return before discovering it.
+    if (naturalDirection) {
+      sink?.onPlanWinner(
+        'COLLECTION_SCAN',
+        undefined,
+        `Forced natural scan direction ${naturalDirection}`,
+      );
+      return { analysis: QueryOptimizer.analyze(query), kind: 'scan' };
+    }
+    if (normalizedHint === undefined) {
+      const analysis = QueryOptimizer.analyze(query);
+      if (analysis.idLookup?.kind === 'values') {
+        const keys = [...new Set(
+          analysis.idLookup.values.map(value => this.id2key(value)),
+        )];
+        sink?.onPlanWinner('ID_LOOKUP');
+        sink?.onIndexPredicates({ _id: analysis.indexQuery._id });
+        return { analysis, kind: 'idLookup', keys };
+      }
+    }
     await this.ensureIndexesLoaded();
     const planContext = context ?? createS3ImmutablePlanContext({
       query,
@@ -1055,17 +1076,8 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
     });
     const analysis = context ? QueryOptimizer.analyze(query) : planContext.analysis;
     const queryForIndex = analysis.indexQuery;
-    const naturalDirection = naturalHintDirection(normalizedHint);
     let hintedIndex: S3CollectionIndex | undefined;
     if (normalizedHint !== undefined) {
-      if (naturalDirection) {
-        sink?.onPlanWinner(
-          'COLLECTION_SCAN',
-          undefined,
-          `Forced natural scan direction ${naturalDirection}`,
-        );
-        return { analysis, kind: 'scan' };
-      }
       if (isIdIndexHint(normalizedHint)) {
         await this.ensureIndexesLoaded();
         if (analysis.idLookup?.kind === 'values') {
@@ -1159,14 +1171,6 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
           contributed: false,
         },
       );
-    }
-    if (!hintedIndex && analysis.idLookup?.kind === 'values') {
-      const keys = [...new Set(
-        analysis.idLookup.values.map(value => this.id2key(value)),
-      )];
-      sink?.onPlanWinner('ID_LOOKUP');
-      sink?.onIndexPredicates({ _id: queryForIndex._id });
-      return { analysis, kind: 'idLookup', keys };
     }
     if (!hintedIndex && analysis.idLookup?.kind === 'regex') {
       const idRegex = analysis.idLookup.operand;
