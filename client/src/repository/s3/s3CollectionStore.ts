@@ -30,6 +30,7 @@ import {
 import { matchesDocument } from '../../client/search/queryFilter.js';
 import { QueryOptimizer } from '../../client/search/queryOptimizer.js';
 import { sort } from '../../util/sort.js';
+import { createDocumentComparator } from '../../util/sort.js';
 import { normalizeSengoId } from '../../util/bsonValue.js';
 import { DEFAULT_DOCUMENT_LOAD_CONCURRENCY } from './s3Concurrency.js';
 import {
@@ -419,9 +420,12 @@ class S3IndexCandidateKeyIterator extends CancellableIterator<string> {
 class S3AndCandidateKeyIterator extends CancellableIterator<string> {
   private readonly abortController = new AbortController();
   private activeEntries?: AsyncGenerator<IndexCandidate>;
-  private ids: string[] = [];
-  private position = 0;
   private prepared = false;
+  private restrictions: Set<string>[] = [];
+  private readonly seen = new Set<string>();
+  private seedCandidateCount = 0;
+  private seed?: S3AndCandidateSource;
+  private seedKeysRead = false;
 
   constructor(
     private readonly sources: S3AndCandidateSource[],
@@ -437,16 +441,27 @@ class S3AndCandidateKeyIterator extends CancellableIterator<string> {
 
   protected async readNext(): Promise<IteratorResult<string>> {
     if (!this.prepared) {
-      await this.prepareIntersection();
+      await this.prepareRestrictions();
       this.prepared = true;
     }
-    if (this.position >= this.ids.length) {
-      return { done: true, value: undefined };
+    while (this.activeEntries) {
+      const next = await this.activeEntries.next();
+      if (next.done) {
+        this.finishSeedRead();
+        return next;
+      }
+      this.seedCandidateCount++;
+      const id = next.value.id;
+      if (
+        this.seen.has(id) ||
+        !this.restrictions.every(ids => ids.has(id))
+      ) {
+        continue;
+      }
+      this.seen.add(id);
+      return { done: false, value: this.id2key(id) };
     }
-    return {
-      done: false,
-      value: this.id2key(this.ids[this.position++]),
-    };
+    return { done: true, value: undefined };
   }
 
   protected async onCancel(): Promise<void> {
@@ -454,12 +469,13 @@ class S3AndCandidateKeyIterator extends CancellableIterator<string> {
     const active = this.activeEntries;
     this.activeEntries = undefined;
     if (active) await active.return(undefined);
-    this.ids = [];
+    this.restrictions = [];
   }
 
-  private async prepareIntersection(): Promise<void> {
-    const sourceIds: Set<string>[] = [];
-    for (const source of this.sources) {
+  private async prepareRestrictions(): Promise<void> {
+    const [seed, ...restrictions] = this.sources;
+    this.seed = seed;
+    for (const source of restrictions) {
       if (this.abortController.signal.aborted) return;
       const ids = new Set<string>();
       let candidateCount = 0;
@@ -484,53 +500,230 @@ class S3AndCandidateKeyIterator extends CancellableIterator<string> {
         candidateCount,
         ids.size,
       );
-      sourceIds.push(ids);
+      this.restrictions.push(ids);
       if (ids.size === 0) {
-        this.ids = [];
+        this.activeEntries = undefined;
         return;
       }
     }
-    const [seed, ...restrictions] = sourceIds;
-    this.ids = Array.from(seed).filter(id =>
-      restrictions.every(ids => ids.has(id))
+    this.activeEntries = seed.index.iterateCandidatesForKeys(
+      seed.keys,
+      this.sink,
+      {
+        ...this.readOptions,
+        abortSignal: this.abortController.signal,
+      },
+    );
+  }
+
+  private finishSeedRead(): void {
+    if (this.seedKeysRead || !this.seed) return;
+    this.seedKeysRead = true;
+    this.activeEntries = undefined;
+    this.sink?.onIndexEntriesRead(
+      this.seed.index.name,
+      this.seed.keys.length,
+      this.seedCandidateCount,
+      this.seedCandidateCount,
     );
   }
 }
 
 class S3LogicalCandidateKeyIterator extends CancellableIterator<string> {
   private readonly abortController = new AbortController();
-  private activeLoad?: Promise<Set<string>>;
-  private keys: string[] = [];
-  private position = 0;
-  private prepared = false;
+  private readonly entries: AsyncGenerator<string, void, unknown>;
 
   constructor(
-    private readonly load: (signal: AbortSignal) => Promise<Set<string>>,
+    load: (signal: AbortSignal) => AsyncGenerator<string, void, unknown>,
     private readonly id2key: (id: string) => string,
   ) {
     super();
+    this.entries = load(this.abortController.signal);
   }
 
   protected async readNext(): Promise<IteratorResult<string>> {
-    if (!this.prepared) {
-      const load = this.load(this.abortController.signal);
-      this.activeLoad = load;
-      const ids = await load;
-      this.activeLoad = undefined;
-      this.keys = Array.from(ids, this.id2key);
-      this.prepared = true;
-    }
-    if (this.position >= this.keys.length) {
-      return { done: true, value: undefined };
-    }
-    return { done: false, value: this.keys[this.position++] };
+    const next = await this.entries.next();
+    return next.done
+      ? next
+      : { done: false, value: this.id2key(next.value) };
   }
 
   protected async onCancel(): Promise<void> {
     this.abortController.abort();
-    if (this.activeLoad) await Promise.allSettled([this.activeLoad]);
-    this.keys = [];
+    await this.entries.return(undefined);
   }
+}
+
+type S3OrderedHead<T> = {
+  source: AsyncIterator<string>;
+  document: WithId<T>;
+};
+
+class S3OrderedDocumentIterator<T> extends CancellableIterator<WithId<T>> {
+  private readonly sourceIterators: AsyncIterator<string>[];
+  private heads: S3OrderedHead<T>[] = [];
+  private pendingHead?: S3OrderedHead<T>;
+  private initialized = false;
+  private readonly seen = new Set<string>();
+  private readonly compare: (left: WithId<T>, right: WithId<T>) => number;
+  private readonly abortController = new AbortController();
+  private readonly activeLoads = new Set<Promise<WithId<T> | null>>();
+  private readonly loadedDocuments =
+    new Map<string, Promise<WithId<T> | null>>();
+  private readonly countedLoads = new Set<string>();
+  private loaded = 0;
+
+  constructor(
+    private readonly sources: CancellableAsyncIterable<string>[],
+    private readonly query: Record<string, any>,
+    sortSpec: NonNullable<FindOptions['sort']>,
+    private readonly loadDocument: (
+      key: string,
+      signal: AbortSignal,
+    ) => Promise<WithId<T> | null>,
+  ) {
+    super(sources);
+    this.sourceIterators = sources.map(source =>
+      source[Symbol.asyncIterator]()
+    );
+    this.compare = createDocumentComparator(sortSpec);
+  }
+
+  public override documentsLoaded(): number {
+    return this.loaded;
+  }
+
+  public override bufferedCount(): number {
+    return this.heads.length + (this.pendingHead ? 1 : 0);
+  }
+
+  protected async readNext(): Promise<IteratorResult<WithId<T>>> {
+    await this.refillPending();
+    if (!this.initialized) {
+      this.initialized = true;
+      const heads = await Promise.all(this.sourceIterators.map(source =>
+        this.advance(source)
+      ));
+      for (const head of heads) {
+        if (head) this.pushHead(head);
+      }
+    }
+
+    if (this.heads.length === 0) {
+      return { done: true, value: undefined };
+    }
+    const head = this.popHead()!;
+    const id = String(head.document._id);
+    this.pendingHead = head;
+    if (!this.seen.has(id)) {
+      this.seen.add(id);
+      return { done: false, value: head.document };
+    }
+    await this.refillPending();
+    return this.readNext();
+  }
+
+  protected async onCancel(reason: unknown): Promise<void> {
+    this.abortController.abort(reason);
+    this.heads = [];
+    this.pendingHead = undefined;
+    await Promise.allSettled([...this.activeLoads]);
+  }
+
+  private async refillPending(): Promise<void> {
+    const pending = this.pendingHead;
+    this.pendingHead = undefined;
+    if (!pending) return;
+    const replacement = await this.advance(pending.source);
+    if (replacement) this.pushHead(replacement);
+  }
+
+  private async advance(
+    source: AsyncIterator<string>,
+  ): Promise<S3OrderedHead<T> | undefined> {
+    while (!this.abortController.signal.aborted) {
+      const next = await source.next();
+      if (next.done) return undefined;
+      let load = this.loadedDocuments.get(next.value);
+      if (!load) {
+        load = this.loadDocument(next.value, this.abortController.signal);
+        this.loadedDocuments.set(next.value, load);
+        this.activeLoads.add(load);
+      }
+      let document: WithId<T> | null;
+      try {
+        document = await load;
+      } finally {
+        this.activeLoads.delete(load);
+      }
+      if (document) {
+        if (!this.countedLoads.has(next.value)) {
+          this.countedLoads.add(next.value);
+          this.loaded++;
+        }
+        if (
+          !matchesDocument(document, this.query) ||
+          this.seen.has(String(document._id))
+        ) {
+          continue;
+        }
+        return { source, document };
+      }
+    }
+    return undefined;
+  }
+
+  private pushHead(head: S3OrderedHead<T>): void {
+    this.heads.push(head);
+    let index = this.heads.length - 1;
+    while (index > 0) {
+      const parent = Math.floor((index - 1) / 2);
+      if (
+        this.compare(
+          this.heads[parent].document,
+          this.heads[index].document,
+        ) <= 0
+      ) {
+        break;
+      }
+      [this.heads[parent], this.heads[index]] =
+        [this.heads[index], this.heads[parent]];
+      index = parent;
+    }
+  }
+
+  private popHead(): S3OrderedHead<T> | undefined {
+    const first = this.heads[0];
+    const last = this.heads.pop();
+    if (!first || !last || this.heads.length === 0) return first;
+    this.heads[0] = last;
+    let index = 0;
+    while (true) {
+      const left = index * 2 + 1;
+      if (left >= this.heads.length) break;
+      const right = left + 1;
+      const child = right < this.heads.length &&
+        this.compare(
+          this.heads[right].document,
+          this.heads[left].document,
+        ) < 0
+          ? right
+          : left;
+      if (
+        this.compare(
+          this.heads[index].document,
+          this.heads[child].document,
+        ) <= 0
+      ) {
+        break;
+      }
+      [this.heads[index], this.heads[child]] =
+        [this.heads[child], this.heads[index]];
+      index = child;
+    }
+    return first;
+  }
+
 }
 
 export interface S3CollectionStoreOptions {
@@ -822,6 +1015,7 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
             classifiedTree,
             sink,
             readOptions,
+            options,
           );
       if (logical) {
         const sourceIndexes = this.logicalSourceIndexes(logical);
@@ -1190,12 +1384,13 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
     tree: S3CandidateQueryTree,
     sink: ExplainSink | undefined,
     readOptions: import('../index').CandidateReadOptions | undefined,
+    options?: FindOptions,
   ): Promise<S3ExecutableCandidateTree<T> | undefined> {
     if (tree.kind === 'unrestricted') return undefined;
     if (tree.kind === 'source') {
       const plan = await this.selectCandidatePlan(
         tree.query,
-        undefined,
+        options ? { sort: options.sort } : undefined,
         sink,
         readOptions,
       );
@@ -1214,6 +1409,7 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
         child,
         sink,
         readOptions,
+        options,
       );
       if (!executable) {
         if (tree.kind === 'or') return undefined;
@@ -1241,6 +1437,159 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
     return Array.from(new Set(
       tree.children.flatMap(child => this.logicalSourceIndexes(child)),
     ));
+  }
+
+  private indexPlanHasExactOrder(
+    plan: S3CandidatePlan<T>,
+    requestedSort?: FindOptions['sort'],
+  ): 'exact' | 'none' {
+    const sortFields = Object.keys(requestedSort ?? {});
+    if (sortFields.length !== 1 || !plan.index) return 'none';
+    if (sortFields[0] === '_id') {
+      return this.idOrderingUnsafe !== true && plan.prepared?.ordered
+        ? 'exact'
+        : 'none';
+    }
+    if (
+      plan.index.keys.length === 1 &&
+      sortFields[0] === plan.index.keys[0].field &&
+      !plan.index.finalFieldUnsafe
+    ) {
+      return 'exact';
+    }
+    if (
+      !plan.index.finalFieldUnsafe &&
+      (
+        plan.prepared?.ordered ||
+        plan.prepared?.orderedEntries
+      )
+    ) {
+      return 'exact';
+    }
+    return 'none';
+  }
+
+  private logicalTreeHasExactOrder(
+    tree: S3ExecutableCandidateTree<T>,
+    requestedSort: NonNullable<FindOptions['sort']>,
+  ): boolean {
+    if (tree.kind === 'source') {
+      return this.indexPlanHasExactOrder(
+        tree.plan,
+        requestedSort,
+      ) === 'exact';
+    }
+    if (tree.kind === 'or') {
+      return tree.children.length > 0 &&
+        tree.children.every(child =>
+          this.logicalTreeHasExactOrder(child, requestedSort)
+        );
+    }
+    return tree.children.length === 1 &&
+      this.logicalTreeHasExactOrder(tree.children[0], requestedSort);
+  }
+
+  private flattenExactOrderedLogicalBranches(
+    tree: S3ExecutableCandidateTree<T>,
+    requestedSort: NonNullable<FindOptions['sort']>,
+  ): S3CandidatePlan<T>[] | undefined {
+    if (tree.kind === 'source') {
+      return this.indexPlanHasExactOrder(tree.plan, requestedSort) === 'exact'
+        ? [tree.plan]
+        : undefined;
+    }
+    if (tree.kind === 'and' && tree.children.length !== 1) return undefined;
+    const branches = tree.children.flatMap(child =>
+      this.flattenExactOrderedLogicalBranches(child, requestedSort) ?? []
+    );
+    return branches.length === this.countExactOrderedLeaves(tree)
+      ? branches
+      : undefined;
+  }
+
+  private countExactOrderedLeaves(
+    tree: S3ExecutableCandidateTree<T>,
+  ): number {
+    if (tree.kind === 'source') return 1;
+    return tree.children.reduce(
+      (count, child) => count + this.countExactOrderedLeaves(child),
+      0,
+    );
+  }
+
+  private mergeOrderedCandidateSources(
+    plans: S3CandidatePlan<T>[],
+    query: Record<string, any>,
+    requestedSort: NonNullable<FindOptions['sort']>,
+    indexName?: string,
+    metadata?: CandidatePlanMetadata,
+  ): CancellableAsyncIterable<WithId<T>> {
+    const sources = plans.flatMap(plan =>
+      this.orderedKeySourcesForPlan(plan)
+    );
+    const iterator = new S3OrderedDocumentIterator(
+      sources,
+      query,
+      requestedSort,
+      (key, signal) => this.loadRecordByKey(key, signal),
+    );
+    return Object.assign(iterator, {
+      candidatePlanMetadata: () => metadata ?? ({
+        mode: 'indexLookup' as const,
+        canUseKeysAsResult: false,
+        indexName,
+        order: 'exact' as const,
+      }),
+    });
+  }
+
+  private mergeOrderedIdEntries(
+    entries: string[][],
+    query: Record<string, any>,
+    requestedSort: NonNullable<FindOptions['sort']>,
+    indexName: string,
+    sink?: ExplainSink,
+  ): CancellableAsyncIterable<WithId<T>> {
+    sink?.onSortLimit(
+      false,
+      false,
+      true,
+      'limit served by merging ordered index entries',
+    );
+    return this.mergeOrderedCandidateSources(
+      entries.map(ids => ({
+        analysis: QueryOptimizer.analyze({}),
+        kind: 'indexLookup',
+        candidateIds: ids,
+      } as S3CandidatePlan<T>)),
+      query,
+      requestedSort,
+      indexName,
+    );
+  }
+
+  private orderedKeySourcesForPlan(
+    plan: S3CandidatePlan<T>,
+  ): CancellableAsyncIterable<string>[] {
+    if (plan.prepared?.orderedEntries) {
+      return plan.prepared.orderedEntries.map(ids =>
+        toCancellableIterable(ids.map(id => this.id2key(id)))
+      );
+    }
+    if (plan.candidateIds) {
+      return [toCancellableIterable(
+        plan.candidateIds.map(id => this.id2key(id)),
+      )];
+    }
+    if (plan.index && plan.indexKeyValues) {
+      return [new S3IndexCandidateKeyIterator(
+        plan.index,
+        plan.indexKeyValues,
+        0,
+        id => this.id2key(id),
+      )];
+    }
+    return [];
   }
 
   private async selectAndCandidateSources(
@@ -1423,8 +1772,40 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
       if (plan.empty) return toCancellableIterable([]);
       if (plan.logicalSources) {
         const store = this;
+        const exactOrdered = options?.sort &&
+          store.logicalTreeHasExactOrder(
+            plan.logicalSources,
+            options.sort,
+          );
+        if (exactOrdered) {
+          const orderedBranches =
+            store.flattenExactOrderedLogicalBranches(
+              plan.logicalSources,
+              options.sort!,
+            );
+          if (orderedBranches) {
+            sink?.onSortLimit(
+              false,
+              false,
+              true,
+              'limit served by merging ordered candidate sources',
+            );
+            return store.mergeOrderedCandidateSources(
+              orderedBranches,
+              analysis.original,
+              options.sort!,
+              plan.index?.name,
+              {
+                mode: 'indexLookup',
+                canUseKeysAsResult: false,
+                indexName: plan.index?.name,
+                order: 'exact',
+              },
+            );
+          }
+        }
         const keys = new S3LogicalCandidateKeyIterator(
-          signal => store.loadLogicalCandidateIds(
+          signal => store.iterateLogicalCandidateIds(
             plan.logicalSources!,
             sink,
             readOptions,
@@ -1435,12 +1816,22 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
         return this.streamCandidates(
           keys,
           analysis.original,
-          undefined,
-          undefined,
+          !options?.sort &&
+          options?.limit !== undefined &&
+          options.limit > 0
+            ? options.limit
+            : undefined,
+          () => sink?.onSortLimit(
+            false,
+            false,
+            true,
+            'limit served after incremental filtering',
+          ),
           {
             mode: 'indexLookup',
             canUseKeysAsResult: false,
             indexName: plan.index?.name,
+            order: 'none',
           },
         );
       }
@@ -1550,6 +1941,12 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
             true,
             'limit served after incremental filtering',
           ),
+          {
+            mode: 'indexLookup',
+            canUseKeysAsResult: plan.canUseKeysAsResult === true,
+            indexName: index.name,
+            order: this.indexPlanHasExactOrder(plan, options?.sort),
+          },
         );
         return stream;
       }
@@ -1573,14 +1970,24 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
         const unsafeIdSort = this.idOrderingUnsafe === true &&
           sortFields.length === 1 &&
           sortFields[0] === '_id';
-        const orderedEntriesRequireMerge = options?.limit !== undefined &&
-          options.limit > 0 &&
-          options.sort &&
+        const orderedEntriesRequireMerge = options?.sort &&
           prepared.orderedEntries;
         if (
           orderedEntriesRequireMerge ||
           (hasSort && (!prepared.ordered || unsafeIdSort))
         ) {
+          if (
+            orderedEntriesRequireMerge &&
+            options?.sort
+          ) {
+            return this.mergeOrderedIdEntries(
+              prepared.orderedEntries!,
+              analysis.original,
+              options.sort,
+              index.name,
+              sink,
+            );
+          }
           return this.materializeCandidatePlan(
             plan,
             options,
@@ -1614,6 +2021,7 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
             mode: 'indexLookup',
             canUseKeysAsResult: plan.canUseKeysAsResult === true,
             indexName: index.name,
+            order: this.indexPlanHasExactOrder(plan, options?.sort),
           },
         );
     }
@@ -1629,6 +2037,166 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
       undefined,
       { mode: 'scan', canUseKeysAsResult: false },
     );
+  }
+
+  private async *iterateLogicalCandidateIds(
+    tree: S3ExecutableCandidateTree<T>,
+    sink: ExplainSink | undefined,
+    readOptions: import('../index').CandidateReadOptions | undefined,
+    signal: AbortSignal,
+  ): AsyncGenerator<string, void, unknown> {
+    if (signal.aborted) throw abortReason(signal);
+    if (tree.kind === 'source') {
+      yield* this.iterateCandidatePlanIds(
+        tree.plan,
+        sink,
+        readOptions,
+        signal,
+      );
+      return;
+    }
+
+    if (tree.kind === 'and') {
+      const seedIndex = 0;
+      const restrictions: Set<string>[] = [];
+      for (let index = 0; index < tree.children.length; index++) {
+        if (index === seedIndex) continue;
+        restrictions.push(await this.loadLogicalCandidateIds(
+          tree.children[index],
+          sink,
+          readOptions,
+          signal,
+        ));
+      }
+      const ids = new Set<string>();
+      let seedCount = 0;
+      for await (const id of this.iterateLogicalCandidateIds(
+        tree.children[seedIndex],
+        sink,
+        readOptions,
+        signal,
+      )) {
+        seedCount++;
+        if (
+          !ids.has(id) &&
+          restrictions.every(restriction => restriction.has(id))
+        ) {
+          ids.add(id);
+          yield id;
+        }
+      }
+      sink?.onCandidateComposition({
+        operation: 'intersection',
+        source: tree.unrestrictedBranches > 0
+          ? 'commonPredicate'
+          : 'intersectedIndexes',
+        branches: tree.branches,
+        unrestrictedBranches: tree.unrestrictedBranches,
+        inputCandidateIds: [seedCount, ...restrictions.map(set => set.size)],
+        candidateIds: ids.size,
+        sourceIndexes: this.logicalSourceIndexes(tree),
+      });
+      return;
+    }
+
+    const iterators = tree.children.map(child =>
+      this.iterateLogicalCandidateIds(
+        child,
+        sink,
+        readOptions,
+        signal,
+      )
+    );
+    const exhausted = new Set<number>();
+    const seen = new Set<string>();
+    const branchCounts = tree.children.map(() => 0);
+    try {
+      while (exhausted.size < iterators.length) {
+        for (let index = 0; index < iterators.length; index++) {
+          if (exhausted.has(index) || signal.aborted) continue;
+          const next = await iterators[index].next();
+          if (next.done) {
+            exhausted.add(index);
+            continue;
+          }
+          branchCounts[index]++;
+          if (!seen.has(next.value)) {
+            seen.add(next.value);
+            yield next.value;
+          }
+        }
+      }
+      sink?.onCandidateComposition({
+        operation: 'union',
+        source: tree.unrestrictedBranches > 0
+          ? 'commonPredicate'
+          : 'indexedBranches',
+        branches: tree.branches,
+        unrestrictedBranches: tree.unrestrictedBranches,
+        inputCandidateIds: branchCounts,
+        candidateIds: seen.size,
+        sourceIndexes: this.logicalSourceIndexes(tree),
+      });
+    } finally {
+      await Promise.allSettled(iterators.map(iterator =>
+        iterator.return(undefined)
+      ));
+    }
+  }
+
+  private async *iterateCandidatePlanIds(
+    plan: S3CandidatePlan<T>,
+    sink: ExplainSink | undefined,
+    readOptions: import('../index').CandidateReadOptions | undefined,
+    signal: AbortSignal,
+  ): AsyncGenerator<string, void, unknown> {
+    if (signal.aborted) throw abortReason(signal);
+    if (plan.kind === 'idLookup') {
+      const seen = new Set<string>();
+      for (const key of plan.keys ?? []) {
+        const id = key.slice(key.lastIndexOf('/data/') + 6, -5);
+        if (!seen.has(id)) {
+          seen.add(id);
+          yield id;
+        }
+      }
+      return;
+    }
+    if (plan.empty) return;
+    if (plan.candidateIds) {
+      yield* plan.candidateIds;
+      return;
+    }
+    if (plan.intersectionSources) {
+      const ids = await this.loadCandidatePlanIds(
+        plan,
+        sink,
+        readOptions,
+        signal,
+      );
+      for (const id of ids) yield id;
+      return;
+    }
+    const index = plan.index!;
+    for (const key of plan.indexKeyValues ?? []) {
+      if (signal.aborted) throw abortReason(signal);
+      let count = 0;
+      const entries = index.iterateCandidatesForKeys(
+        [key],
+        sink,
+        { ...readOptions, abortSignal: signal },
+      );
+      try {
+        for await (const candidate of entries) {
+          if (signal.aborted) throw abortReason(signal);
+          count++;
+          yield candidate.id;
+        }
+      } finally {
+        await entries.return(undefined);
+      }
+      sink?.onIndexEntriesRead(index.name, 1, count, count);
+    }
   }
 
   private async loadLogicalCandidateIds(
@@ -2015,6 +2583,14 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
       this.documentEtags.set(doc, result.ETag || '');
       return doc;
     } catch (err: any) {
+      if (
+        err?.name === 'NoSuchKey' ||
+        err?.name === 'NotFound' ||
+        err?.Code === 'NoSuchKey' ||
+        err?.Code === 'NotFound'
+      ) {
+        return null;
+      }
       if (err.name === 'TimeoutError' || err.name === 'NetworkingError' || /network|timeout|etimedout|econnrefused/i.test(err.message)) {
         throw new MongoNetworkError(err.message || 'Network error');
       }

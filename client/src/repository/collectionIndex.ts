@@ -779,7 +779,7 @@ export abstract class BaseCollectionIndex implements CollectionIndex {
     } else if (sortByStoredOrder && options!.sort![finalField] !== indexOrder) {
       filtered.reverse();
     }
-    const orderedEntries = canUseStoredOrder && entries.length > 1 && options?.limit !== undefined && options.limit > 0
+    const orderedEntries = canUseStoredOrder && entries.length > 1
       ? entries.map(entry => {
         const ids = entry.map(candidate => candidate.id);
         return options!.sort![finalField] === indexOrder ? ids : ids.reverse();
