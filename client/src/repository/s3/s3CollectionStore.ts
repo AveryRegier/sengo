@@ -61,6 +61,7 @@ import {
   type S3CandidateQueryTree,
   type S3ExecutableCandidateTree,
 } from './s3CandidatePlanSelection.js';
+import { hintCanSafelyContribute as canHintContribute } from '../plannerPolicy.js';
 
 type DocumentLoadResult<T> =
   | { document: WithId<T> | null }
@@ -1018,9 +1019,7 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
     query: Readonly<Record<string, any>>,
     options?: FindOptions,
   ): boolean {
-    if (index.canSatisfyQuery(query)) return true;
-    void options;
-    return index.unique && index.hasCompleteDocumentCoverage();
+    return canHintContribute(index, query, options);
   }
 
   private async selectCandidatePlan(

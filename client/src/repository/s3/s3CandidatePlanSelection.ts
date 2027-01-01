@@ -9,6 +9,11 @@ import { QueryOptimizer } from '../../client/search/queryOptimizer.js';
 import type { FindOptions, Hint } from '../../client/search/types.js';
 import type { CandidateReadOptions } from '../index.js';
 import { S3CollectionIndex } from './s3CollectionIndex.js';
+import {
+  comparePlannerEstimates,
+  comparePlannerIndexNames,
+  rankPlannerIndexes,
+} from '../plannerPolicy.js';
 
 export type S3CandidatePlan<T> = {
   analysis: ReturnType<typeof QueryOptimizer.analyze>;
@@ -104,69 +109,25 @@ export function rankCandidateIndexes(
   winner?: S3CollectionIndex;
   allStatsAvailable: boolean;
 } {
-  const candidates = [...indexes].map(index => {
-    const score = index.scoreForQuery(
-      query,
-      options,
-      undefined,
-      allowSortOnly,
-    );
-    return {
-      index,
-      score,
-      estimate: estimate(index, query),
-      exactWindow: score >= 10,
-      hinted: index === hintedIndex,
-    };
-  });
-  const eligible = candidates.filter(candidate => candidate.score > 0);
-  const allStatsAvailable = eligible.length > 1 &&
-    eligible.every(candidate =>
-      candidate.estimate?.documentGets !== undefined
-    );
-  eligible.sort((left, right) => {
-    if (left.exactWindow !== right.exactWindow) {
-      return left.exactWindow ? -1 : 1;
-    }
-    if (left.hinted !== right.hinted) return left.hinted ? -1 : 1;
-    if (allStatsAvailable) {
-      const difference = comparePlanEstimates(
-        left.estimate!,
-        right.estimate!,
-      );
-      if (difference !== 0) return difference;
-    }
-    if (left.score !== right.score) return right.score - left.score;
-    return compareIndexNames(left.index.name, right.index.name);
-  });
-  return {
-    candidates,
-    eligible,
-    winner: eligible[0]?.index,
-    allStatsAvailable,
-  };
+  return rankPlannerIndexes(
+    indexes,
+    query,
+    options,
+    estimate,
+    allowSortOnly,
+    hintedIndex,
+  );
 }
 
 export function comparePlanEstimates(
   left: PlanEstimate,
   right: PlanEstimate,
 ): number {
-  const leftDocuments = left.documentGets ?? Number.POSITIVE_INFINITY;
-  const rightDocuments = right.documentGets ?? Number.POSITIVE_INFINITY;
-  if (leftDocuments !== rightDocuments) {
-    return leftDocuments - rightDocuments;
-  }
-  if (left.indexEntryReads !== right.indexEntryReads) {
-    return left.indexEntryReads - right.indexEntryReads;
-  }
-  if (left.listOperations !== right.listOperations) {
-    return left.listOperations - right.listOperations;
-  }
-  return left.indexBytes - right.indexBytes;
+  return comparePlannerEstimates(left, right);
 }
 
 export function compareIndexNames(left: string, right: string): number {
-  return left < right ? -1 : left > right ? 1 : 0;
+  return comparePlannerIndexNames(left, right);
 }
 
 export class S3CandidateQueryComposer<T> {

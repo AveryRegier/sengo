@@ -14,6 +14,11 @@ import {
   normalizeIndexHint,
   resolveIndexHint,
 } from '../../client/search/hint.js';
+import {
+  hintCanSafelyContribute,
+  rankPlannerIndexes,
+  type PlannerEstimate,
+} from '../plannerPolicy.js';
 
 export class MemoryCollectionIndex extends BaseCollectionIndex implements CollectionIndex {
   private entries: Map<string, any> = new Map(); // Map from index key to IndexEntry
@@ -142,48 +147,34 @@ export class MemoryCollectionStore<T> implements CollectionStore<T> {
     allowSortOnly = true,
     hintedIndex?: MemoryCollectionIndex,
   ): MemoryCollectionIndex | undefined {
-    const candidates = [...this.indexes.values()].map(index => {
-      const score = index.scoreForQuery(
-        query,
-        options,
-        sink,
-        allowSortOnly,
-      );
+    const ranking = rankPlannerIndexes(
+      this.indexes.values(),
+      query,
+      options,
+      (index, indexQuery) => {
       const stats = index.stats;
-      const keys = score > 0 && !index.usesKeyEnumeration(query)
-        ? index.findKeysForQuery(query)
+        const keys = !index.usesKeyEnumeration(indexQuery)
+        ? index.findKeysForQuery(indexQuery)
         : [];
-      const candidateIds = stats && stats.entryCount > 0 &&
-        index.canSatisfyQuery(query)
-        ? keys.length * stats.membershipCount / stats.entryCount
-        : Number.POSITIVE_INFINITY;
-      return {
-        index,
-        score,
-        candidateIds,
-        exactWindow: score >= 10,
-        hinted: index === hintedIndex,
-      };
-    });
-    const eligible = candidates.filter(candidate => candidate.score > 0);
-    const rankByStats = eligible.length > 1 &&
-      eligible.every(candidate => Number.isFinite(candidate.candidateIds));
-    eligible.sort((left, right) => {
-      if (left.exactWindow !== right.exactWindow) {
-        return left.exactWindow ? -1 : 1;
-      }
-      if (left.hinted !== right.hinted) return left.hinted ? -1 : 1;
-      if (rankByStats && left.candidateIds !== right.candidateIds) {
-        return left.candidateIds - right.candidateIds;
-      }
-      if (left.score !== right.score) return right.score - left.score;
-      return left.index.name < right.index.name
-        ? -1
-        : left.index.name > right.index.name
-          ? 1
-          : 0;
-    });
-    return eligible[0]?.index;
+        const candidateIds = stats && stats.entryCount > 0 &&
+          index.canSatisfyQuery(indexQuery)
+          ? keys.length * stats.membershipCount / stats.entryCount
+          : Number.POSITIVE_INFINITY;
+        return Number.isFinite(candidateIds)
+          ? {
+              candidateIds,
+              documentGets: candidateIds,
+              indexEntryReads: keys.length,
+              listOperations: 0,
+              indexBytes: 0,
+            } satisfies PlannerEstimate
+          : undefined;
+      },
+      allowSortOnly,
+      hintedIndex,
+      sink,
+    );
+    return ranking.winner;
   }
 
   private async materializeCandidates(
@@ -206,34 +197,33 @@ export class MemoryCollectionStore<T> implements CollectionStore<T> {
       ? resolveIndexHint(normalizedHint!, this.indexes)
       : undefined;
     const hintCanContribute = hintedIndex !== undefined &&
-      (
-        hintedIndex.canSatisfyQuery(queryForIndex) ||
-        (
-          hintedIndex.unique &&
-          hintedIndex.hasCompleteDocumentCoverage() &&
-          (
-            Object.keys(options?.sort ?? {}).length === 0 ||
-            (
-              hintedIndex.keys.length === 1 &&
-              Object.keys(options?.sort ?? {}).length === 1 &&
-              Object.keys(options!.sort!)[0] ===
-                hintedIndex.keys[0].field
-            )
-          )
-        )
-      );
+      hintCanSafelyContribute(hintedIndex, queryForIndex, options);
     // Try to use an index if available
+    const rankedIndex = naturalDirection || idIndexHint
+      ? undefined
+      : this.findBestIndex(
+        queryForIndex,
+        options,
+        sink,
+        !analysis.hasResidual,
+        hintedIndex,
+      );
+    const rankedIndexHasExactWindow = rankedIndex !== undefined &&
+      rankedIndex.scoreForQuery(
+        queryForIndex,
+        options,
+        undefined,
+        !analysis.hasResidual,
+      ) >= 10;
     const index = naturalDirection || idIndexHint
       ? undefined
       : hintCanContribute
-        ? hintedIndex
-        : this.findBestIndex(
-          queryForIndex,
-          options,
-          sink,
-          !analysis.hasResidual,
-          undefined,
-        );
+        ? hintedIndex?.canSatisfyQuery(queryForIndex)
+          ? rankedIndex
+          : rankedIndexHasExactWindow
+            ? rankedIndex
+            : hintedIndex
+        : rankedIndex;
     if (index) {
       const indexKeys = await index.findKeysForQueryAsync(queryForIndex, sink, options);
       // If findKeysForQuery returns empty array, index can't be used (missing required fields)
