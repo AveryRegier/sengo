@@ -77,6 +77,14 @@ describe('index hints', () => {
     expect(namedExplain.queryPlanner.winningPlan.sourceIndexes)
       .toEqual(expect.arrayContaining(['name_1', 'cuisine_1']));
     expect(namedExplain.queryPlanner.winningPlan.hintContributed).toBe(true);
+    expect(namedExplain.queryPlanner.candidatePlans)
+      .toEqual(expect.arrayContaining([
+        expect.objectContaining({
+          indexName: 'name_1',
+          hinted: true,
+          contributed: true,
+        }),
+      ]));
   });
 
   it('forces an index from the find options', async () => {
@@ -202,6 +210,24 @@ describe('index hints', () => {
     expect(result.queryPlanner!.winningPlan.hintReason).toContain('could not');
   });
 
+  it('reports unusable hint facts on scan fallback and _id fallback', async () => {
+    const scan = await collection.find(
+      { $expr: { $eq: ['$name', 'missing'] } },
+      { hint: 'prepMinutes_1', explain: 'queryPlanner' },
+    );
+    const idFallback = await collection.find(
+      { cuisine: 'Italian' },
+      { hint: '_id_', explain: 'queryPlanner' },
+    );
+
+    expect(scan.queryPlanner!.winningPlan.stage).toBe('COLLECTION_SCAN');
+    expect(scan.queryPlanner!.winningPlan.hintedIndex).toBe('prepMinutes_1');
+    expect(scan.queryPlanner!.winningPlan.hintContributed).toBe(false);
+    expect(scan.queryPlanner!.winningPlan.hintReason).toContain('could not');
+    expect(idFallback.queryPlanner!.winningPlan.hintedIndex).toBe('_id_');
+    expect(idFallback.queryPlanner!.winningPlan.hintContributed).toBe(false);
+  });
+
   it('does not scan a non-unique sparse index as a candidate superset', async () => {
     await collection.insertOne({
       _id: 'r6',
@@ -237,6 +263,26 @@ describe('index hints', () => {
       .toEqual(expect.arrayContaining(['cuisine_1', 'prepMinutes_1']));
     expect(result.queryPlanner!.winningPlan.hintContributed).toBe(true);
     expect(documentFetches()).toHaveLength(3);
+  });
+
+  it('reports intersection companions inside logical OR trees', async () => {
+    const result = await collection.find(
+      {
+        $or: [
+          { cuisine: 'Italian', name: 'Risotto' },
+          { prepMinutes: 10 },
+        ],
+      },
+      { hint: 'name_1', explain: 'queryPlanner' },
+    );
+
+    expect(names(result.result!)).toEqual(['Gyoza', 'Risotto']);
+    expect(result.queryPlanner!.winningPlan.sourceIndexes)
+      .toEqual(expect.arrayContaining([
+        'name_1',
+        'cuisine_1',
+        'prepMinutes_1',
+      ]));
   });
 
   it('serves a reverse natural findOne with one list and one document GET', async () => {
