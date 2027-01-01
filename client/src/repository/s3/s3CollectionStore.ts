@@ -806,14 +806,16 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
         undefined,
         !analysis.hasResidual,
       );
-      const preserveLegacyPlan =
+      const preserveLegacyPlan = legacyIndex !== undefined && (
         this.hasFullyIndexableOr(query) ||
-        (legacyIndex !== undefined &&
+        (
           this.hasUnrestrictedOr(classifiedTree) &&
           (
             options?.limit !== undefined ||
             Object.keys(options?.sort ?? {}).length > 0
-          ));
+          )
+        )
+      );
       const logical = preserveLegacyPlan
         ? undefined
         : await this.buildExecutableCandidateTree(

@@ -1004,6 +1004,7 @@ describe('query optimizer S3 scenario contract', () => {
     expect(result.result?.map(document => document._id).sort()).toEqual(
       wanted.map(document => document._id).sort(),
     );
+    expect(result.result).toHaveLength(4);
     expect(actualMetrics).toMatchObject({
       documentGets: 96,
       indexReads: 2,
@@ -1017,6 +1018,19 @@ describe('query optimizer S3 scenario contract', () => {
     expect(result.executionStats?.stage).toBe('INDEX_LOOKUP');
     expect(result.executionStats?.candidateIds).toBe(108);
     expect(result.executionStats?.uniqueCandidateIds).toBe(108);
+    expect(result.executionStats?.expressionStats).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          field: '$or',
+          appliedAt: 'index',
+        }),
+        expect.objectContaining({
+          field: '$or',
+          appliedAt: 'postLoad',
+          indexEffect: { kind: 'none' },
+        }),
+      ]),
+    );
     expect(result.executionStats?.candidateCompositions).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
@@ -1031,6 +1045,12 @@ describe('query optimizer S3 scenario contract', () => {
           candidateIds: 96,
         }),
       ]),
+    );
+    report(
+      'AND indexed OR with unindexed OR',
+      actualMetrics,
+      result.executionStats?.candidateIds ?? 0,
+      result.result?.length ?? 0,
     );
   });
 
