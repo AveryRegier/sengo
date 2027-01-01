@@ -11,6 +11,7 @@ export class S3BucketSimulator {
   private accessLog: string[] = [];
   private indexAccessLog: { key: string; command: string }[] = [];
   private documentAccessLog: { key: string; command: string }[] = [];
+  private listAccessLog: { prefix: string }[] = [];
   private getObjectCallCount: Record<string, number> = {};
   private etags: Record<string, string> = {}; // Store ETags for each file
 
@@ -247,6 +248,7 @@ export class S3BucketSimulator {
     this.accessLog = [];
     this.indexAccessLog = [];
     this.documentAccessLog = [];
+    this.listAccessLog = [];
     this.getObjectCallCount = {};
   }
 
@@ -254,6 +256,7 @@ export class S3BucketSimulator {
     this.accessLog = [];
     this.indexAccessLog = [];
     this.documentAccessLog = [];
+    this.listAccessLog = [];
   }
 
   getAccessLog() {
@@ -270,6 +273,31 @@ export class S3BucketSimulator {
 
   getIndexAccessLogDetailed() {
     return [...this.indexAccessLog];
+  }
+
+  getDocumentGets() {
+    return this.documentAccessLog.filter(entry =>
+      entry.command === 'getObject'
+    );
+  }
+
+  getIndexEntryGets() {
+    return this.indexAccessLog.filter(entry =>
+      entry.command === 'getObject' &&
+      entry.key.slice(entry.key.indexOf('/indices/') + '/indices/'.length)
+        .includes('/')
+    );
+  }
+
+  getCollectionListRequests(collectionName?: string) {
+    return this.listAccessLog.filter(entry =>
+      !collectionName ||
+      entry.prefix.startsWith(`${collectionName}/data/`)
+    );
+  }
+
+  getListObjectsLog() {
+    return [...this.listAccessLog];
   }
 
   /**
@@ -296,6 +324,7 @@ export class S3BucketSimulator {
    */
   listObjectsV2(prefixOrCmd: string | any = ''): { Contents: { Key: string; ETag: string }[] } {
     const prefix = typeof prefixOrCmd === 'string' ? prefixOrCmd : S3BucketSimulator.extractPrefix(prefixOrCmd);
+    this.listAccessLog.push({ prefix });
     const keys = this.listObjects(prefix);
     return { Contents: keys.map(Key => ({ Key, ETag: this.etags[Key] })) }; // Include ETags in the response
   }

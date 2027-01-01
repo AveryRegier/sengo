@@ -64,7 +64,7 @@ describe('persisted statistics plan selection', () => {
   }
 
   function collectionLists(): number {
-    return countCollectionListRequests(simulator);
+    return countCollectionListRequests(simulator, undefined, 'ranked-plans');
   }
 
   it('uses the same statistics for ranking and explain after live stats change', async () => {

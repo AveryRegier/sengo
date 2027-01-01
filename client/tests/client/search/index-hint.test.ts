@@ -515,7 +515,7 @@ describe('index hints', () => {
   it.each([
     { name: 'index name', hint: 'missing_index' },
     { name: 'index pattern', hint: { prepMinutes: -1 } },
-  ])('rejects $name hints that do not identify an existing index', async ({ hint }) => {
+  ])('rejects hints that do not identify an existing index: $name', async ({ hint }) => {
     const result = collection.find({}, { hint }).toArray();
 
     await expect(result).rejects.toBeInstanceOf(MongoServerError);

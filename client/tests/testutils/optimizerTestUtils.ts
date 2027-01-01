@@ -4,14 +4,13 @@ import type { SengoCollection } from '../../src/client/collection';
 import type { S3BucketSimulator } from '../repository/s3/S3BucketSimulator';
 
 export function countDocumentGets(simulator: S3BucketSimulator): number {
-  return simulator.getLogs().filter(log =>
-    log.command === 'getObject' && log.key.includes('/data/')
-  ).length;
+  return simulator.getDocumentGets().length;
 }
 
 export function countCollectionListRequests(
   simulator: S3BucketSimulator,
   requests?: Array<{ name: string; prefix?: string }>,
+  collectionName?: string,
 ): number {
   if (requests) {
     return requests.filter(request =>
@@ -19,15 +18,11 @@ export function countCollectionListRequests(
       request.prefix?.includes('/data/')
     ).length;
   }
-  return 0;
+  return simulator.getCollectionListRequests(collectionName).length;
 }
 
 export function countIndexEntryGets(simulator: S3BucketSimulator): number {
-  return simulator.getLogs().filter(log =>
-    log.command === 'getObject' &&
-    log.key.includes('/indices/') &&
-    log.key.slice(log.key.indexOf('/indices/') + '/indices/'.length).includes('/')
-  ).length;
+  return simulator.getIndexEntryGets().length;
 }
 
 export function replaceIndexMetadata(

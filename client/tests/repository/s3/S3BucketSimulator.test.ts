@@ -48,4 +48,20 @@ describe('S3BucketSimulator conditional operations', () => {
     const sim = new S3BucketSimulator();
     expect(sim.deleteObject('missing')).toEqual({ DeleteMarker: false });
   });
+
+  it('provides focused document, index-entry, and collection-list access helpers', () => {
+    const sim = new S3BucketSimulator();
+    sim.putObject('ranked-plans/data/a.json', '{}');
+    sim.putObject('ranked-plans/indices/kind_1/a.json', '["a"]');
+    sim.putObject('other/data/b.json', '{}');
+
+    sim.getObject('ranked-plans/data/a.json');
+    sim.getObject('ranked-plans/indices/kind_1/a.json');
+    sim.listObjectsV2('ranked-plans/data/');
+
+    expect(sim.getDocumentGets()).toHaveLength(1);
+    expect(sim.getIndexEntryGets()).toHaveLength(1);
+    expect(sim.getCollectionListRequests('ranked-plans')).toHaveLength(1);
+    expect(sim.getCollectionListRequests('other')).toHaveLength(0);
+  });
 });
