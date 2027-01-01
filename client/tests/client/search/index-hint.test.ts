@@ -116,6 +116,26 @@ describe('index hints', () => {
     expect(documentFetches()).toHaveLength(1);
   });
 
+  it('keeps exact sort and limit plans ahead of hinted sources', async () => {
+    const result = await collection.find(
+      { cuisine: 'Italian' },
+      {
+        hint: 'name_1',
+        sort: { prepMinutes: -1 },
+        limit: 1,
+        explain: 'executionStats',
+      },
+    );
+
+    expect(names(result.result!)).toEqual(['Pasta']);
+    expect(documentFetches()).toHaveLength(1);
+    expect(result.queryPlanner!.winningPlan.indexName)
+      .toBe('cuisine_1_prepMinutes_-1');
+    expect(result.queryPlanner!.winningPlan.hintContributed).toBe(false);
+    expect(result.queryPlanner!.winningPlan.hintReason)
+      .toContain('exact-window');
+  });
+
   it('uses the built-in _id index from its name or key pattern', async () => {
     const byName = await collection.findOne({}, {
       hint: '_id_',
@@ -161,6 +181,25 @@ describe('index hints', () => {
     expect(result.result?.[0]?.name).toBe('Two');
     expect(result.queryPlanner!.winningPlan.indexName).toBe('_id_');
     expect(result.executionStats!.documentsLoaded).toBe(7);
+  });
+
+  it('reports a hinted _id regex lookup as a contributing source', async () => {
+    const result = await collection.find(
+      { _id: /^r/ as any },
+      { hint: '_id_', explain: 'allPlansExecution' },
+    );
+
+    expect(result.result).toHaveLength(5);
+    expect(result.queryPlanner!.winningPlan.hintedIndex).toBe('_id_');
+    expect(result.queryPlanner!.winningPlan.hintContributed).toBe(true);
+    expect(result.queryPlanner!.candidatePlans)
+      .toEqual(expect.arrayContaining([
+        expect.objectContaining({
+          indexName: '_id_',
+          hinted: true,
+          contributed: true,
+        }),
+      ]));
   });
 
   it('supports natural forward and reverse collection scans', async () => {
@@ -283,6 +322,23 @@ describe('index hints', () => {
         'cuisine_1',
         'prepMinutes_1',
       ]));
+  });
+
+  it('anchors a safe full unique source for an otherwise unindexed OR branch', async () => {
+    const result = await collection.find(
+      {
+        $or: [
+          { cuisine: 'Italian' },
+          { $expr: { $eq: ['$prepMinutes', 20] } },
+        ],
+      },
+      { hint: 'name_1', explain: 'executionStats' },
+    );
+
+    expect(names(result.result!)).toEqual(['Pasta', 'Ramen', 'Risotto']);
+    expect(result.queryPlanner!.winningPlan.sourceIndexes)
+      .toEqual(expect.arrayContaining(['name_1', 'cuisine_1']));
+    expect(result.queryPlanner!.winningPlan.hintContributed).toBe(true);
   });
 
   it('serves a reverse natural findOne with one list and one document GET', async () => {

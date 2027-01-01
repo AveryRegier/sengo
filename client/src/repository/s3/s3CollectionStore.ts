@@ -1090,6 +1090,16 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
     return left < right ? -1 : left > right ? 1 : 0;
   }
 
+  private hintCanSafelyContribute(
+    index: S3CollectionIndex,
+    query: Readonly<Record<string, any>>,
+    options?: FindOptions,
+  ): boolean {
+    if (index.canSatisfyQuery(query)) return true;
+    void options;
+    return index.unique && index.hasCompleteDocumentCoverage();
+  }
+
   private async selectCandidatePlan(
     query: Record<string, any>,
     options?: FindOptions,
@@ -1122,6 +1132,22 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
             hintedIndex: '_id_',
             hintContributed: true,
           });
+          sink?.onPlanEstimate(
+            '_id_',
+            {
+              candidateIds: keys.length,
+              documentGets: keys.length,
+              indexEntryReads: 0,
+              listOperations: 0,
+              indexBytes: 0,
+            },
+            true,
+            {
+              hinted: true,
+              contributed: true,
+              note: 'hinted _id lookup uses direct object keys',
+            },
+          );
           sink?.onIndexPredicates({ _id: queryForIndex._id });
           return {
             analysis,
@@ -1139,6 +1165,16 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
             hintedIndex: '_id_',
             hintContributed: true,
           });
+          sink?.onPlanEstimate(
+            '_id_',
+            undefined,
+            true,
+            {
+              hinted: true,
+              contributed: true,
+              note: 'hinted _id order uses data-key scanning',
+            },
+          );
           return {
             analysis,
             kind: 'scan',
@@ -1156,6 +1192,26 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
     }
     const hintedIndexName = hintedIndex?.name ??
       (normalizedHint && isIdIndexHint(normalizedHint) ? '_id_' : undefined);
+    const hintedIndexWasSafe = hintedIndex !== undefined &&
+      this.hintCanSafelyContribute(hintedIndex, queryForIndex, options);
+    const hintedIndexNonContributionReason = hintedIndexName
+      ? hintedIndexWasSafe
+        ? 'hinted index deferred to a higher-priority exact-window plan'
+        : 'hinted index could not safely restrict this query'
+      : undefined;
+    if (hintedIndexName === '_id_') {
+      sink?.onPlanEstimate(
+        '_id_',
+        undefined,
+        false,
+        {
+          reason: 'noUsableIndexKeysFromQuery',
+          note: hintedIndexNonContributionReason,
+          hinted: true,
+          contributed: false,
+        },
+      );
+    }
     if (!hintedIndex && analysis.idLookup?.kind === 'values') {
       const keys = [...new Set(
         analysis.idLookup.values.map(value => this.id2key(value)),
@@ -1174,15 +1230,52 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
           idRegex,
         )
       );
-      sink?.onPlanWinner('ID_LOOKUP');
+      const idHint = hintedIndexName === '_id_';
+      sink?.onPlanWinner(
+        'ID_LOOKUP',
+        idHint ? '_id_' : undefined,
+        undefined,
+        undefined,
+        {
+          sourceIndexes: ['_id_'],
+          hintedIndex: hintedIndexName,
+          hintContributed: idHint,
+          hintReason: hintedIndexName && !idHint
+            ? hintedIndexNonContributionReason
+            : undefined,
+        },
+      );
+      if (idHint) {
+        sink?.onPlanEstimate(
+          '_id_',
+          undefined,
+          true,
+          {
+            hinted: true,
+            contributed: true,
+            note: 'hinted _id regex uses a data-key listing',
+          },
+        );
+      }
       sink?.onIndexPredicates({ _id: queryForIndex._id });
-      return { analysis, kind: 'idLookup', keys };
+      return {
+        analysis,
+        kind: 'idLookup',
+        keys,
+        sourceIndexes: ['_id_'],
+        hintedIndex: hintedIndexName,
+        hintContributed: idHint,
+      };
     }
 
     await this.ensureIndexesLoaded();
     if (this.containsOr(query)) {
       const candidateTree = this.buildCandidateQueryTree(query);
-      const classifiedTree = this.classifyCandidateQueryTree(candidateTree);
+      const classifiedTree = this.classifyCandidateQueryTree(
+        candidateTree,
+        hintedIndex,
+        options,
+      );
       const legacyIndex = this.findBestIndex(
         queryForIndex,
         options,
@@ -1283,35 +1376,31 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
     }
 
     const hintCanContribute = hintedIndex !== undefined &&
-      (
-        hintedIndex.canSatisfyQuery(queryForIndex) ||
-        (
-          hintedIndex.unique &&
-          hintedIndex.hasCompleteDocumentCoverage() &&
-          (
-            Object.keys(options?.sort ?? {}).length === 0 ||
-            (
-              hintedIndex.keys.length === 1 &&
-              Object.keys(options?.sort ?? {}).length === 1 &&
-              Object.keys(options!.sort!)[0] ===
-                hintedIndex.keys[0].field &&
-              !hintedIndex.finalFieldUnsafe
-            )
-          )
-        )
+      this.hintCanSafelyContribute(
+        hintedIndex,
+        queryForIndex,
+        options,
       );
     const rankedIndex = this.findBestIndex(
       queryForIndex,
       options,
       sink,
       !analysis.hasResidual,
-      hintCanContribute &&
-        hintedIndex?.canSatisfyQuery(queryForIndex)
-        ? hintedIndex
-        : undefined,
+      hintedIndex,
     );
+    const rankedIndexHasExactWindow = rankedIndex !== undefined &&
+      rankedIndex.scoreForQuery(
+        queryForIndex,
+        options,
+        undefined,
+        !analysis.hasResidual,
+      ) >= 10;
     const index = hintCanContribute
-      ? hintedIndex
+      ? hintedIndex?.canSatisfyQuery(queryForIndex)
+        ? rankedIndex
+        : rankedIndexHasExactWindow
+          ? rankedIndex
+          : hintedIndex
       : rankedIndex;
     if (
       index !== undefined &&
@@ -1341,7 +1430,7 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
           hintedIndex: hintedIndexName,
           hintContributed: false,
           hintReason: hintedIndexName
-            ? 'hinted index could not safely restrict this query'
+            ? hintedIndexNonContributionReason
             : undefined,
         },
       );
@@ -1352,7 +1441,7 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
         hintedIndex: hintedIndexName,
         hintContributed: false,
         hintReason: hintedIndexName
-          ? 'hinted index could not safely restrict this query'
+          ? hintedIndexNonContributionReason
           : undefined,
       };
     }
@@ -1411,7 +1500,7 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
           hintedIndex: hintedIndexName,
           hintContributed,
           hintReason: hintedIndexName && !hintContributed
-            ? 'hinted index could not safely restrict this query'
+            ? hintedIndexNonContributionReason
             : undefined,
         },
       );
@@ -1440,7 +1529,7 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
         hintedIndex: hintedIndexName,
         hintContributed,
         hintReason: hintedIndexName && !hintContributed
-          ? 'hinted index could not safely restrict this query'
+          ? hintedIndexNonContributionReason
           : undefined,
       };
     }
@@ -1464,7 +1553,7 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
           hintedIndex: hintedIndexName,
           hintContributed: hintedIndex === index,
           hintReason: hintedIndexName && hintedIndex !== index
-            ? 'hinted index could not safely restrict this query'
+            ? hintedIndexNonContributionReason
             : undefined,
         },
       );
@@ -1493,7 +1582,7 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
           hintedIndex: hintedIndexName,
           hintContributed: false,
           hintReason: hintedIndexName
-            ? 'hinted index could not safely restrict this query'
+            ? hintedIndexNonContributionReason
             : undefined,
         },
       );
@@ -1549,7 +1638,7 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
           hintedIndex: hintedIndexName,
           hintContributed,
           hintReason: hintedIndexName && !hintContributed
-            ? 'hinted index could not safely restrict this query'
+            ? hintedIndexNonContributionReason
             : undefined,
         },
       );
@@ -1613,7 +1702,7 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
         hintedIndex: hintedIndexName,
         hintContributed,
         hintReason: hintedIndexName && !hintContributed
-          ? 'hinted index could not safely restrict this query'
+          ? hintedIndexNonContributionReason
           : undefined,
       },
     );
@@ -1740,10 +1829,7 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
           ),
         });
       } else if (field.startsWith('$')) {
-        children.push({
-          kind: 'unrestricted',
-          reason: `${field} has no candidate source`,
-        });
+        children.push({ kind: 'source', query: { [field]: value } });
       } else {
         directFields[field] = value;
       }
@@ -1760,23 +1846,34 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
 
   private classifyCandidateQueryTree(
     tree: S3CandidateQueryTree,
+    hintedIndex?: S3CollectionIndex,
+    options?: FindOptions,
   ): S3CandidateQueryTree {
     if (tree.kind === 'source') {
       const analysis = QueryOptimizer.analyze(tree.query);
       if (analysis.idLookup) return tree;
-      return this.findBestIndex(
+      const normalIndex = this.findBestIndex(
         analysis.indexQuery,
         undefined,
         undefined,
         false,
-      )
+      );
+      return normalIndex ||
+        (
+          hintedIndex &&
+          this.hintCanSafelyContribute(
+            hintedIndex,
+            analysis.indexQuery,
+            options,
+          )
+        )
         ? tree
         : { kind: 'unrestricted', reason: 'no index source for branch' };
     }
     if (tree.kind === 'unrestricted') return tree;
 
     const children = tree.children.map(child =>
-      this.classifyCandidateQueryTree(child)
+      this.classifyCandidateQueryTree(child, hintedIndex, options)
     );
     if (tree.kind === 'or') {
       return children.some(child => child.kind === 'unrestricted')
@@ -1815,12 +1912,18 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
           ? resolveIndexHint(normalizedHint, this.loadedIndexes)
           : undefined;
       const branchAnalysis = QueryOptimizer.analyze(tree.query);
+      const branchHintCanContribute = branchHint !== undefined &&
+        this.hintCanSafelyContribute(
+          branchHint,
+          branchAnalysis.indexQuery,
+          options,
+        );
       const plan = await this.selectCandidatePlan(
         tree.query,
         options
           ? {
               sort: options.sort,
-              ...(branchHint?.canSatisfyQuery(branchAnalysis.indexQuery)
+              ...(branchHintCanContribute
                 ? { hint: options.hint }
                 : {}),
             }
