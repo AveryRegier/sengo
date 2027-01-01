@@ -49,8 +49,18 @@ import {
   isIdIndexHint,
   naturalHintDirection,
   normalizeIndexHint,
-  resolveIndexHint,
 } from '../../client/search/hint.js';
+import {
+  compareIndexNames,
+  comparePlanEstimates,
+  rankCandidateIndexes,
+  resolvePlanHint,
+  S3CandidateQueryComposer,
+  type S3AndCandidateSource,
+  type S3CandidatePlan,
+  type S3CandidateQueryTree,
+  type S3ExecutableCandidateTree,
+} from './s3CandidatePlanSelection.js';
 
 type DocumentLoadResult<T> =
   | { document: WithId<T> | null }
@@ -62,54 +72,6 @@ type S3KeyPage = {
   IsTruncated?: boolean;
   NextContinuationToken?: string;
 };
-
-type S3CandidatePlan<T> = {
-  analysis: ReturnType<typeof QueryOptimizer.analyze>;
-  kind: 'idLookup' | 'indexLookup' | 'scan';
-  keys?: string[];
-  index?: S3CollectionIndex;
-  indexKeyValues?: string[];
-  candidates?: Awaited<ReturnType<S3CollectionIndex['findCandidatesForKeys']>>;
-  prepared?: ReturnType<S3CollectionIndex['prepareCandidates']>;
-  candidateIds?: string[];
-  candidateLimit?: number;
-  canSkipCandidates?: boolean;
-  candidateSkip?: number;
-  canUseKeysAsResult?: boolean;
-  empty?: boolean;
-  streamIndexCandidates?: boolean;
-  intersectionSources?: S3AndCandidateSource[];
-  logicalSources?: S3ExecutableCandidateTree<T>;
-  scanDirection?: 1 | -1;
-  indexName?: string;
-  sourceIndexes?: string[];
-  estimate?: PlanEstimate;
-  hintedIndex?: string;
-  hintContributed?: boolean;
-  hintReason?: string;
-};
-
-type S3AndCandidateSource = {
-  index: S3CollectionIndex;
-  keys: string[];
-  estimate: number;
-  predicates: Record<string, unknown>;
-  effectContext: import('../../client/search/expr/predicate/operator').SelectedIndexEffectContext;
-};
-
-type S3CandidateQueryTree =
-  | { kind: 'source'; query: Record<string, any> }
-  | { kind: 'and' | 'or'; children: S3CandidateQueryTree[] }
-  | { kind: 'unrestricted'; reason: string };
-
-type S3ExecutableCandidateTree<T> =
-  | { kind: 'source'; plan: S3CandidatePlan<T> }
-  | {
-      kind: 'and' | 'or';
-      children: S3ExecutableCandidateTree<T>[];
-      branches: number;
-      unrestrictedBranches: number;
-    };
 
 class S3KeyIterator extends CancellableIterator<string> {
   private readonly seenTokens = new Set<string>();
@@ -965,24 +927,16 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
     allowSortOnly = true,
     hintedIndex?: S3CollectionIndex,
   ): S3CollectionIndex | undefined {
-    const candidates = [...this.loadedIndexes.values()].map(index => {
-      const score = index.scoreForQuery(
-        query,
-        options,
-        undefined,
-        allowSortOnly,
-      );
-      return {
-        index,
-        score,
-        estimate: this.estimateIndexPlan(index, query),
-        exactWindow: score >= 10,
-        hinted: index === hintedIndex,
-      };
-    });
-    const eligible = candidates.filter(candidate => candidate.score > 0);
-    if (eligible.length === 0) {
-      for (const candidate of candidates) {
+    const ranking = rankCandidateIndexes(
+      this.loadedIndexes.values(),
+      query,
+      options,
+      (index, indexQuery) => this.estimateIndexPlan(index, indexQuery),
+      allowSortOnly,
+      hintedIndex,
+    );
+    if (ranking.eligible.length === 0) {
+      for (const candidate of ranking.candidates) {
         sink?.onPlanEstimate(
           candidate.index.name,
           candidate.estimate,
@@ -996,28 +950,8 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
       return undefined;
     }
 
-    const allStatsAvailable = eligible.length > 1 &&
-      eligible.every(candidate =>
-        candidate.estimate?.documentGets !== undefined
-      );
-    eligible.sort((left, right) => {
-      if (left.exactWindow !== right.exactWindow) {
-        return left.exactWindow ? -1 : 1;
-      }
-      if (left.hinted !== right.hinted) return left.hinted ? -1 : 1;
-      if (allStatsAvailable) {
-        const costDifference = this.comparePlanEstimates(
-          left.estimate!,
-          right.estimate!,
-        );
-        if (costDifference !== 0) return costDifference;
-      }
-      if (left.score !== right.score) return right.score - left.score;
-      return this.compareIndexNames(left.index.name, right.index.name);
-    });
-
-    const winner = eligible[0].index;
-    for (const candidate of candidates) {
+    const winner = ranking.winner!;
+    for (const candidate of ranking.candidates) {
       const accepted = candidate.index === winner;
       sink?.onPlanEstimate(
         candidate.index.name,
@@ -1028,7 +962,7 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
           contributed: candidate.hinted,
           note: candidate.hinted
             ? 'hinted index anchored safe source selection'
-            : allStatsAvailable
+            : ranking.allStatsAvailable
               ? 'selected by estimated S3 cost'
               : 'selected deterministically from safe index candidates',
         } : {
@@ -1072,22 +1006,11 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
     left: PlanEstimate,
     right: PlanEstimate,
   ): number {
-    const leftDocuments = left.documentGets ?? Number.POSITIVE_INFINITY;
-    const rightDocuments = right.documentGets ?? Number.POSITIVE_INFINITY;
-    if (leftDocuments !== rightDocuments) {
-      return leftDocuments - rightDocuments;
-    }
-    if (left.indexEntryReads !== right.indexEntryReads) {
-      return left.indexEntryReads - right.indexEntryReads;
-    }
-    if (left.listOperations !== right.listOperations) {
-      return left.listOperations - right.listOperations;
-    }
-    return left.indexBytes - right.indexBytes;
+    return comparePlanEstimates(left, right);
   }
 
   private compareIndexNames(left: string, right: string): number {
-    return left < right ? -1 : left > right ? 1 : 0;
+    return compareIndexNames(left, right);
   }
 
   private hintCanSafelyContribute(
@@ -1187,7 +1110,10 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
         }
       } else {
         await this.ensureIndexesLoaded();
-        hintedIndex = resolveIndexHint(normalizedHint, this.loadedIndexes);
+        hintedIndex = resolvePlanHint(
+          normalizedHint,
+          this.loadedIndexes,
+        ).index;
       }
     }
     const hintedIndexName = hintedIndex?.name ??
@@ -1534,11 +1460,46 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
       };
     }
 
+    return this.discoverIndexCandidatePlan({
+      analysis,
+      queryForIndex,
+      index,
+      options,
+      sink,
+      readOptions,
+      hintedIndex,
+      hintedIndexName,
+      hintedIndexNonContributionReason,
+    });
+  }
+
+  private async discoverIndexCandidatePlan(options: {
+    analysis: ReturnType<typeof QueryOptimizer.analyze>;
+    queryForIndex: Readonly<Record<string, any>>;
+    index: S3CollectionIndex;
+    options?: FindOptions;
+    sink?: ExplainSink;
+    readOptions?: CandidateReadOptions;
+    hintedIndex?: S3CollectionIndex;
+    hintedIndexName?: string;
+    hintedIndexNonContributionReason?: string;
+  }): Promise<S3CandidatePlan<T>> {
+    const {
+      analysis,
+      queryForIndex,
+      index,
+      options: findOptions,
+      sink,
+      readOptions,
+      hintedIndex,
+      hintedIndexName,
+      hintedIndexNonContributionReason,
+    } = options;
     const indexLookupStartedAtMs = Date.now();
     const indexKeyValues = await index.findKeysForQueryAsync(
       queryForIndex,
       sink,
-      options,
+      findOptions,
     );
     if (indexKeyValues.length === 0 && index.usesKeyEnumeration(queryForIndex)) {
       sink?.onIndexKeys(index.name, 0);
@@ -1595,7 +1556,7 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
       };
     }
 
-    const sortFields = Object.keys(options?.sort ?? {});
+    const sortFields = Object.keys(findOptions?.sort ?? {});
     const sortedSingleIndex = index.keys.length === 1 &&
       sortFields.length === 1 &&
       sortFields[0] === index.keys[0].field &&
@@ -1613,7 +1574,7 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
       );
     if (streamIndexCandidates) {
       const finalFieldFiltered = false;
-      const candidateSkip = options?.skip ?? 0;
+      const candidateSkip = findOptions?.skip ?? 0;
       const canSkipCandidates = candidateSkip > 0 &&
         !analysis.hasResidual &&
         QueryOptimizer.hasExactIndexProof(
@@ -1624,7 +1585,7 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
             finalFieldFiltered,
           ),
         );
-      if (canSkipCandidates && options) options.skip = 0;
+      if (canSkipCandidates && findOptions) findOptions.skip = 0;
       const estimate = this.estimateIndexPlan(index, queryForIndex);
       const hintContributed = hintedIndex === index;
       sink?.onPlanWinner(
@@ -1651,9 +1612,9 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
         kind: 'indexLookup',
         index,
         indexKeyValues,
-        candidateLimit: options?.limit !== undefined && options.limit > 0
-          ? options.limit - (canSkipCandidates ? candidateSkip : 0)
-          : options?.limit,
+        candidateLimit: findOptions?.limit !== undefined && findOptions.limit > 0
+          ? findOptions.limit - (canSkipCandidates ? candidateSkip : 0)
+          : findOptions?.limit,
         canSkipCandidates,
         candidateSkip: canSkipCandidates ? candidateSkip : 0,
         streamIndexCandidates: true,
@@ -1676,7 +1637,7 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
       sink,
       readOptions,
     );
-    const prepared = index.prepareCandidates(candidates, queryForIndex, options);
+    const prepared = index.prepareCandidates(candidates, queryForIndex, findOptions);
     const uniqueIds = Array.from(new Set(prepared.ids));
     sink?.onTimingPart(
       'indexKeyLookup',
@@ -1720,7 +1681,7 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
     const unsafeIdSort = this.idOrderingUnsafe === true &&
       sortFields.length === 1 &&
       sortFields[0] === '_id';
-    const skip = options?.skip ?? 0;
+    const skip = findOptions?.skip ?? 0;
     const canSkipCandidates = skip > 0 &&
       !analysis.hasResidual &&
       QueryOptimizer.hasExactIndexProof(
@@ -1736,10 +1697,10 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
     const candidateIds = canSkipCandidates
       ? uniqueIds.slice(skip)
       : uniqueIds;
-    const candidateLimit = options?.limit !== undefined && options.limit > 0
-      ? options.limit - (canSkipCandidates ? skip : 0)
-      : options?.limit;
-    if (canSkipCandidates && options) options.skip = 0;
+    const candidateLimit = findOptions?.limit !== undefined && findOptions.limit > 0
+      ? findOptions.limit - (canSkipCandidates ? skip : 0)
+      : findOptions?.limit;
+    if (canSkipCandidates && findOptions) findOptions.skip = 0;
     return {
       analysis,
       kind: 'indexLookup',
@@ -1770,78 +1731,21 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
   }
 
   private containsOr(query: Record<string, any>): boolean {
-    return Object.entries(query).some(([field, value]) => {
-      if (field === '$or') return true;
-      if (field !== '$and' || !Array.isArray(value)) return false;
-      return value.some(clause =>
-        isQueryObject(clause) && this.containsOr(clause)
-      );
-    });
+    return this.candidateQueryComposer().containsOr(query);
   }
 
   private hasFullyIndexableOr(query: Record<string, any>): boolean {
-    return Object.entries(query).some(([field, value]) => {
-      if (
-        field === '$or' &&
-        QueryOptimizer.fullyIndexableOrPredicate(value) !== undefined
-      ) {
-        return true;
-      }
-      return (
-        field === '$and' &&
-        Array.isArray(value) &&
-        value.some(clause =>
-          isQueryObject(clause) && this.hasFullyIndexableOr(clause)
-        )
-      );
-    });
+    return this.candidateQueryComposer().hasFullyIndexableOr(query);
   }
 
   private hasUnrestrictedOr(tree: S3CandidateQueryTree): boolean {
-    if (tree.kind === 'unrestricted') {
-      return tree.reason === 'OR branch has no candidate source';
-    }
-    if (tree.kind === 'source') return false;
-    return tree.children.some(child => this.hasUnrestrictedOr(child));
+    return this.candidateQueryComposer().hasUnrestrictedOr(tree);
   }
 
   private buildCandidateQueryTree(
     query: Record<string, any>,
   ): S3CandidateQueryTree {
-    const children: S3CandidateQueryTree[] = [];
-    const directFields: Record<string, any> = {};
-    for (const [field, value] of Object.entries(query)) {
-      if (field === '$and' && Array.isArray(value)) {
-        for (const clause of value) {
-          children.push(
-            isQueryObject(clause)
-              ? this.buildCandidateQueryTree(clause)
-              : { kind: 'unrestricted', reason: 'invalid $and branch' },
-          );
-        }
-      } else if (field === '$or' && Array.isArray(value)) {
-        children.push({
-          kind: 'or',
-          children: value.map(clause =>
-            isQueryObject(clause)
-              ? this.buildCandidateQueryTree(clause)
-              : { kind: 'unrestricted', reason: 'invalid $or branch' }
-          ),
-        });
-      } else if (field.startsWith('$')) {
-        children.push({ kind: 'source', query: { [field]: value } });
-      } else {
-        directFields[field] = value;
-      }
-    }
-    if (Object.keys(directFields).length > 0) {
-      children.unshift({ kind: 'source', query: directFields });
-    }
-    if (children.length === 0) {
-      return { kind: 'unrestricted', reason: 'empty query branch' };
-    }
-    if (children.length === 1) return children[0];
-    return { kind: 'and', children };
+    return this.candidateQueryComposer().build(query);
   }
 
   private classifyCandidateQueryTree(
@@ -1849,51 +1753,11 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
     hintedIndex?: S3CollectionIndex,
     options?: FindOptions,
   ): S3CandidateQueryTree {
-    if (tree.kind === 'source') {
-      const analysis = QueryOptimizer.analyze(tree.query);
-      if (analysis.idLookup) return tree;
-      const normalIndex = this.findBestIndex(
-        analysis.indexQuery,
-        undefined,
-        undefined,
-        false,
-      );
-      return normalIndex ||
-        (
-          hintedIndex &&
-          this.hintCanSafelyContribute(
-            hintedIndex,
-            analysis.indexQuery,
-            options,
-          )
-        )
-        ? tree
-        : { kind: 'unrestricted', reason: 'no index source for branch' };
-    }
-    if (tree.kind === 'unrestricted') return tree;
-
-    const children = tree.children.map(child =>
-      this.classifyCandidateQueryTree(child, hintedIndex, options)
+    return this.candidateQueryComposer().classify(
+      tree,
+      hintedIndex,
+      options,
     );
-    if (tree.kind === 'or') {
-      return children.some(child => child.kind === 'unrestricted')
-        ? { kind: 'unrestricted', reason: 'OR branch has no candidate source' }
-        : { kind: 'or', children };
-    }
-
-    const restricted = children.filter(child =>
-      child.kind !== 'unrestricted'
-    );
-    if (restricted.length === 0) {
-      return { kind: 'unrestricted', reason: 'AND has no candidate source' };
-    }
-    return {
-      kind: 'and',
-      children: [
-        ...restricted,
-        ...children.filter(child => child.kind === 'unrestricted'),
-      ],
-    };
   }
 
   private async buildExecutableCandidateTree(
@@ -1902,65 +1766,54 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
     readOptions: import('../index').CandidateReadOptions | undefined,
     options?: FindOptions,
   ): Promise<S3ExecutableCandidateTree<T> | undefined> {
-    if (tree.kind === 'unrestricted') return undefined;
-    if (tree.kind === 'source') {
-      const normalizedHint = normalizeIndexHint(options?.hint);
-      const branchHint =
-        normalizedHint !== undefined &&
-        !naturalHintDirection(normalizedHint) &&
-        !isIdIndexHint(normalizedHint)
-          ? resolveIndexHint(normalizedHint, this.loadedIndexes)
-          : undefined;
-      const branchAnalysis = QueryOptimizer.analyze(tree.query);
-      const branchHintCanContribute = branchHint !== undefined &&
-        this.hintCanSafelyContribute(
-          branchHint,
-          branchAnalysis.indexQuery,
-          options,
-        );
-      const plan = await this.selectCandidatePlan(
-        tree.query,
-        options
-          ? {
-              sort: options.sort,
-              ...(branchHintCanContribute
-                ? { hint: options.hint }
-                : {}),
-            }
-          : undefined,
-        sink,
-        readOptions,
-      );
-      return plan.kind === 'scan'
-        ? undefined
-        : { kind: 'source', plan };
-    }
+    return this.candidateQueryComposer().buildExecutable(
+      tree,
+      sink,
+      readOptions,
+      options,
+    );
+  }
 
-    const unrestrictedBranches = tree.children.filter(child =>
-      child.kind === 'unrestricted'
-    ).length;
-    const built: S3ExecutableCandidateTree<T>[] = [];
-    for (const child of tree.children) {
-      if (child.kind === 'unrestricted') continue;
-      const executable = await this.buildExecutableCandidateTree(
-        child,
-        sink,
-        readOptions,
-        options,
-      );
-      if (!executable) {
-        if (tree.kind === 'or') return undefined;
-        continue;
-      }
-      built.push(executable);
-    }
-    if (built.length === 0) return undefined;
-    return {
-      kind: tree.kind,
-      children: built,
-      branches: tree.children.length,
-      unrestrictedBranches,
-    };
+  private candidateQueryComposer(): S3CandidateQueryComposer<T> {
+    return new S3CandidateQueryComposer<T>(
+      (query, options, sink, allowSortOnly, hintedIndex) =>
+        this.findBestIndex(
+          query,
+          options,
+          sink,
+          allowSortOnly,
+          hintedIndex,
+        ),
+      (index, query, options) =>
+        this.hintCanSafelyContribute(index, query, options),
+      async (branchQuery, options, sink, readOptions) => {
+        const branchHint = resolvePlanHint(
+          options?.hint,
+          this.loadedIndexes,
+        );
+        const branchAnalysis = QueryOptimizer.analyze(branchQuery);
+        const hintedIndexCanContribute =
+          branchHint.index !== undefined &&
+          this.hintCanSafelyContribute(
+            branchHint.index,
+            branchAnalysis.indexQuery,
+            options,
+          );
+        return this.selectCandidatePlan(
+          branchQuery,
+          options
+            ? {
+                sort: options.sort,
+                ...(hintedIndexCanContribute
+                  ? { hint: options.hint }
+                  : {}),
+              }
+            : undefined,
+          sink,
+          readOptions,
+        );
+      },
+    );
   }
 
   private logicalSourceIndexes(
@@ -2424,6 +2277,20 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
       sink,
       { ...readOptions, streamIndexCandidates: true },
     );
+    return this.executeResolvedCandidatePlan(
+      plan,
+      options,
+      sink,
+      readOptions,
+    );
+  }
+
+  private async executeResolvedCandidatePlan(
+    plan: S3CandidatePlan<T>,
+    options: FindOptions | undefined,
+    sink: ExplainSink | undefined,
+    readOptions: CandidateReadOptions | undefined,
+  ): Promise<CancellableAsyncIterable<WithId<T>>> {
     const analysis = plan.analysis;
     if (plan.kind === 'idLookup') {
       return this.materializeCandidatePlan(plan, options, sink);
@@ -2689,7 +2556,7 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
     const limited = options?.limit !== undefined &&
       options.limit > 0 &&
       Object.keys(options.sort ?? {}).length === 0 &&
-      !bsonJsonCodec.containsBsonValue(query);
+      !bsonJsonCodec.containsBsonValue(analysis.original);
     const reverseScan = naturalHintDirection(options?.hint) === -1 ||
       plan.scanDirection === -1;
     const scanKeys = reverseScan

@@ -29,14 +29,23 @@ npm run test:optimizer:report
 npm test
 ```
 
+Record the final `S3_TOTAL` line and every scenario line changed by the
+objective's relevant tests. The report run must finish before edits begin.
+
 After each objective:
 
 ```bash
 npm run test:optimizer
+npm run test:optimizer:report
 npm test
 npm run typecheck
 npm run verify
 ```
+
+Run commands sequentially, in that order. Stop on any failure. Compare the
+final report with the saved baseline: request totals and affected scenario
+metrics must not regress. If an intentional metric change is required, stop
+for user approval instead of weakening a ceiling.
 
 Exit only after all six objectives are independently reviewed.
 

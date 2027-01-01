@@ -50,3 +50,24 @@ let explain consume that type rather than reconstructing estimates.
 - estimated and actual counters stay distinct.
 
 Stop for independent review. Do not start Refactor 5 in same change.
+
+## Required validation
+
+Run before edits and save `S3_TOTAL`:
+
+```bash
+npm run test:optimizer:report
+npm test
+```
+
+Run after changes, sequentially:
+
+```bash
+npm run test:optimizer
+npm run test:optimizer:report
+npm test
+npm run typecheck
+npm run verify
+```
+
+Stop on failure or request-metric regression; do not weaken tests.

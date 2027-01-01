@@ -41,3 +41,24 @@ after identifying representative duplicates across all three suites.
 - full tests, report, typecheck, and verify pass.
 
 Stop for independent review before Phase 7.
+
+## Required validation
+
+Run before edits and save `S3_TOTAL`:
+
+```bash
+npm run test:optimizer:report
+npm test
+```
+
+Run after changes, sequentially:
+
+```bash
+npm run test:optimizer
+npm run test:optimizer:report
+npm test
+npm run typecheck
+npm run verify
+```
+
+Stop on failure or request-metric regression; do not weaken tests.
