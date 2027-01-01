@@ -38,6 +38,7 @@ describe('index hints', () => {
     await collection.createIndex({ cuisine: 1 });
     await collection.createIndex({ prepMinutes: 1 });
     await collection.createIndex({ cuisine: 1, prepMinutes: -1 });
+    await collection.createIndex({ name: 1 }, { unique: true });
     simulator.clearLogs();
     requests = [];
   });
@@ -61,20 +62,20 @@ describe('index hints', () => {
     expect(documentFetches()).toHaveLength(2);
   });
 
-  it('forces a named or key-pattern index through the cursor method', async () => {
+  it('anchors a safe named index through the cursor method', async () => {
     const byName = collection.find({ cuisine: 'Italian' })
-      .hint('prepMinutes_1');
+      .hint('name_1');
     expect(simulator.getLogs()).toEqual([]);
     const namedResult = await byName.toArray();
     expect(names(namedResult)).toEqual(['Pasta', 'Risotto']);
     expect(documentFetches()).toHaveLength(2);
     const namedExplain = await collection.find({ cuisine: 'Italian' })
-      .hint('prepMinutes_1')
+      .hint('name_1')
       .explain('queryPlanner') as any;
 
-    expect(namedExplain.queryPlanner.winningPlan.indexName).toBe('prepMinutes_1');
+    expect(namedExplain.queryPlanner.winningPlan.indexName).toBe('name_1');
     expect(namedExplain.queryPlanner.winningPlan.sourceIndexes)
-      .toEqual(expect.arrayContaining(['prepMinutes_1', 'cuisine_1']));
+      .toEqual(expect.arrayContaining(['name_1', 'cuisine_1']));
     expect(namedExplain.queryPlanner.winningPlan.hintContributed).toBe(true);
   });
 
@@ -133,6 +134,27 @@ describe('index hints', () => {
     expect(simulator.getIndexAccessLog()).toEqual([]);
   });
 
+  it('does not treat unsafe _id listing order as exact', async () => {
+    await collection.insertMany([
+      { _id: 10, name: 'Ten', cuisine: 'Numeric', prepMinutes: 10 },
+      { _id: 2, name: 'Two', cuisine: 'Numeric', prepMinutes: 2 },
+    ] as any);
+    await collection.store.setIdOrderingUnsafe(true);
+    simulator.clearLogs();
+    requests = [];
+
+    const result = await collection.find({}, {
+      hint: '_id_',
+      sort: { _id: 1 },
+      limit: 1,
+      explain: 'executionStats',
+    });
+
+    expect(result.result?.[0]?.name).toBe('Two');
+    expect(result.queryPlanner!.winningPlan.indexName).toBe('_id_');
+    expect(result.executionStats!.documentsLoaded).toBe(7);
+  });
+
   it('supports natural forward and reverse collection scans', async () => {
     const forward = await collection.find(
       { cuisine: 'Italian' },
@@ -153,13 +175,13 @@ describe('index hints', () => {
   it('composes a hinted AND source without dropping its companion index', async () => {
     const result = await collection.find(
       { cuisine: 'Italian' },
-      { hint: 'prepMinutes_1', explain: 'executionStats' },
+      { hint: 'name_1', explain: 'executionStats' },
     );
 
     expect(names(result.result!)).toEqual(['Pasta', 'Risotto']);
     expect(documentFetches()).toHaveLength(2);
     expect(result.queryPlanner!.winningPlan.sourceIndexes)
-      .toEqual(expect.arrayContaining(['prepMinutes_1', 'cuisine_1']));
+      .toEqual(expect.arrayContaining(['name_1', 'cuisine_1']));
     expect(result.executionStats!.indexEntriesLoaded).toBe(6);
   });
 
@@ -178,6 +200,25 @@ describe('index hints', () => {
     expect(result.queryPlanner!.winningPlan.indexName).toBe('cuisine_1');
     expect(result.queryPlanner!.winningPlan.hintContributed).toBe(false);
     expect(result.queryPlanner!.winningPlan.hintReason).toContain('could not');
+  });
+
+  it('does not scan a non-unique sparse index as a candidate superset', async () => {
+    await collection.insertOne({
+      _id: 'r6',
+      name: 'Focaccia',
+      cuisine: 'Italian',
+    } as Recipe);
+    simulator.clearLogs();
+
+    const result = await collection.find(
+      { cuisine: 'Italian' },
+      { hint: 'prepMinutes_1', explain: 'executionStats' },
+    );
+
+    expect(names(result.result!)).toEqual(['Focaccia', 'Pasta', 'Risotto']);
+    expect(documentFetches()).toHaveLength(3);
+    expect(result.queryPlanner!.winningPlan.indexName).toBe('cuisine_1');
+    expect(result.queryPlanner!.winningPlan.hintContributed).toBe(false);
   });
 
   it('preserves every safe OR branch around a hinted branch', async () => {

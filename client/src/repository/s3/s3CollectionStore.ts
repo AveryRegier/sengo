@@ -1013,7 +1013,7 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
         if (costDifference !== 0) return costDifference;
       }
       if (left.score !== right.score) return right.score - left.score;
-      return left.index.name.localeCompare(right.index.name);
+      return this.compareIndexNames(left.index.name, right.index.name);
     });
 
     const winner = eligible[0].index;
@@ -1086,6 +1086,10 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
     return left.indexBytes - right.indexBytes;
   }
 
+  private compareIndexNames(left: string, right: string): number {
+    return left < right ? -1 : left > right ? 1 : 0;
+  }
+
   private async selectCandidatePlan(
     query: Record<string, any>,
     options?: FindOptions,
@@ -1108,6 +1112,7 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
         return { analysis, kind: 'scan' };
       }
       if (isIdIndexHint(normalizedHint)) {
+        await this.ensureIndexesLoaded();
         if (analysis.idLookup?.kind === 'values') {
           const keys = [...new Set(
             analysis.idLookup.values.map(value => this.id2key(value)),
@@ -1263,6 +1268,7 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
       (
         hintedIndex.canSatisfyQuery(queryForIndex) ||
         (
+          hintedIndex.unique &&
           hintedIndex.hasCompleteDocumentCoverage() &&
           (
             Object.keys(options?.sort ?? {}).length === 0 ||
@@ -2053,6 +2059,7 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
       ) ||
       (
         index === hintedIndex &&
+        index.unique &&
         index.hasCompleteDocumentCoverage()
       )
     );
@@ -2078,6 +2085,7 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
         !covered.has(field)
       );
       const anchoredScan = index === hintedIndex &&
+        index.unique &&
         index.hasCompleteDocumentCoverage() &&
         fields.length === 0;
       if (fields.length === 0 && !anchoredScan) continue;
@@ -2115,7 +2123,7 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
         const difference = left.estimate - right.estimate;
         if (difference !== 0) return difference;
       }
-      return left.index.name.localeCompare(right.index.name);
+      return this.compareIndexNames(left.index.name, right.index.name);
     });
   }
 
@@ -2490,6 +2498,7 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
         )
       : this.iterateObjectKeys(`${this.collection}/data/`);
     const idIndexOrderIsExact = plan.indexName === '_id_' &&
+      this.idOrderingUnsafe !== true &&
       Object.keys(options?.sort ?? {}).length === 1 &&
       Object.keys(options?.sort ?? {})[0] === '_id';
     return this.streamCandidates(

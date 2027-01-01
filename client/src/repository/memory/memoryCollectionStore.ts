@@ -177,7 +177,11 @@ export class MemoryCollectionStore<T> implements CollectionStore<T> {
         return left.candidateIds - right.candidateIds;
       }
       if (left.score !== right.score) return right.score - left.score;
-      return left.index.name.localeCompare(right.index.name);
+      return left.index.name < right.index.name
+        ? -1
+        : left.index.name > right.index.name
+          ? 1
+          : 0;
     });
     return eligible[0]?.index;
   }
@@ -205,12 +209,16 @@ export class MemoryCollectionStore<T> implements CollectionStore<T> {
       (
         hintedIndex.canSatisfyQuery(queryForIndex) ||
         (
-          Object.keys(options?.sort ?? {}).length === 0 ||
+          hintedIndex.unique &&
+          hintedIndex.hasCompleteDocumentCoverage() &&
           (
-            hintedIndex.keys.length === 1 &&
-            Object.keys(options?.sort ?? {}).length === 1 &&
-            Object.keys(options!.sort!)[0] ===
-              hintedIndex.keys[0].field
+            Object.keys(options?.sort ?? {}).length === 0 ||
+            (
+              hintedIndex.keys.length === 1 &&
+              Object.keys(options?.sort ?? {}).length === 1 &&
+              Object.keys(options!.sort!)[0] ===
+                hintedIndex.keys[0].field
+            )
           )
         )
       );
