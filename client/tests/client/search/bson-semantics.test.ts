@@ -103,4 +103,69 @@ describe('BSON equality and ordering integration', () => {
       .resolves.toMatchObject({ _id: id });
     expect(simulator.getDocumentAccessLog()).toHaveLength(4);
   });
+
+  it('uses one non-unique index entry for ObjectId and matching hexadecimal references', async () => {
+    const id = new ObjectId('66c000000000000000000010');
+    await collection.insertMany([
+      { _id: 'object-id', value: id },
+      { _id: 'hex-string', value: id.toHexString() },
+      { _id: 'other', value: 'other' },
+    ]);
+    await collection.createIndex({ value: 1 });
+    simulator.clearLogs();
+
+    const byObjectId = await collection.find(
+      { value: id },
+      { explain: 'executionStats' },
+    );
+    const byHex = await collection.find(
+      { value: id.toHexString() },
+      { explain: 'executionStats' },
+    );
+    expect(byObjectId.result?.map(document => document._id).sort()).toEqual([
+      'hex-string',
+      'object-id',
+    ]);
+    expect(byHex.result?.map(document => document._id).sort()).toEqual([
+      'hex-string',
+      'object-id',
+    ]);
+    expect(byObjectId.executionStats?.expressionStats).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          indexEffect: expect.objectContaining({ kind: 'exact' }),
+        }),
+      ]),
+    );
+  });
+
+  it('enforces ObjectId reference equivalence in unique indexes', async () => {
+    const id = new ObjectId('66c000000000000000000011');
+    await collection.createIndex({ value: 1 }, { unique: true });
+    await collection.insertOne({ _id: 'object-id', value: id });
+
+    await expect(collection.insertOne({
+      _id: 'hex-string',
+      value: id.toHexString(),
+    })).rejects.toMatchObject({ name: 'DuplicateKeyError', code: 11000 });
+
+    await expect(collection.findOne({ value: id.toHexString() }))
+      .resolves.toMatchObject({ _id: 'object-id' });
+  });
+
+  it('keeps memory index semantics consistent for ObjectId references', async () => {
+    const memory = client.db('memory').collection<ValueDocument>('memory-references');
+    const id = new ObjectId('66c000000000000000000012');
+    await memory.insertMany([
+      { _id: 'object-id', value: id },
+      { _id: 'hex-string', value: id.toHexString() },
+    ]);
+    await memory.createIndex({ value: 1 });
+
+    const matches = await memory.find({ value: id.toHexString() }).toArray();
+    expect(matches.map(document => document._id).sort()).toEqual([
+      'hex-string',
+      'object-id',
+    ]);
+  });
 });

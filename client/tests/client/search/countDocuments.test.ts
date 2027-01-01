@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { SengoClient } from '../../../src/client/client';
 import { SengoCollection } from '../../../src/client/collection';
 import { S3BucketSimulator } from '../../repository/s3/S3BucketSimulator';
+import { ObjectId } from 'bson';
 
 type TaskDoc = {
   status: string;
@@ -184,6 +185,53 @@ describe('countDocuments S3 optimization', () => {
     expect(explain.result).toBe(3);
     expect(explain.executionStats?.documentsLoaded).toBe(0);
     expect(s3sim.getDocumentAccessLog()).toHaveLength(0);
+  });
+
+  it('keeps ObjectId reference counts, distinct, and skip on exact index paths', async () => {
+    const references = client.db('s3').collection<{ value: unknown }>(
+      'reference-counts',
+    );
+    (references.store as any).s3 = { send: sendMock };
+    const id = new ObjectId(
+      '66c000000000000000000020',
+    );
+    await references.insertMany([
+      { _id: 'object-id', value: id },
+      { _id: 'hex-string', value: id.toHexString() },
+      { _id: 'other', value: 'other' },
+    ]);
+    await references.createIndex({ value: 1 });
+
+    s3sim.clearLogs();
+    const count = await references.countDocuments(
+      { value: id.toHexString() },
+      { explain: 'executionStats' },
+    );
+    expect(count.result).toBe(2);
+    expect(count.executionStats?.documentsLoaded).toBe(0);
+    expect(count.executionStats?.expressionStats).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          indexEffect: expect.objectContaining({ kind: 'exact' }),
+        }),
+      ]),
+    );
+    expect(s3sim.getDocumentAccessLog()).toHaveLength(0);
+
+    s3sim.clearLogs();
+    const values = await references.distinct('value', {
+      value: id.toHexString(),
+    });
+    expect(values).toEqual([id.toHexString()]);
+    expect(s3sim.getDocumentAccessLog()).toHaveLength(0);
+
+    s3sim.clearLogs();
+    const skipped = await references.find(
+      { value: id },
+      { skip: 1, limit: 1 },
+    ).toArray();
+    expect(skipped).toHaveLength(1);
+    expect(s3sim.getDocumentAccessLog()).toHaveLength(1);
   });
 
   it('loads documents for collision-prone equality lookup keys', async () => {

@@ -17,7 +17,11 @@ import {
 } from '../client/search/expr/predicate/regex';
 import { bsonSortComparator } from '../util/bsonSort';
 import { bsonJsonCodec } from '../util/bsonJson';
-import { bsonValueEquals, bsonValueKey } from '../util/bsonValue';
+import {
+  bsonValueEquals,
+  bsonValueKey,
+  sengoObjectIdHex,
+} from '../util/bsonValue';
 
 function areIndexValuesEqual(left: unknown, right: unknown): boolean {
   return bsonValueEquals(left, right);
@@ -39,6 +43,7 @@ function decodeSortIndexValue(key: string): string | number | boolean | Date | n
 
 type UniqueIndexMembership = {
   entryKey: string;
+  legacyEntryKeys: string[];
   sortValue?: unknown;
   tupleKey: string;
 };
@@ -925,7 +930,12 @@ export abstract class BaseCollectionIndex implements CollectionIndex {
     const id = String(doc._id);
     const memberships = this.getUniqueIndexMemberships(doc);
     if (!add) {
-      for (const entryKey of new Set(memberships.map(membership => membership.entryKey))) {
+      for (const entryKey of new Set(
+        memberships.flatMap(membership => [
+          membership.entryKey,
+          ...membership.legacyEntryKeys,
+        ]),
+      )) {
         await this.changeSpecifiIndexEntry(entryKey, id, entry => entry.remove(id));
       }
       return;
@@ -934,6 +944,17 @@ export abstract class BaseCollectionIndex implements CollectionIndex {
     const attempted: UniqueIndexMembership[] = [];
     try {
       for (const membership of memberships) {
+        for (const legacyEntryKey of new Set(
+          membership.legacyEntryKeys,
+        )) {
+          if (legacyEntryKey === membership.entryKey) continue;
+          const legacyEntry = await this.fetch(legacyEntryKey);
+          if (legacyEntry.toArray().some(candidate => candidate !== id)) {
+            throw new DuplicateKeyError(
+              `E11000 duplicate key error dup key: ${JSON.stringify(membership.sortValue ?? null)}`,
+            );
+          }
+        }
         let changed = false;
         try {
           await this.changeSpecifiIndexEntry(
@@ -1109,8 +1130,10 @@ export abstract class BaseCollectionIndex implements CollectionIndex {
       const tupleKey = JSON.stringify(tupleParts);
       const pathValues = this.keys.length > 1 ? tuple.values.slice(0, -1) : tuple.values;
       const entryKey = pathValues.map(encodeUniqueIndexPathComponent).join('|');
+      const legacyEntryKeys = this.legacyUniqueIndexEntryKeys(pathValues);
       memberships.set(tupleKey, {
         entryKey,
+        legacyEntryKeys,
         ...(this.keys.length > 1 ? { sortValue: tuple.values[tuple.values.length - 1] } : {}),
         tupleKey,
       });
@@ -1189,6 +1212,23 @@ export abstract class BaseCollectionIndex implements CollectionIndex {
     const rightKeys = this.getUniqueIndexMemberships(right).map(membership => membership.tupleKey).sort();
     return leftKeys.length === rightKeys.length &&
       leftKeys.every((value, index) => value === rightKeys[index]);
+  }
+
+  private legacyUniqueIndexEntryKeys(values: unknown[]): string[] {
+    const variants = values.map(value => {
+      const hex = sengoObjectIdHex(value);
+      if (hex === undefined) return [encodeUniqueIndexPathComponent(value)];
+      return [
+        encodeUniqueIndexPathComponent(value),
+        encodeURIComponent(`bson:ObjectId:${hex}`),
+        encodeURIComponent(`string:${JSON.stringify(hex)}`),
+      ];
+    });
+    return variants.reduce<string[]>((keys, valueKeys) =>
+      keys.flatMap(key => valueKeys.map(valueKey =>
+        key.length > 0 ? `${key}|${valueKey}` : valueKey
+      )),
+    ['']).filter(key => key.length > 0);
   }
 
   private getDocumentMemberships(
@@ -1274,17 +1314,30 @@ export abstract class BaseCollectionIndex implements CollectionIndex {
         ) {
           return null;
         }
-        return valueToFind.$in.map((v: any) => this.unique ? encodeUniqueIndexPathComponent(v) : `${v}`);
+        return valueToFind.$in.flatMap((v: any) =>
+          this.lookupComponents(v)
+        );
       }
 
       if (valueToFind.$eq !== undefined) {
-        return [this.unique ? encodeUniqueIndexPathComponent(valueToFind.$eq) : `${valueToFind.$eq}`];
+        return this.lookupComponents(valueToFind.$eq);
       }
 
       return null;
     }
 
-    return [this.unique ? encodeUniqueIndexPathComponent(valueToFind) : `${valueToFind}`];
+    return this.lookupComponents(valueToFind);
+  }
+
+  private lookupComponents(value: unknown): string[] {
+    if (!this.unique) return [`${value}`];
+    const hex = sengoObjectIdHex(value);
+    if (hex === undefined) return [encodeUniqueIndexPathComponent(value)];
+    return [
+      encodeUniqueIndexPathComponent(value),
+      encodeURIComponent(`bson:ObjectId:${hex}`),
+      encodeURIComponent(`string:${JSON.stringify(hex)}`),
+    ];
   }
 
   protected requiresIndexKeyEnumeration(value: unknown): boolean {
@@ -1310,11 +1363,11 @@ export abstract class BaseCollectionIndex implements CollectionIndex {
       }
       if (operand.$exists !== undefined && operand.$exists !== true) return false;
       if (operand.$eq !== undefined) {
-        return this.indexKeyValuesEqual(values[index], operand.$eq);
+        return bsonValueEquals(indexedValue, operand.$eq);
       }
       if (Array.isArray(operand.$in)) {
         return operand.$in.some((value: unknown) =>
-          this.indexKeyValuesEqual(values[index], value));
+          bsonValueEquals(indexedValue, value));
       }
       if (operand.$regex !== undefined) {
         return matchesRegex(indexedValue, {
@@ -1334,6 +1387,10 @@ export abstract class BaseCollectionIndex implements CollectionIndex {
     const decoded = decodeURIComponent(value);
     if (!this.unique) return decoded;
     if (decoded === 'null') return null;
+    if (decoded.startsWith('objectId:')) return decoded.slice('objectId:'.length);
+    if (decoded.startsWith('bson:ObjectId:')) {
+      return decoded.slice('bson:ObjectId:'.length);
+    }
     if (decoded.startsWith('number:')) return Number(decoded.slice('number:'.length));
     if (decoded.startsWith('boolean:')) return decoded === 'boolean:true';
     if (decoded.startsWith('date:')) return new Date(decoded.slice('date:'.length));

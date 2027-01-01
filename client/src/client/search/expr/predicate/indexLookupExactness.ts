@@ -1,4 +1,7 @@
+import { sengoObjectIdHex } from '../../../../util/bsonValue';
+
 export function isCollisionFreeNonUniqueLookupValue(value: unknown): boolean {
+  if (sengoObjectIdHex(value) !== undefined) return true;
   return typeof value === 'string' &&
     value !== '' &&
     value !== 'true' &&
