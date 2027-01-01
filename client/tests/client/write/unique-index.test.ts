@@ -5,9 +5,11 @@ import { S3CollectionStore } from '../../../src/repository/s3/s3CollectionStore'
 import { S3BucketSimulator } from '../../repository/s3/S3BucketSimulator';
 
 type Account = {
-  tenant: string;
-  handle: string;
-  email: string;
+  _id?: string;
+  tenant: string | number | { region: string; zone: number } | string[];
+  handle: string | string[];
+  email?: string | string[] | null;
+  items?: { code: string; zone: string }[];
 };
 
 function makeCollection(): SengoCollection<Account> {
