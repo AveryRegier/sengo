@@ -1,6 +1,7 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { SengoClient } from '../../../src/client/client';
 import type { SengoCollection } from '../../../src/client/collection';
+import { S3CollectionIndex } from '../../../src/repository/s3/s3CollectionIndex';
 import type { WithId } from '../../../src/types';
 import { S3BucketSimulator } from '../../repository/s3/S3BucketSimulator';
 
@@ -70,6 +71,41 @@ describe('persisted statistics plan selection', () => {
       log.command === 'listObjectsV2' && log.key.includes('/data/')
     ).length;
   }
+
+  it('uses the same statistics for ranking and explain after live stats change', async () => {
+    const index = (await collection.store.getIndexes()).get('kind_1');
+    expect(index).toBeInstanceOf(S3CollectionIndex);
+    if (!(index instanceof S3CollectionIndex) || !index.stats) {
+      throw new Error('Expected kind_1 with persisted statistics');
+    }
+    const liveStats = index.stats;
+    const originalStats = { ...liveStats };
+    const originalFindKeys = index.findKeysForQueryAsync.bind(index);
+    const findKeys = vi.spyOn(index, 'findKeysForQueryAsync')
+      .mockImplementation(async (...args) => {
+        liveStats.membershipCount = 600;
+        return originalFindKeys(...args);
+      });
+
+    try {
+      const result = await collection.find(
+        { kind: 'a' },
+        { hint: 'kind_1', explain: 'executionStats' },
+      );
+      expect(result.result?.map(document => document._id).sort())
+        .toEqual(['a1', 'a2', 'a3', 'a4']);
+      expect(result.queryPlanner!.winningPlan.stats).toEqual(originalStats);
+      expect(result.queryPlanner!.winningPlan.estimate?.documentGets)
+        .toBe(originalStats.membershipCount / originalStats.entryCount);
+      expect(result.executionStats!.estimated.documentGets)
+        .toBe(originalStats.membershipCount / originalStats.entryCount);
+      expect(documentGets()).toBe(4);
+      expect(collectionLists()).toBe(0);
+    } finally {
+      index.stats = originalStats;
+      findKeys.mockRestore();
+    }
+  });
 
   it('measurably selects sparse stats over a dense alternative', async () => {
     replaceMetadata('kind_1', metadata => {

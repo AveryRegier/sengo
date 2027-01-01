@@ -168,6 +168,54 @@ describe('index hints', () => {
       .toContain('exact-window');
   });
 
+  it('preserves hinted-source and exact-window behavior across S3 and memory', async () => {
+    const memory = new SengoClient().db('memory')
+      .collection<Recipe>('hint-parity-recipes');
+    await memory.insertMany([
+      { _id: 'r1', name: 'Risotto', cuisine: 'Italian', prepMinutes: 35 },
+      { _id: 'r2', name: 'Ramen', cuisine: 'Japanese', prepMinutes: 20 },
+      { _id: 'r3', name: 'Pasta', cuisine: 'Italian', prepMinutes: 50 },
+      { _id: 'r4', name: 'Tagine', cuisine: 'Moroccan', prepMinutes: 45 },
+      { _id: 'r5', name: 'Gyoza', cuisine: 'Japanese', prepMinutes: 10 },
+    ]);
+    await memory.createIndex({ cuisine: 1 });
+    await memory.createIndex({ cuisine: 1, prepMinutes: -1 });
+    await memory.createIndex({ name: 1 }, { unique: true });
+
+    const s3Hinted = await collection.find(
+      { cuisine: 'Italian' },
+      { hint: { name: 1 }, explain: 'executionStats' },
+    );
+    const memoryHinted = await memory.find(
+      { cuisine: 'Italian' },
+      { hint: { name: 1 }, explain: 'executionStats' },
+    );
+    expect(ids(memoryHinted.result!)).toEqual(ids(s3Hinted.result!));
+    expect(memoryHinted.queryPlanner!.winningPlan.indexName).toBe('name_1');
+
+    const s3Exact = await collection.find(
+      { cuisine: 'Italian' },
+      {
+        hint: 'name_1',
+        sort: { prepMinutes: -1 },
+        limit: 1,
+        explain: 'executionStats',
+      },
+    );
+    const memoryExact = await memory.find(
+      { cuisine: 'Italian' },
+      {
+        hint: 'name_1',
+        sort: { prepMinutes: -1 },
+        limit: 1,
+        explain: 'executionStats',
+      },
+    );
+    expect(ids(memoryExact.result!)).toEqual(ids(s3Exact.result!));
+    expect(memoryExact.queryPlanner!.winningPlan.indexName)
+      .toBe('cuisine_1_prepMinutes_-1');
+  });
+
   it('uses the built-in _id index from its name or key pattern', async () => {
     const byName = await collection.findOne({}, {
       hint: '_id_',

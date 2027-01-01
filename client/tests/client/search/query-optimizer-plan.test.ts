@@ -1,5 +1,6 @@
-import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SengoClient } from '../../../src/client/client';
+import { CollectingExplainSink } from '../../../src/client/explain';
 import type { SengoCollection } from '../../../src/client/collection';
 import { matchesDocument } from '../../../src/client/search/queryFilter';
 import { sort } from '../../../src/util/sort';
@@ -932,6 +933,49 @@ describe('query optimizer S3 scenario contract', () => {
     expect(metrics().indexReads).toBe(2);
 
     await cursor.close();
+  });
+
+  it('keeps skipped branch candidates available to the global OR merge', async () => {
+    const filter = {
+      $or: [
+        { region: 'north' },
+        { region: 'south', status: 'active' },
+      ],
+    };
+    const candidates = await collection.store.iterateCandidates(filter, {
+      sort: { priority: 1 },
+      skip: 3,
+      limit: 7,
+    });
+    const candidateIds = new Set<string>();
+    for await (const document of candidates) candidateIds.add(document._id);
+
+    expect(expected(filter).every(document => candidateIds.has(document._id)))
+      .toBe(true);
+    expect(metrics().collectionLists).toBe(0);
+    expect(metrics().indexReads).toBeLessThanOrEqual(3);
+  });
+
+  it('emits one winning plan for nested logical branches', async () => {
+    const winner = vi.spyOn(CollectingExplainSink.prototype, 'onPlanWinner');
+    try {
+      const filter = {
+        $and: [
+          { status: 'active' },
+          { $or: [{ region: 'north' }, { age: 30 }] },
+        ],
+      };
+      const result = await collection.find(filter, { explain: 'executionStats' });
+
+      expect(result.result?.map(document => document._id).sort()).toEqual(
+        expected(filter).map(document => document._id).sort(),
+      );
+      expect(winner).toHaveBeenCalledTimes(1);
+      expect(result.queryPlanner?.winningPlan.stage).toBe('INDEX_LOOKUP');
+      expect(metrics().collectionLists).toBe(0);
+    } finally {
+      winner.mockRestore();
+    }
   });
 
   it('continues exact ordered sources after residual head misses', async () => {

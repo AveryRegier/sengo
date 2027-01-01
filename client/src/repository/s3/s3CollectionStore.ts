@@ -48,13 +48,10 @@ import {
 import {
   isIdIndexHint,
   naturalHintDirection,
-  normalizeIndexHint,
-} from '../../client/search/hint.js';
+  resolvePlannerHint,
+} from '../planner/hints.js';
+import { normalizeIndexHint } from '../../client/search/hint.js';
 import {
-  compareIndexNames,
-  comparePlanEstimates,
-  rankCandidateIndexes,
-  resolvePlanHint,
   S3CandidateQueryComposer,
   type S3AndCandidateSource,
   type S3CandidatePlan,
@@ -63,7 +60,11 @@ import {
   type S3ImmutablePlanContext,
   createS3ImmutablePlanContext,
 } from './s3CandidatePlanSelection.js';
-import { hintCanSafelyContribute as canHintContribute } from '../plannerPolicy.js';
+import {
+  comparePlannerIndexNames,
+  hintCanSafelyContribute,
+  rankPlannerIndexes,
+} from '../planner/policy.js';
 
 type DocumentLoadResult<T> =
   | { document: WithId<T> | null }
@@ -939,12 +940,13 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
     sink?: ExplainSink,
     allowSortOnly = true,
     hintedIndex?: S3CollectionIndex,
+    context?: S3ImmutablePlanContext,
   ): S3CollectionIndex | undefined {
-    const ranking = rankCandidateIndexes(
-      this.loadedIndexes.values(),
+    const ranking = rankPlannerIndexes(
+      context?.availableIndexes ?? this.loadedIndexes.values(),
       query,
       options,
-      (index, indexQuery) => this.estimateIndexPlan(index, indexQuery),
+      (index, indexQuery) => this.estimateIndexPlan(index, indexQuery, context),
       allowSortOnly,
       hintedIndex,
     );
@@ -994,8 +996,9 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
   private estimateIndexPlan(
     index: S3CollectionIndex,
     query: Record<string, any>,
+    context?: S3ImmutablePlanContext,
   ): PlanEstimate | undefined {
-    const stats = index.stats;
+    const stats = context ? context.indexStats(index) : index.stats;
     if (!stats || stats.entryCount === 0) return undefined;
     if (!index.canSatisfyQuery(query) || index.usesKeyEnumeration(query)) {
       return undefined;
@@ -1015,36 +1018,26 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
     };
   }
 
-  private comparePlanEstimates(
-    left: PlanEstimate,
-    right: PlanEstimate,
-  ): number {
-    return comparePlanEstimates(left, right);
-  }
-
-  private compareIndexNames(left: string, right: string): number {
-    return compareIndexNames(left, right);
-  }
-
-  private hintCanSafelyContribute(
-    index: S3CollectionIndex,
-    query: Readonly<Record<string, any>>,
-    options?: FindOptions,
-  ): boolean {
-    return canHintContribute(index, query, options);
-  }
-
   private async selectCandidatePlan(
     query: Record<string, any>,
     options?: FindOptions,
     sink?: ExplainSink,
     readOptions?: import('../index').CandidateReadOptions,
     context?: S3ImmutablePlanContext,
-    recordPlanWinner = true,
   ): Promise<S3CandidatePlan<T>> {
     if (this.closed) throw new MongoClientClosedError('Store is closed');
-    if (!recordPlanWinner) sink = suppressPlanWinnerEvents(sink);
-    const normalizedHint = context?.normalizedHint ?? normalizeIndexHint(options?.hint);
+    if (context?.explainPolicy.enabled && !context.explainPolicy.emitBranchWinners) {
+      sink = suppressPlanWinnerEvents(sink);
+    }
+    const rawHint = context
+      ? options?.hint === undefined ? undefined : context.normalizedHint
+      : normalizeIndexHint(options?.hint);
+    const normalizedHint = rawHint && typeof rawHint === 'object'
+      ? Object.freeze({ ...rawHint })
+      : rawHint;
+    if (!context && options?.sort) {
+      options = { ...options, sort: { ...options.sort } };
+    }
     const naturalDirection = naturalHintDirection(normalizedHint);
     // These paths need no index metadata, so return before discovering it.
     if (naturalDirection) {
@@ -1055,31 +1048,35 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
       );
       return { analysis: QueryOptimizer.analyze(query), kind: 'scan' };
     }
+    const initialAnalysis = QueryOptimizer.analyze(query);
     if (normalizedHint === undefined) {
-      const analysis = QueryOptimizer.analyze(query);
-      if (analysis.idLookup?.kind === 'values') {
+      if (initialAnalysis.idLookup?.kind === 'values') {
         const keys = [...new Set(
-          analysis.idLookup.values.map(value => this.id2key(value)),
+          initialAnalysis.idLookup.values.map(value => this.id2key(value)),
         )];
         sink?.onPlanWinner('ID_LOOKUP');
-        sink?.onIndexPredicates({ _id: analysis.indexQuery._id });
-        return { analysis, kind: 'idLookup', keys };
+        sink?.onIndexPredicates({ _id: initialAnalysis.indexQuery._id });
+        return { analysis: initialAnalysis, kind: 'idLookup', keys };
       }
     }
     await this.ensureIndexesLoaded();
+    const hintedIndex = normalizedHint !== undefined && !isIdIndexHint(normalizedHint)
+      ? context?.hintedIndex ??
+        resolvePlannerHint(normalizedHint, this.loadedIndexes).index
+      : undefined;
     const planContext = context ?? createS3ImmutablePlanContext({
       query,
       findOptions: options,
       sink,
       normalizedHint,
       availableIndexes: [...this.loadedIndexes.values()],
+      hintedIndex,
+      analysis: initialAnalysis,
     });
-    const analysis = context ? QueryOptimizer.analyze(query) : planContext.analysis;
+    const analysis = context ? initialAnalysis : planContext.analysis;
     const queryForIndex = analysis.indexQuery;
-    let hintedIndex: S3CollectionIndex | undefined;
     if (normalizedHint !== undefined) {
       if (isIdIndexHint(normalizedHint)) {
-        await this.ensureIndexesLoaded();
         if (analysis.idLookup?.kind === 'values') {
           const keys = [...new Set(
             analysis.idLookup.values.map(value => this.id2key(value)),
@@ -1142,18 +1139,12 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
             hintContributed: true,
           };
         }
-      } else {
-        await this.ensureIndexesLoaded();
-        hintedIndex = resolvePlanHint(
-          normalizedHint,
-          this.loadedIndexes,
-        ).index;
       }
     }
     const hintedIndexName = hintedIndex?.name ??
       (normalizedHint && isIdIndexHint(normalizedHint) ? '_id_' : undefined);
     const hintedIndexWasSafe = hintedIndex !== undefined &&
-      this.hintCanSafelyContribute(hintedIndex, queryForIndex, options);
+      hintCanSafelyContribute(hintedIndex, queryForIndex, options);
     const hintedIndexNonContributionReason = hintedIndexName
       ? hintedIndexWasSafe
         ? 'hinted index deferred to a higher-priority exact-window plan'
@@ -1225,9 +1216,8 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
       const candidateTree = this.buildCandidateQueryTree(query);
       const classifiedTree = this.classifyCandidateQueryTree(
         candidateTree,
-        hintedIndex,
-        options,
         planContext,
+        options,
       );
       const legacyIndex = this.findBestIndex(
         queryForIndex,
@@ -1235,6 +1225,7 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
         undefined,
         !analysis.hasResidual,
         hintedIndex,
+        planContext,
       );
       const preserveLegacyPlan = legacyIndex !== undefined && (
         this.hasFullyIndexableOr(query) ||
@@ -1252,11 +1243,14 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
             classifiedTree,
             sink,
             readOptions,
-            options,
             planContext,
+            options,
           );
       if (logical) {
         const sourceIndexes = this.logicalSourceIndexes(logical);
+        const primarySource = planContext.availableIndexes.find(index =>
+          index.name === sourceIndexes[0]
+        );
         const hintedContributed = hintedIndex !== undefined &&
           sourceIndexes.includes(hintedIndex.name);
         const hintReason = hintedIndexName && !hintedContributed
@@ -1266,8 +1260,8 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
           'INDEX_LOOKUP',
           sourceIndexes[0],
           undefined,
-          sourceIndexes.length === 1
-            ? this.loadedIndexes.get(sourceIndexes[0])?.stats
+          sourceIndexes.length === 1 && primarySource
+            ? planContext.indexStats(primarySource)
             : undefined,
           {
             sourceIndexes,
@@ -1279,14 +1273,12 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
         return {
           analysis,
           kind: 'indexLookup',
-          index: sourceIndexes.length > 0
-            ? this.loadedIndexes.get(sourceIndexes[0]) as S3CollectionIndex
-            : undefined,
+          index: primarySource,
           logicalSources: logical,
           streamIndexCandidates: true,
           canUseKeysAsResult: false,
           sourceIndexes,
-          estimate: this.estimateCandidateTree(logical),
+          estimate: this.estimateCandidateTree(logical, planContext),
           hintedIndex: hintedIndexName,
           hintContributed: hintedContributed,
           hintReason,
@@ -1330,7 +1322,7 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
     }
 
     const hintCanContribute = hintedIndex !== undefined &&
-      this.hintCanSafelyContribute(
+      hintCanSafelyContribute(
         hintedIndex,
         queryForIndex,
         options,
@@ -1341,6 +1333,7 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
       sink,
       !analysis.hasResidual,
       hintedIndex,
+      planContext,
     );
     const rankedIndexHasExactWindow = rankedIndex !== undefined &&
       rankedIndex.scoreForQuery(
@@ -1406,6 +1399,7 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
           options,
           sink,
           hintCanContribute ? hintedIndex : undefined,
+          planContext,
         );
     if (intersectionSources.length > 1) {
       const seed = intersectionSources[0];
@@ -1414,18 +1408,15 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
       );
       const estimate = this.composeEstimates(
         intersectionSources.map(source => {
+          const stats = planContext.indexStats(source.index);
           const averageMemberships =
-            source.index.stats &&
-            source.index.stats.entryCount > 0
-              ? source.index.stats.membershipCount /
-                source.index.stats.entryCount
+            stats && stats.entryCount > 0
+              ? stats.membershipCount / stats.entryCount
               : Number.POSITIVE_INFINITY;
           const candidateIds = source.keys.length * averageMemberships;
           const averageBytes =
-            source.index.stats &&
-            source.index.stats.entryCount > 0
-              ? source.index.stats.totalEntryBytes /
-                source.index.stats.entryCount
+            stats && stats.entryCount > 0
+              ? stats.totalEntryBytes / stats.entryCount
               : 0;
           return {
             candidateIds: Number.isFinite(candidateIds)
@@ -1440,6 +1431,7 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
           };
         }),
         'intersection',
+        planContext,
       );
       const hintContributed = hintedIndex !== undefined &&
         sourceIndexes.includes(hintedIndex.name);
@@ -1447,7 +1439,7 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
         'INDEX_LOOKUP',
         seed.index.name,
         undefined,
-        seed.index.stats,
+        planContext.indexStats(seed.index),
         {
           sourceIndexes,
           estimate,
@@ -1498,6 +1490,7 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
       hintedIndex,
       hintedIndexName,
       hintedIndexNonContributionReason,
+      context: planContext,
     });
   }
 
@@ -1511,6 +1504,7 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
     hintedIndex?: S3CollectionIndex;
     hintedIndexName?: string;
     hintedIndexNonContributionReason?: string;
+    context: S3ImmutablePlanContext;
   }): Promise<S3CandidatePlan<T>> {
     const {
       analysis,
@@ -1522,6 +1516,7 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
       hintedIndex,
       hintedIndexName,
       hintedIndexNonContributionReason,
+      context,
     } = options;
     const indexLookupStartedAtMs = Date.now();
     const indexKeyValues = await index.findKeysForQueryAsync(
@@ -1536,7 +1531,7 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
         'INDEX_LOOKUP',
         index.name,
         undefined,
-        index.stats,
+        context.indexStats(index),
         {
           sourceIndexes: [index.name],
           hintedIndex: hintedIndexName,
@@ -1613,13 +1608,13 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
             finalFieldFiltered,
           ),
         );
-      const estimate = this.estimateIndexPlan(index, queryForIndex);
+      const estimate = this.estimateIndexPlan(index, queryForIndex, context);
       const hintContributed = hintedIndex === index;
       sink?.onPlanWinner(
         'INDEX_LOOKUP',
         index.name,
         undefined,
-        index.stats,
+        context.indexStats(index),
         {
           sourceIndexes: [index.name],
           estimate,
@@ -1677,13 +1672,13 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
       prepared.ids.length,
       uniqueIds.length,
     );
-    const estimate = this.estimateIndexPlan(index, queryForIndex);
+    const estimate = this.estimateIndexPlan(index, queryForIndex, context);
     const hintContributed = hintedIndex === index;
     sink?.onPlanWinner(
       'INDEX_LOOKUP',
       index.name,
       undefined,
-      index.stats,
+      context.indexStats(index),
       {
         sourceIndexes: [index.name],
         estimate,
@@ -1776,15 +1771,13 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
 
   private classifyCandidateQueryTree(
     tree: S3CandidateQueryTree,
-    hintedIndex?: S3CollectionIndex,
+    context: S3ImmutablePlanContext,
     options?: FindOptions,
-    context?: S3ImmutablePlanContext,
   ): S3CandidateQueryTree {
     return this.candidateQueryComposer().classify(
       tree,
-      hintedIndex,
-      options,
       context,
+      options,
     );
   }
 
@@ -1792,40 +1785,35 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
     tree: S3CandidateQueryTree,
     sink: ExplainSink | undefined,
     readOptions: import('../index').CandidateReadOptions | undefined,
+    context: S3ImmutablePlanContext,
     options?: FindOptions,
-    context?: S3ImmutablePlanContext,
   ): Promise<S3ExecutableCandidateTree<T> | undefined> {
     return this.candidateQueryComposer().buildExecutable(
       tree,
       sink,
       readOptions,
-      options,
       context,
+      options,
     );
   }
 
   private candidateQueryComposer(): S3CandidateQueryComposer<T> {
     return new S3CandidateQueryComposer<T>(
-      (query, options, sink, allowSortOnly, hintedIndex) =>
+      (query, options, sink, allowSortOnly, hintedIndex, context) =>
         this.findBestIndex(
           query,
           options,
           sink,
           allowSortOnly,
           hintedIndex,
+          context,
         ),
-      (index, query, options) =>
-        this.hintCanSafelyContribute(index, query, options),
       async (branchQuery, options, sink, readOptions, context) => {
-        const branchHint = resolvePlanHint(
-          context.normalizedHint ?? options?.hint,
-          this.loadedIndexes,
-        );
         const branchAnalysis = QueryOptimizer.analyze(branchQuery);
         const hintedIndexCanContribute =
-          branchHint.index !== undefined &&
-          this.hintCanSafelyContribute(
-            branchHint.index,
+          context.hintedIndex !== undefined &&
+          context.isIndexSafe(
+            context.hintedIndex,
             branchAnalysis.indexQuery,
             options,
           );
@@ -1833,10 +1821,6 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
           branchQuery,
           {
             sort: context.window.sort as FindOptions['sort'],
-            skip: context.window.skip,
-            ...(context.window.limit !== undefined
-              ? { limit: context.window.limit }
-              : {}),
             ...(hintedIndexCanContribute
               ? { hint: context.normalizedHint }
               : {}),
@@ -1844,7 +1828,6 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
           sink,
           readOptions,
           context,
-          false,
         );
       },
     );
@@ -1868,6 +1851,7 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
 
   private estimateCandidatePlan(
     plan: S3CandidatePlan<T>,
+    context: S3ImmutablePlanContext,
   ): PlanEstimate | undefined {
     if (plan.kind === 'idLookup') {
       const count = plan.keys?.length ?? 0;
@@ -1880,32 +1864,34 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
       };
     }
     if (plan.logicalSources) {
-      return this.estimateCandidateTree(plan.logicalSources);
+      return this.estimateCandidateTree(plan.logicalSources, context);
     }
     if (plan.intersectionSources) {
       const estimates = plan.intersectionSources.map(source =>
-        this.estimateIndexPlan(source.index, plan.analysis.indexQuery)
+        this.estimateIndexPlan(source.index, plan.analysis.indexQuery, context)
       );
       return estimates.every(Boolean)
         ? this.composeEstimates(
             estimates as PlanEstimate[],
             'intersection',
+            context,
           )
         : undefined;
     }
     return plan.index
-      ? this.estimateIndexPlan(plan.index, plan.analysis.indexQuery)
+      ? this.estimateIndexPlan(plan.index, plan.analysis.indexQuery, context)
       : undefined;
   }
 
   private estimateCandidateTree(
     tree: S3ExecutableCandidateTree<T>,
+    context: S3ImmutablePlanContext,
   ): PlanEstimate | undefined {
     if (tree.kind === 'source') {
-      return this.estimateCandidatePlan(tree.plan);
+      return this.estimateCandidatePlan(tree.plan, context);
     }
     const estimates = tree.children.map(child =>
-      this.estimateCandidateTree(child)
+      this.estimateCandidateTree(child, context)
     );
     if (estimates.some(estimate => estimate === undefined)) {
       return undefined;
@@ -1913,12 +1899,14 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
     return this.composeEstimates(
       estimates as PlanEstimate[],
       tree.kind,
+      context,
     );
   }
 
   private composeEstimates(
     estimates: PlanEstimate[],
     operation: 'intersection' | 'and' | 'or',
+    context: S3ImmutablePlanContext,
   ): PlanEstimate {
     const candidateIds = operation === 'or'
       ? Math.min(
@@ -1926,7 +1914,7 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
             (sum, estimate) => sum + (estimate.candidateIds ?? 0),
             0,
           ),
-          this.collectionDocumentEstimate(),
+          this.collectionDocumentEstimate(context),
         )
       : Math.min(...estimates.map(estimate =>
           estimate.candidateIds ?? Number.POSITIVE_INFINITY
@@ -1952,11 +1940,12 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
     };
   }
 
-  private collectionDocumentEstimate(): number {
-    const counts = [...this.loadedIndexes.values()]
-      .flatMap(index => index.stats
-        ? [index.stats.collectionDocumentCount]
-        : []);
+  private collectionDocumentEstimate(context: S3ImmutablePlanContext): number {
+    const counts = context.availableIndexes
+      .flatMap(index => {
+        const stats = context.indexStats(index);
+        return stats ? [stats.collectionDocumentCount] : [];
+      });
     return counts.length > 0
       ? Math.max(...counts)
       : Number.POSITIVE_INFINITY;
@@ -2129,7 +2118,8 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
     primaryIndex: S3CollectionIndex,
     options: FindOptions | undefined,
     sink: ExplainSink | undefined,
-    hintedIndex?: S3CollectionIndex,
+    hintedIndex: S3CollectionIndex | undefined,
+    context: S3ImmutablePlanContext,
   ): Promise<S3AndCandidateSource[]> {
     if (
       Object.keys(options?.sort ?? {}).length > 0 ||
@@ -2145,7 +2135,7 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
       return [];
     }
 
-    const eligible = [...this.loadedIndexes.values()].filter(index =>
+    const eligible = context.availableIndexes.filter(index =>
       (
         index.canSatisfyQuery(mandatoryQuery) &&
         (
@@ -2196,7 +2186,7 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
         sink,
         options,
       );
-      const stats = selection.index.stats;
+      const stats = context.indexStats(selection.index);
       const averageMemberships = stats && stats.entryCount > 0
         ? stats.membershipCount / stats.entryCount
         : Number.POSITIVE_INFINITY;
@@ -2219,7 +2209,7 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
         const difference = left.estimate - right.estimate;
         if (difference !== 0) return difference;
       }
-      return this.compareIndexNames(left.index.name, right.index.name);
+      return comparePlannerIndexNames(left.index.name, right.index.name);
     });
   }
 

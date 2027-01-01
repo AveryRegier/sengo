@@ -4,7 +4,8 @@ import {
   hintCanSafelyContribute,
   rankPlannerIndexes,
   type PlannerIndex,
-} from '../../src/repository/plannerPolicy';
+} from '../../src/repository/planner/policy';
+import { resolvePlannerHint } from '../../src/repository/planner/hints';
 
 function index(
   name: string,
@@ -28,6 +29,20 @@ function index(
 }
 
 describe('shared planner policy', () => {
+  it('resolves named, pattern, natural, and built-in id hints', () => {
+    const named = index('name_1', 1);
+    const indexes = new Map([[named.name, named]]);
+
+    expect(resolvePlannerHint('name_1', indexes).index).toBe(named);
+    expect(resolvePlannerHint({ name: 1 }, indexes).index).toBe(named);
+    expect(resolvePlannerHint({ $natural: -1 }, new Map()).naturalDirection)
+      .toBe(-1);
+    expect(resolvePlannerHint('_id_', new Map()).isIdIndex).toBe(true);
+    expect(() => resolvePlannerHint('missing', indexes)).toThrow(
+      'Hint does not identify an existing index',
+    );
+  });
+
   it('prefers exact windows before hinted and estimate-ranked plans', () => {
     const hinted = index('hinted_1', 5);
     const exact = index('exact_1', 10);

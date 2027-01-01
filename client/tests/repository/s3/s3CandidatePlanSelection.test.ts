@@ -1,10 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { S3CollectionIndex } from '../../../src/repository/s3/s3CollectionIndex';
 import {
-  rankCandidateIndexes,
-  resolvePlanHint,
+  createS3ImmutablePlanContext,
   S3CandidateQueryComposer,
 } from '../../../src/repository/s3/s3CandidatePlanSelection';
+import {
+  rankPlannerIndexes,
+} from '../../../src/repository/planner/policy';
 
 function index(name: string, score: number): S3CollectionIndex {
   return {
@@ -15,25 +17,45 @@ function index(name: string, score: number): S3CollectionIndex {
 }
 
 describe('S3 candidate plan selection boundaries', () => {
-  it('validates and resolves named, pattern, natural, and id hints', () => {
-    const named = index('name_1', 1);
-    const indexes = new Map([[named.name, named]]);
+  it('snapshots hint and sort without freezing caller-owned objects', () => {
+    const hint = { status: 1 };
+    const sort: { priority: 1 | -1 } = { priority: 1 };
+    const availableIndex = index('status_1', 1);
+    availableIndex.stats = {
+      version: 1,
+      collectionDocumentCount: 10,
+      indexedDocumentCount: 10,
+      membershipCount: 10,
+      entryCount: 2,
+      totalEntryBytes: 100,
+    };
+    const indexes = [availableIndex];
+    const context = createS3ImmutablePlanContext({
+      query: { status: 'active' },
+      normalizedHint: hint,
+      findOptions: { sort, skip: 2, limit: 3 },
+      availableIndexes: indexes,
+    });
 
-    expect(resolvePlanHint('name_1', indexes).index).toBe(named);
-    expect(resolvePlanHint({ name: 1 }, indexes).index).toBe(named);
-    expect(resolvePlanHint({ $natural: -1 }, new Map()).naturalDirection)
-      .toBe(-1);
-    expect(resolvePlanHint('_id_', new Map()).isIdIndex).toBe(true);
-    expect(() => resolvePlanHint('missing', indexes)).toThrow(
-      'Hint does not identify an existing index',
-    );
+    hint.status = -1;
+    sort.priority = -1;
+    indexes.length = 0;
+    availableIndex.stats.membershipCount = 20;
+    expect(context.normalizedHint).toEqual({ status: 1 });
+    expect(context.window).toEqual({ sort: { priority: 1 }, skip: 2, limit: 3 });
+    expect(context.availableIndexes).toEqual([availableIndex]);
+    expect(context.indexStats(availableIndex)?.membershipCount).toBe(10);
+    expect(Object.isFrozen(hint)).toBe(false);
+    expect(Object.isFrozen(sort)).toBe(false);
+    expect(Object.isFrozen(availableIndex)).toBe(false);
+    expect(Object.isFrozen(context)).toBe(true);
+    expect(Object.isFrozen(context.window.sort)).toBe(true);
   });
-
   it('ranks exact windows before hints and otherwise ranks by estimate', () => {
     const hinted = index('hinted_1', 5);
     const exact = index('exact_1', 10);
     const cheaper = index('cheap_1', 5);
-    const ranking = rankCandidateIndexes(
+    const ranking = rankPlannerIndexes(
       [hinted, exact, cheaper],
       {},
       undefined,
@@ -50,7 +72,7 @@ describe('S3 candidate plan selection boundaries', () => {
 
     expect(ranking.winner).toBe(exact);
 
-    const withoutExact = rankCandidateIndexes(
+    const withoutExact = rankPlannerIndexes(
       [hinted, cheaper],
       {},
       undefined,
@@ -68,11 +90,14 @@ describe('S3 candidate plan selection boundaries', () => {
 
   it('composes AND restrictions without accepting an unrestricted OR', () => {
     const safe = index('safe_1', 1);
+    const contexts: unknown[] = [];
     const composer = new S3CandidateQueryComposer(
-      query => Object.prototype.hasOwnProperty.call(query, 'safe')
-        ? safe
-        : undefined,
-      () => false,
+      (query, _options, _sink, _allowSortOnly, _hint, context) => {
+        contexts.push(context);
+        return Object.prototype.hasOwnProperty.call(query, 'safe')
+          ? safe
+          : undefined;
+      },
       async query => ({
         analysis: {
           original: query,
@@ -88,8 +113,13 @@ describe('S3 candidate plan selection boundaries', () => {
         { $or: [{ safe: 2 }, { unsafe: 3 }] },
       ],
     });
-    const classified = composer.classify(tree);
+    const context = createS3ImmutablePlanContext({
+      query: {},
+      availableIndexes: [safe],
+    });
+    const classified = composer.classify(tree, context);
 
+    expect(contexts).toEqual([context, context, context]);
     expect(classified).toEqual({
       kind: 'and',
       children: [

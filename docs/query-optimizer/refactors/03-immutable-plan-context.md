@@ -37,6 +37,12 @@ explain instead of allowing recursive subplans to overwrite it.
 The context should be created once after hint validation and before recursive
 candidate-tree classification.
 
+The context snapshots hint and sort objects, index membership, and index
+statistics; it does not freeze live indexes or caller-owned BSON values.
+Index safety is evaluated against each branch's analysis. Global skip and
+limit remain outside branch selection, while the sort is available for
+choosing and merging ordered sources.
+
 ## Guardrails
 
 - no mutable planner state shared across recursive calls;

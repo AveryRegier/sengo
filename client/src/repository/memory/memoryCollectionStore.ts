@@ -8,17 +8,17 @@ import { ExplainSink } from '../../client/explain';
 import { QueryOptimizer } from '../../client/search/queryOptimizer';
 import type { FindOptions } from '../../client/search/types';
 import { toCancellableIterable } from '../../util/cancellableIterator';
+import { normalizeIndexHint } from '../../client/search/hint.js';
 import {
   isIdIndexHint,
   naturalHintDirection,
-  normalizeIndexHint,
-  resolveIndexHint,
-} from '../../client/search/hint.js';
+  resolvePlannerHint,
+} from '../planner/hints.js';
 import {
   hintCanSafelyContribute,
   rankPlannerIndexes,
   type PlannerEstimate,
-} from '../plannerPolicy.js';
+} from '../planner/policy.js';
 
 export class MemoryCollectionIndex extends BaseCollectionIndex implements CollectionIndex {
   private entries: Map<string, any> = new Map(); // Map from index key to IndexEntry
@@ -194,7 +194,7 @@ export class MemoryCollectionStore<T> implements CollectionStore<T> {
     const hintedIndex = normalizedHint !== undefined &&
       !naturalDirection &&
       !idIndexHint
-      ? resolveIndexHint(normalizedHint!, this.indexes)
+      ? resolvePlannerHint(normalizedHint, this.indexes).index
       : undefined;
     const hintCanContribute = hintedIndex !== undefined &&
       hintCanSafelyContribute(hintedIndex, queryForIndex, options);

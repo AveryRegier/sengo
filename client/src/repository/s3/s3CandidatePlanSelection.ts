@@ -1,20 +1,11 @@
 import type { ExplainSink, PlanEstimate } from '../../client/explain.js';
 import type { ExplainVerbosity } from '../../client/explain.js';
-import {
-  isIdIndexHint,
-  naturalHintDirection,
-  normalizeIndexHint,
-  resolveIndexHint,
-} from '../../client/search/hint.js';
+import { NullExplainSink } from '../../client/explain.js';
 import { QueryOptimizer } from '../../client/search/queryOptimizer.js';
 import type { FindOptions, Hint } from '../../client/search/types.js';
 import type { CandidateReadOptions } from '../index.js';
 import { S3CollectionIndex } from './s3CollectionIndex.js';
-import {
-  comparePlannerEstimates,
-  comparePlannerIndexNames,
-  rankPlannerIndexes,
-} from '../plannerPolicy.js';
+import { hintCanSafelyContribute } from '../planner/policy.js';
 
 export type S3CandidatePlan<T> = {
   analysis: ReturnType<typeof QueryOptimizer.analyze>;
@@ -64,13 +55,6 @@ export type S3ExecutableCandidateTree<T> =
       unrestrictedBranches: number;
     };
 
-export type S3ResolvedPlanHint = {
-  normalized?: Hint;
-  naturalDirection?: 1 | -1;
-  isIdIndex: boolean;
-  index?: S3CollectionIndex;
-};
-
 export type S3ImmutablePlanContext = Readonly<{
   normalizedHint?: Hint;
   analysis: ReturnType<typeof QueryOptimizer.analyze>;
@@ -80,10 +64,18 @@ export type S3ImmutablePlanContext = Readonly<{
     limit?: number;
   }>;
   availableIndexes: readonly S3CollectionIndex[];
-  safeIndexes: readonly S3CollectionIndex[];
-  statsAvailable: boolean;
+  hintedIndex?: S3CollectionIndex;
+  isIndexSafe: (
+    index: S3CollectionIndex,
+    query: Readonly<Record<string, any>>,
+    options?: FindOptions,
+  ) => boolean;
+  indexStats: (
+    index: S3CollectionIndex,
+  ) => Readonly<NonNullable<S3CollectionIndex['stats']>> | undefined;
   explainPolicy: Readonly<{
     enabled: boolean;
+    emitBranchWinners: false;
     verbosity?: ExplainVerbosity;
   }>;
 }>;
@@ -94,14 +86,24 @@ export function createS3ImmutablePlanContext(options: {
   sink?: ExplainSink;
   normalizedHint?: Hint;
   availableIndexes: readonly S3CollectionIndex[];
-  safeIndexes?: readonly S3CollectionIndex[];
+  hintedIndex?: S3CollectionIndex;
+  analysis?: ReturnType<typeof QueryOptimizer.analyze>;
 }): S3ImmutablePlanContext {
+  const indexes = Object.freeze([...options.availableIndexes]);
+  const indexStats = new Map(indexes.map(index => [
+    index,
+    index.stats === undefined ? undefined : Object.freeze({ ...index.stats }),
+  ]));
+  const normalizedHint = options.normalizedHint &&
+    typeof options.normalizedHint === 'object'
+    ? Object.freeze({ ...options.normalizedHint })
+    : options.normalizedHint;
   const sort = Object.freeze({
     ...options.findOptions?.sort,
   }) as Readonly<Record<string, 1 | -1>>;
   const context = {
-    normalizedHint: options.normalizedHint,
-    analysis: QueryOptimizer.analyze(options.query),
+    normalizedHint,
+    analysis: options.analysis ?? QueryOptimizer.analyze(options.query),
     window: Object.freeze({
       sort,
       skip: options.findOptions?.skip ?? 0,
@@ -109,81 +111,24 @@ export function createS3ImmutablePlanContext(options: {
         ? { limit: options.findOptions.limit }
         : {}),
     }),
-    availableIndexes: Object.freeze([...options.availableIndexes]),
-    safeIndexes: Object.freeze([
-      ...(options.safeIndexes ?? options.availableIndexes),
-    ]),
-    statsAvailable: options.availableIndexes.every(index =>
-      index.stats !== undefined
-    ),
+    availableIndexes: indexes,
+    hintedIndex: options.hintedIndex,
+    isIndexSafe: (
+      index: S3CollectionIndex,
+      query: Readonly<Record<string, any>>,
+      findOptions?: FindOptions,
+    ) => indexes.includes(index) &&
+      hintCanSafelyContribute(index, query, findOptions),
+    indexStats: (index: S3CollectionIndex) => indexStats.get(index),
     explainPolicy: Object.freeze({
-      enabled: options.sink !== undefined,
+      enabled: options.sink !== undefined && !(options.sink instanceof NullExplainSink),
+      emitBranchWinners: false as const,
       ...(options.findOptions?.explain !== undefined
         ? { verbosity: options.findOptions.explain }
         : {}),
     }),
   };
   return Object.freeze(context);
-}
-
-export function resolvePlanHint(
-  hint: Hint | undefined,
-  indexes: ReadonlyMap<string, S3CollectionIndex>,
-): S3ResolvedPlanHint {
-  const normalized = normalizeIndexHint(hint);
-  const naturalDirection = naturalHintDirection(normalized);
-  const isIdIndex = isIdIndexHint(normalized);
-  return {
-    normalized,
-    naturalDirection,
-    isIdIndex,
-    index: normalized !== undefined && !naturalDirection && !isIdIndex
-      ? resolveIndexHint(normalized, indexes)
-      : undefined,
-  };
-}
-
-type RankedIndex = {
-  index: S3CollectionIndex;
-  score: number;
-  estimate?: PlanEstimate;
-  exactWindow: boolean;
-  hinted: boolean;
-};
-
-export function rankCandidateIndexes(
-  indexes: Iterable<S3CollectionIndex>,
-  query: Record<string, any>,
-  options: FindOptions | undefined,
-  estimate: (index: S3CollectionIndex, query: Record<string, any>) =>
-    PlanEstimate | undefined,
-  allowSortOnly = true,
-  hintedIndex?: S3CollectionIndex,
-): {
-  candidates: RankedIndex[];
-  eligible: RankedIndex[];
-  winner?: S3CollectionIndex;
-  allStatsAvailable: boolean;
-} {
-  return rankPlannerIndexes(
-    indexes,
-    query,
-    options,
-    estimate,
-    allowSortOnly,
-    hintedIndex,
-  );
-}
-
-export function comparePlanEstimates(
-  left: PlanEstimate,
-  right: PlanEstimate,
-): number {
-  return comparePlannerEstimates(left, right);
-}
-
-export function compareIndexNames(left: string, right: string): number {
-  return comparePlannerIndexNames(left, right);
 }
 
 export class S3CandidateQueryComposer<T> {
@@ -194,12 +139,8 @@ export class S3CandidateQueryComposer<T> {
       sink?: ExplainSink,
       allowSortOnly?: boolean,
       hintedIndex?: S3CollectionIndex,
+      context?: S3ImmutablePlanContext,
     ) => S3CollectionIndex | undefined,
-    private readonly hintCanSafelyContribute: (
-      index: S3CollectionIndex,
-      query: Readonly<Record<string, any>>,
-      options?: FindOptions,
-    ) => boolean,
     private readonly selectSource: (
       query: Record<string, any>,
       options: FindOptions | undefined,
@@ -284,9 +225,8 @@ export class S3CandidateQueryComposer<T> {
 
   classify(
     tree: S3CandidateQueryTree,
-    hintedIndex?: S3CollectionIndex,
+    context: S3ImmutablePlanContext,
     options?: FindOptions,
-    _context?: S3ImmutablePlanContext,
   ): S3CandidateQueryTree {
     if (tree.kind === 'source') {
       const analysis = QueryOptimizer.analyze(tree.query);
@@ -296,12 +236,14 @@ export class S3CandidateQueryComposer<T> {
         undefined,
         undefined,
         false,
+        undefined,
+        context,
       );
       return normalIndex ||
         (
-          hintedIndex &&
-          this.hintCanSafelyContribute(
-            hintedIndex,
+          context.hintedIndex &&
+          context.isIndexSafe(
+            context.hintedIndex,
             analysis.indexQuery,
             options,
           )
@@ -312,7 +254,7 @@ export class S3CandidateQueryComposer<T> {
     if (tree.kind === 'unrestricted') return tree;
 
     const children = tree.children.map(child =>
-      this.classify(child, hintedIndex, options)
+      this.classify(child, context, options)
     );
     if (tree.kind === 'or') {
       return children.some(child => child.kind === 'unrestricted')
@@ -339,8 +281,8 @@ export class S3CandidateQueryComposer<T> {
     tree: S3CandidateQueryTree,
     sink: ExplainSink | undefined,
     readOptions: CandidateReadOptions | undefined,
+    context: S3ImmutablePlanContext,
     options?: FindOptions,
-    context?: S3ImmutablePlanContext,
   ): Promise<S3ExecutableCandidateTree<T> | undefined> {
     if (tree.kind === 'unrestricted') return undefined;
     if (tree.kind === 'source') {
@@ -349,7 +291,7 @@ export class S3CandidateQueryComposer<T> {
         options,
         sink,
         readOptions,
-        context!,
+        context,
       );
       return plan.kind === 'scan'
         ? undefined
@@ -366,8 +308,8 @@ export class S3CandidateQueryComposer<T> {
         child,
         sink,
         readOptions,
-        options,
         context,
+        options,
       );
       if (!executable) {
         if (tree.kind === 'or') return undefined;

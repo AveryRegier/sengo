@@ -1,7 +1,7 @@
-import type { PlanEstimate } from '../client/explain.js';
-import type { ExplainSink } from '../client/explain.js';
-import type { FindOptions } from '../client/search/types.js';
-import type { NormalizedIndexKeyRecord } from './index.js';
+import type { PlanEstimate } from '../../client/explain.js';
+import type { ExplainSink } from '../../client/explain.js';
+import type { FindOptions } from '../../client/search/types.js';
+import type { NormalizedIndexKeyRecord } from '../index.js';
 
 export type PlannerIndex = {
   name: string;

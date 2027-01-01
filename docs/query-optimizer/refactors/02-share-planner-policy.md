@@ -2,6 +2,11 @@
 
 Goal: remove duplicated S3 and memory planning policy.
 
+Put backend-independent access-path policy and planner types in
+`client/src/repository/planner/`. Public hint syntax and validation remain in
+`client/src/client/search/hint.ts`; generic hint resolution and safety policy
+belong in the shared planner.
+
 ## Deliver
 
 Share:
@@ -24,7 +29,7 @@ Keep storage-specific candidate access and execution in S3/memory adapters.
   - `findBestIndex`;
   - hint and exact-window branches in `find`.
 - `client/src/client/search/hint.ts`
-  - hint normalization and resolution.
+  - public hint normalization and syntax validation.
 - `client/src/repository/collectionIndex.ts`
   - shared index scoring and query satisfaction.
 - tests:
@@ -33,8 +38,8 @@ Keep storage-specific candidate access and execution in S3/memory adapters.
   - `client/tests/repository/memory/memoryCollectionStore.test.ts`.
 
 Use the S3 implementation as the behavioral reference only after verifying the
-Phase 6 tests. Put backend-independent decisions in `client/search` or a new
-shared repository planner module, not in S3 code.
+Phase 6 tests. Keep backend-independent decisions in
+`client/src/repository/planner/`, not in S3 code.
 
 ## Guardrails
 
@@ -44,7 +49,7 @@ shared repository planner module, not in S3 code.
 
 ## Checks
 
-- S3 and memory use one policy object/module;
+- S3 and memory use one backend-independent policy module;
 - policy has backend-independent tests;
 - current result, explain, and S3 metrics remain unchanged;
 - no S3 primitive leaks into shared policy.

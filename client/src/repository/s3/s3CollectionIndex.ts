@@ -11,10 +11,8 @@ import {
 import { DuplicateKeyError, MongoNetworkError, MongoServerError } from '../../errors.js';
 import { ExplainSink, getLogger } from '../../index';
 import type { CandidateReadOptions } from '../index';
-import {
-  naturalHintDirection,
-  normalizeIndexHint,
-} from '../../client/search/hint.js';
+import { naturalHintDirection } from '../planner/hints.js';
+import { normalizeIndexHint } from '../../client/search/hint.js';
 
 /**
  * S3-backed CollectionIndex that persists index entries per key to S3.

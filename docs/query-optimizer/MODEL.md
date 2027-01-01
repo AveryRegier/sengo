@@ -120,6 +120,10 @@ union estimate = minimum(collection count, sum child estimates)
 
 Statistics rank already-safe plans. They never prove correctness.
 
+Backend-independent access-path ranking, estimate comparison, and hint safety
+policy are shared from `client/src/repository/planner/`. Public hint syntax and
+validation remain in `client/src/client/search/`.
+
 ## Execution
 
 Smallest exact/narrowing source becomes intersection seed set.
