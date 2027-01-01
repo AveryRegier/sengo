@@ -98,6 +98,8 @@ describe('query optimizer S3 scenario contract', () => {
   let simulator: S3BucketSimulator;
   let requests: { name: string; prefix: string | undefined }[];
   let documents: WithId<FixtureDocument>[];
+  let activeRequests = 0;
+  let requestDelayMs = 0;
 
   beforeEach(async () => {
     client = new SengoClient();
@@ -105,12 +107,20 @@ describe('query optimizer S3 scenario contract', () => {
     requests = [];
     collection = client.db('s3').collection<FixtureDocument>('optimizer-fixture');
     (collection.store as any).s3 = {
-      send: (command: any) => {
+      send: async (command: any) => {
         requests.push({
           name: command.constructor.name,
           prefix: command.input?.Prefix,
         });
-        return simulator.handleCommand(command);
+        activeRequests++;
+        try {
+          if (requestDelayMs > 0) {
+            await new Promise(resolve => setTimeout(resolve, requestDelayMs));
+          }
+          return await simulator.handleCommand(command);
+        } finally {
+          activeRequests--;
+        }
       },
     };
     documents = fixtureDocuments();
@@ -131,6 +141,8 @@ describe('query optimizer S3 scenario contract', () => {
   function clearRequests(): void {
     simulator.clearLogs();
     requests = [];
+    requestDelayMs = 0;
+    activeRequests = 0;
   }
 
   function metrics(): RequestMetrics {
@@ -221,7 +233,7 @@ describe('query optimizer S3 scenario contract', () => {
     {
       name: 'AND across two indexes',
       filter: { status: 'active', region: 'north' },
-      maxDocumentGets: 60,
+      maxDocumentGets: 12,
       maxIndexReads: 2,
     },
     {
@@ -337,7 +349,7 @@ describe('query optimizer S3 scenario contract', () => {
     {
       name: 'direct equality with $and',
       filter: { $and: [{ status: 'active' }, { region: 'north' }] },
-      maxDocumentGets: 60,
+      maxDocumentGets: 12,
       maxIndexReads: 2,
     },
     {
@@ -375,7 +387,7 @@ describe('query optimizer S3 scenario contract', () => {
       name: '$regex and $options with indexed companion',
       filter: { status: 'active', region: { $regex: '^(north|south)$', $options: 'i' } },
       maxDocumentGets: 60,
-      maxIndexReads: 2,
+      maxIndexReads: 3,
     },
     {
       name: '$exists with indexed companion',
@@ -736,6 +748,128 @@ describe('query optimizer S3 scenario contract', () => {
     expect(metrics()).toEqual(afterClose);
     expect(afterClose.documentGets).toBeLessThanOrEqual(41);
     report('cursor early close', afterClose, 60, 1);
+  });
+
+  it('intersects narrowing index candidates without losing true matches', async () => {
+    const trueMatch = documents.find(document =>
+      document.status === 'active'
+    )!;
+    const numericAge = trueMatch.age;
+    await collection.insertOne({
+      ...trueMatch,
+      _id: 'narrowing-collision',
+      age: String(numericAge),
+    } as unknown as FixtureDocument);
+    clearRequests();
+
+    const filter = { status: 'active', age: numericAge };
+    const result = await collection.find(
+      filter,
+      { explain: 'executionStats' },
+    );
+
+    expect(result.result?.map(document => document._id).sort()).toEqual(
+      expected(filter).map(document => document._id).sort(),
+    );
+    expect(result.result).toEqual(
+      expect.not.arrayContaining([
+        expect.objectContaining({ _id: 'narrowing-collision' }),
+      ]),
+    );
+    expect(metrics().documentGets).toBeLessThanOrEqual(3);
+    expect(metrics().listReads).toBe(0);
+    expect(result.executionStats?.stage).toBe('INDEX_LOOKUP');
+    expect(result.executionStats?.expressionStats).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          field: 'status',
+          indexEffect: expect.objectContaining({ kind: 'exact' }),
+        }),
+        expect.objectContaining({
+          field: 'age',
+          indexEffect: expect.objectContaining({ kind: 'narrowing' }),
+        }),
+      ]),
+    );
+  });
+
+  it('intersects multikey candidates and deduplicates overlapping IDs', async () => {
+    const filter = {
+      status: 'active',
+      tags: { $in: ['hot', 'work'] },
+    };
+    const result = await collection.find(
+      filter,
+      { explain: 'executionStats' },
+    );
+    const ids = result.result?.map(document => document._id) ?? [];
+
+    expect(ids.sort()).toEqual(
+      expected(filter).map(document => document._id).sort(),
+    );
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(metrics().documentGets).toBe(expected(filter).length);
+    expect(metrics().indexReads).toBeLessThanOrEqual(5);
+    expect(metrics().listReads).toBe(0);
+  });
+
+  it('uses no collection listing or scan for an AND intersection', async () => {
+    const filter = { status: 'active', region: 'north' };
+    const result = await collection.find(
+      filter,
+      { explain: 'executionStats' },
+    );
+    const actualMetrics = metrics();
+
+    expect(result.result?.map(document => document._id).sort()).toEqual(
+      expected(filter).map(document => document._id).sort(),
+    );
+    expect(actualMetrics.documentGets).toBe(12);
+    expect(actualMetrics.collectionLists).toBe(0);
+    expect(actualMetrics.collectionGets).toBe(actualMetrics.documentGets);
+    expect(result.executionStats?.stage).toBe('INDEX_LOOKUP');
+    expect(result.executionStats?.indexName).toBe('region_1');
+    expect(result.executionStats?.expressionStats).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          field: 'status',
+          indexEffect: expect.objectContaining({ kind: 'exact' }),
+        }),
+        expect.objectContaining({
+          field: 'region',
+          indexEffect: expect.objectContaining({ kind: 'exact' }),
+        }),
+      ]),
+    );
+  });
+
+  it('keeps an exact AND intersection on the key-only count path', async () => {
+    const filter = { status: 'active', region: 'north' };
+    const result = await collection.countDocuments(
+      filter,
+      { explain: 'executionStats' },
+    );
+
+    expect(result.result).toBe(expected(filter).length);
+    expect(result.executionStats?.stage).toBe('INDEX_LOOKUP');
+    expect(metrics().documentGets).toBe(0);
+    expect(metrics().collectionLists).toBe(0);
+  });
+
+  it('drains active index and document work when an AND cursor closes', async () => {
+    requestDelayMs = 2;
+    const cursor = collection.find({ status: 'active', region: 'north' });
+
+    await expect(cursor.next()).resolves.toMatchObject({
+      status: 'active',
+      region: 'north',
+    });
+    await cursor.close();
+    const afterClose = metrics();
+    await new Promise(resolve => setTimeout(resolve, 10));
+
+    expect(activeRequests).toBe(0);
+    expect(metrics()).toEqual(afterClose);
   });
 });
 

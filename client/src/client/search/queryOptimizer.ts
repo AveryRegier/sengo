@@ -22,16 +22,19 @@ export type QueryIdLookup = OperatorIdLookup;
 export class QueryPlan {
   readonly original: Readonly<Record<string, any>>;
   readonly indexQuery: Readonly<Record<string, any>>;
+  readonly mandatoryIndexQuery: Readonly<Record<string, any>>;
   readonly hasResidual: boolean;
   readonly idLookup?: QueryIdLookup;
 
   constructor(
     original: Record<string, any>,
     indexQuery: Record<string, any>,
+    mandatoryIndexQuery: Record<string, any>,
     hasResidual: boolean,
   ) {
     this.original = Object.freeze({ ...original });
     this.indexQuery = Object.freeze({ ...indexQuery });
+    this.mandatoryIndexQuery = Object.freeze({ ...mandatoryIndexQuery });
     this.hasResidual = hasResidual;
     const idLookup = createIdLookup(indexQuery._id);
     this.idLookup = idLookup === undefined ? undefined : Object.freeze(idLookup);
@@ -95,14 +98,37 @@ export class QueryOptimizer {
   static hasExactIndexProof(
     query: Record<string, unknown>,
     indexPredicates: Record<string, unknown>,
-    selectedIndex: SelectedIndexEffectContext,
+    selectedIndex:
+      | SelectedIndexEffectContext
+      | readonly SelectedIndexEffectContext[],
   ): boolean {
+    const selectedIndexes = Array.isArray(selectedIndex)
+      ? selectedIndex
+      : [selectedIndex];
     const fields = Object.entries(query);
     if (fields.length === 0) {
-      return selectedIndex.documentCoverageComplete;
+      return selectedIndexes.some(index =>
+        index.documentCoverageComplete
+      );
     }
 
     return fields.every(([field, value]) => {
+      if (field === '$and' && Array.isArray(value)) {
+        return value.every(clause =>
+          clause !== null &&
+          typeof clause === 'object' &&
+          !Array.isArray(clause) &&
+          this.hasExactIndexProof(
+            clause as Record<string, unknown>,
+            indexPredicates,
+            selectedIndexes,
+          )
+        );
+      }
+      const indexContext = selectedIndexes.find(index =>
+        index.fields.includes(field)
+      );
+      if (!indexContext) return false;
       if (isOperatorRecord(value)) {
         const entries = operatorExpressionEntries(value);
         return entries.length > 0 && entries.every(([name, operand]) =>
@@ -112,7 +138,7 @@ export class QueryOptimizer {
             name,
             operand,
             indexPredicates[field],
-            selectedIndex,
+            indexContext,
           ).kind === 'exact'
         );
       }
@@ -127,7 +153,7 @@ export class QueryOptimizer {
         name,
         value,
         { [name]: value },
-        selectedIndex,
+        indexContext,
       ).kind === 'exact';
     });
   }
@@ -139,7 +165,12 @@ export class QueryOptimizer {
 
   private analyze(): QueryPlan {
     this.addMandatoryFields(this.query);
-    return new QueryPlan(this.query, this.queryForIndex, this.hasResidual);
+    return new QueryPlan(
+      this.query,
+      this.queryForIndex,
+      collectMandatoryIndexQuery(this.query),
+      this.hasResidual,
+    );
   }
 
   private addMandatoryFields(clause: Record<string, any>): void {
@@ -186,6 +217,46 @@ export class QueryOptimizer {
       this.queryForIndex[field] = { ...existing, ...value };
     } else {
       this.hasResidual = true;
+    }
+  }
+}
+
+function collectMandatoryIndexQuery(
+  query: Record<string, any>,
+): Record<string, any> {
+  const result: Record<string, any> = {};
+  collectMandatoryIndexFields(query, result);
+  return result;
+}
+
+function collectMandatoryIndexFields(
+  clause: Record<string, any>,
+  target: Record<string, any>,
+): void {
+  for (const [field, value] of Object.entries(clause)) {
+    if (field === '$and' && Array.isArray(value)) {
+      for (const nestedClause of value) {
+        if (isQueryObject(nestedClause)) {
+          collectMandatoryIndexFields(nestedClause, target);
+        }
+      }
+      continue;
+    }
+    if (field.startsWith('$')) continue;
+    const indexValue = indexableOperatorValue(value, field);
+    if (indexValue.value === undefined) continue;
+    if (!Object.prototype.hasOwnProperty.call(target, field)) {
+      target[field] = indexValue.value;
+      continue;
+    }
+    const existing = target[field];
+    if (
+      isOperatorRecord(existing) &&
+      isOperatorRecord(indexValue.value) &&
+      Object.keys(indexValue.value).every(operator =>
+        !Object.prototype.hasOwnProperty.call(existing, operator))
+    ) {
+      target[field] = { ...existing, ...indexValue.value };
     }
   }
 }

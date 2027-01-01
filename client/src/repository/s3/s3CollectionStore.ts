@@ -70,6 +70,15 @@ type S3CandidatePlan<T> = {
   canUseKeysAsResult?: boolean;
   empty?: boolean;
   streamIndexCandidates?: boolean;
+  intersectionSources?: S3AndCandidateSource[];
+};
+
+type S3AndCandidateSource = {
+  index: S3CollectionIndex;
+  keys: string[];
+  estimate: number;
+  predicates: Record<string, unknown>;
+  effectContext: import('../../client/search/expr/predicate/operator').SelectedIndexEffectContext;
 };
 
 class S3KeyIterator extends CancellableIterator<string> {
@@ -392,6 +401,87 @@ class S3IndexCandidateKeyIterator extends CancellableIterator<string> {
   }
 }
 
+class S3AndCandidateKeyIterator extends CancellableIterator<string> {
+  private readonly abortController = new AbortController();
+  private activeEntries?: AsyncGenerator<IndexCandidate>;
+  private ids: string[] = [];
+  private position = 0;
+  private prepared = false;
+
+  constructor(
+    private readonly sources: S3AndCandidateSource[],
+    private readonly id2key: (id: string) => string,
+    private readonly sink?: ExplainSink,
+    readOptions?: CandidateReadOptions,
+  ) {
+    super();
+    this.readOptions = readOptions;
+  }
+
+  private readonly readOptions?: CandidateReadOptions;
+
+  protected async readNext(): Promise<IteratorResult<string>> {
+    if (!this.prepared) {
+      await this.prepareIntersection();
+      this.prepared = true;
+    }
+    if (this.position >= this.ids.length) {
+      return { done: true, value: undefined };
+    }
+    return {
+      done: false,
+      value: this.id2key(this.ids[this.position++]),
+    };
+  }
+
+  protected async onCancel(): Promise<void> {
+    this.abortController.abort();
+    const active = this.activeEntries;
+    this.activeEntries = undefined;
+    if (active) await active.return(undefined);
+    this.ids = [];
+  }
+
+  private async prepareIntersection(): Promise<void> {
+    const sourceIds: Set<string>[] = [];
+    for (const source of this.sources) {
+      if (this.abortController.signal.aborted) return;
+      const ids = new Set<string>();
+      let candidateCount = 0;
+      const entries = source.index.iterateCandidatesForKeys(
+        source.keys,
+        this.sink,
+        {
+          ...this.readOptions,
+          abortSignal: this.abortController.signal,
+        },
+      );
+      this.activeEntries = entries;
+      for await (const candidate of entries) {
+        if (this.abortController.signal.aborted) return;
+        candidateCount++;
+        ids.add(candidate.id);
+      }
+      if (this.activeEntries === entries) this.activeEntries = undefined;
+      this.sink?.onIndexEntriesRead(
+        source.index.name,
+        source.keys.length,
+        candidateCount,
+        ids.size,
+      );
+      sourceIds.push(ids);
+      if (ids.size === 0) {
+        this.ids = [];
+        return;
+      }
+    }
+    const [seed, ...restrictions] = sourceIds;
+    this.ids = Array.from(seed).filter(id =>
+      restrictions.every(ids => ids.has(id))
+    );
+  }
+}
+
 export interface S3CollectionStoreOptions {
   region?: string;
   documentLoadConcurrency?: number;
@@ -668,6 +758,43 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
       return { analysis, kind: 'scan' };
     }
 
+    const intersectionSources = await this.selectAndCandidateSources(
+      analysis.mandatoryIndexQuery,
+      index,
+      options,
+      sink,
+    );
+    if (intersectionSources.length > 1) {
+      const seed = intersectionSources[0];
+      sink?.onPlanWinner(
+        'INDEX_LOOKUP',
+        seed.index.name,
+        undefined,
+        seed.index.stats,
+      );
+      for (const source of intersectionSources) {
+        sink?.onIndexPredicates(
+          source.predicates,
+          source.effectContext,
+        );
+      }
+      return {
+        analysis,
+        kind: 'indexLookup',
+        index: seed.index,
+        intersectionSources,
+        candidateLimit: options?.limit !== undefined && options.limit > 0
+          ? options.limit
+          : options?.limit,
+        canUseKeysAsResult: !analysis.hasResidual &&
+          this.hasExactIntersectionProof(
+            analysis.original,
+            intersectionSources,
+          ),
+        streamIndexCandidates: true,
+      };
+    }
+
     const indexLookupStartedAtMs = Date.now();
     const indexKeyValues = await index.findKeysForQueryAsync(
       queryForIndex,
@@ -823,6 +950,96 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
     };
   }
 
+  private async selectAndCandidateSources(
+    mandatoryQuery: Readonly<Record<string, any>>,
+    primaryIndex: S3CollectionIndex,
+    options: FindOptions | undefined,
+    sink: ExplainSink | undefined,
+  ): Promise<S3AndCandidateSource[]> {
+    if (
+      Object.keys(options?.sort ?? {}).length > 0 ||
+      Object.keys(mandatoryQuery).length < 2 ||
+      !primaryIndex.canSatisfyQuery(mandatoryQuery)
+    ) {
+      return [];
+    }
+
+    const eligible = [...this.loadedIndexes.values()].filter(index =>
+      index.canSatisfyQuery(mandatoryQuery) &&
+      (
+        index.keys.length === 1 ||
+        mandatoryQuery[index.keys[index.keys.length - 1].field] === undefined
+      )
+    );
+    const selected: Array<{
+      index: S3CollectionIndex;
+      fields: string[];
+      predicates: Record<string, unknown>;
+    }> = [];
+    const covered = new Set<string>();
+    const ordered = [
+      primaryIndex,
+      ...eligible.filter(index => index !== primaryIndex)
+        .sort((left, right) =>
+          right.scoreForQuery(mandatoryQuery, undefined, undefined, false) -
+          left.scoreForQuery(mandatoryQuery, undefined, undefined, false)
+        ),
+    ];
+    for (const index of ordered) {
+      if (!eligible.includes(index)) continue;
+      const predicates = index.appliedPredicates(mandatoryQuery, false);
+      const fields = Object.keys(predicates).filter(field =>
+        !covered.has(field)
+      );
+      if (fields.length === 0) continue;
+      selected.push({ index, fields, predicates });
+      for (const field of fields) covered.add(field);
+    }
+    if (selected.length < 2) return [];
+
+    const sources = await Promise.all(selected.map(async selection => {
+      const keys = await selection.index.findKeysForQueryAsync(
+        mandatoryQuery,
+        sink,
+      );
+      const stats = selection.index.stats;
+      const averageMemberships = stats && stats.entryCount > 0
+        ? stats.membershipCount / stats.entryCount
+        : Number.POSITIVE_INFINITY;
+      return {
+        index: selection.index,
+        keys,
+        estimate: keys.length * averageMemberships,
+        predicates: selection.predicates,
+        effectContext: selection.index.selectedIndexEffectContext(
+          keys,
+          false,
+        ),
+      };
+    }));
+    return sources.sort((left, right) => {
+      const estimateDifference = left.estimate - right.estimate;
+      return Number.isNaN(estimateDifference)
+        ? 0
+        : estimateDifference;
+    });
+  }
+
+  private hasExactIntersectionProof(
+    query: Record<string, any>,
+    sources: S3AndCandidateSource[],
+  ): boolean {
+    const predicates = Object.assign(
+      {},
+      ...sources.map(source => source.predicates),
+    );
+    return QueryOptimizer.hasExactIndexProof(
+      query,
+      predicates,
+      sources.map(source => source.effectContext),
+    );
+  }
+
   private async executeCandidatePlan(
     plan: S3CandidatePlan<T>,
     options: FindOptions | undefined,
@@ -911,6 +1128,64 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
     }
     if (plan.kind === 'indexLookup') {
       if (plan.empty) return toCancellableIterable([]);
+      if (plan.intersectionSources) {
+        const store = this;
+        const keys = new S3AndCandidateKeyIterator(
+          plan.intersectionSources,
+          id => store.id2key(id),
+          sink,
+          readOptions,
+        );
+        if (readOptions?.keysOnly && plan.canUseKeysAsResult) {
+          const source = new (class extends CancellableIterator<WithId<T>> {
+            private readonly source = keys[Symbol.asyncIterator]();
+
+            constructor() {
+              super([keys]);
+            }
+
+            protected async readNext(): Promise<IteratorResult<WithId<T>>> {
+              const next = await this.source.next();
+              if (next.done) return next;
+              return {
+                done: false,
+                value: {
+                  _id: next.value.slice(
+                    next.value.lastIndexOf('/data/') + 6,
+                    -5,
+                  ),
+                } as WithId<T>,
+              };
+            }
+          })();
+          return Object.assign(source, {
+            documentsLoaded: () => 0,
+            candidatePlanMetadata: (): CandidatePlanMetadata => ({
+              mode: 'indexLookup',
+              canUseKeysAsResult: true,
+              indexName: plan.index?.name,
+            }),
+          });
+        }
+        return this.streamCandidates(
+          keys,
+          analysis.original,
+          plan.candidateLimit !== undefined && plan.candidateLimit > 0
+            ? plan.candidateLimit
+            : undefined,
+          () => sink?.onSortLimit(
+            false,
+            false,
+            true,
+            'limit served after incremental filtering',
+          ),
+          {
+            mode: 'indexLookup',
+            canUseKeysAsResult: plan.canUseKeysAsResult === true,
+            indexName: plan.index?.name,
+          },
+        );
+      }
       if (plan.streamIndexCandidates) {
         const index = plan.index!;
         const store = this;

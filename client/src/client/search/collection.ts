@@ -456,7 +456,7 @@ export class CollectionSearch<T> {
     stats: ReadExplainStats,
   ): Promise<void> {
     const indexPredicates = sink.getIndexPredicates();
-    const selectedIndex = sink.getSelectedIndexEffectContext();
+    const selectedIndexes = sink.getSelectedIndexEffectContexts();
     sink.onDocsLoaded(this.collection.name, stats.docsLoaded, stats.loadMode);
     sink.onDocsMatched(stats.docsMatched);
     sink.onSortLimit(
@@ -471,7 +471,9 @@ export class CollectionSearch<T> {
         field,
         value,
         indexPredicates,
-        selectedIndex,
+        selectedIndexes.length > 0
+          ? selectedIndexes
+          : sink.getSelectedIndexEffectContext(),
       )) {
         sink.onExprStat(
           expr.field,

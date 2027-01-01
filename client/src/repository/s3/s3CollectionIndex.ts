@@ -129,7 +129,10 @@ export class S3CollectionIndex extends BaseCollectionIndex {
         try {
           const args = { Bucket: this.bucket, Key: s3Key };
           getLogger().debug('Checking cached index entry in S3', { command: 'headObject', args });
-          const result = await this.s3.send(new HeadObjectCommand(args));
+          const result = await this.s3.send(
+            new HeadObjectCommand(args),
+            { abortSignal: options?.abortSignal },
+          );
           if (cachedState.exists && result?.ETag === cachedState.etag) {
             sink?.onCacheEvent('index', this.collectionName, this.name, 'file', 'hit');
             sink?.onTimingPart('cache', Date.now() - fetchStartedAtMs, 1);
@@ -148,7 +151,7 @@ export class S3CollectionIndex extends BaseCollectionIndex {
         sink?.onCacheEvent('index', this.collectionName, this.name, 'file', 'miss');
       }
 
-      const current = await this.loadFromS3(key);
+      const current = await this.loadFromS3(key, options);
       cachedEntry = this.indexEntryCache.get(key);
       if (cachedEntry) {
         cachedEntry.update(current.data);
@@ -198,11 +201,17 @@ export class S3CollectionIndex extends BaseCollectionIndex {
     });
   }
 
-  private async loadFromS3(key: string): Promise<{ data: string; exists: boolean; etag?: string }> {
+  private async loadFromS3(
+    key: string,
+    options?: CandidateReadOptions,
+  ): Promise<{ data: string; exists: boolean; etag?: string }> {
     const args = { Bucket: this.bucket, Key: this.getS3Key(key) };
     getLogger().debug('Loading index entry from S3', { command: 'getObject', args });
     try {
-      const result = await this.s3.send(new GetObjectCommand(args));
+      const result = await this.s3.send(
+        new GetObjectCommand(args),
+        { abortSignal: options?.abortSignal },
+      );
       return { data: await this.readBody(result), exists: true, etag: result.ETag };
     } catch (err) {
       if (this.isMissingObjectError(err)) {

@@ -31,6 +31,7 @@ export type CandidateReadOptions = {
   forceIndexEntryRefresh?: boolean;
   keysOnly?: boolean;
   streamIndexCandidates?: boolean;
+  abortSignal?: AbortSignal;
 };
 
 export type CandidatePlanMetadata = {

@@ -23,8 +23,18 @@ export function describeQueryExpressions(
   field: string,
   value: any,
   indexPredicates: Record<string, unknown>,
-  selectedIndex?: SelectedIndexEffectContext,
+  selectedIndexes?:
+    | SelectedIndexEffectContext
+    | readonly SelectedIndexEffectContext[],
 ): QueryExpressionStat[] {
+  const indexContexts = selectedIndexes === undefined
+    ? []
+    : Array.isArray(selectedIndexes)
+      ? selectedIndexes
+      : [selectedIndexes];
+  const selectedIndex = indexContexts.find(context =>
+    context.fields.includes(field)
+  );
   const indexValue = indexPredicates[field];
   const fieldIsIndexed =
     Object.prototype.hasOwnProperty.call(indexPredicates, field) &&
@@ -53,6 +63,11 @@ export function describeQueryExpressions(
 
   if (field === '$or') {
     const indexedPredicate = QueryOptimizer.fullyIndexableOrPredicate(value);
+    const orIndex = indexedPredicate
+      ? indexContexts.find(context =>
+        context.fields.includes(indexedPredicate[0])
+      )
+      : undefined;
     const appliedAtIndex = indexedPredicate !== undefined &&
       bsonValueEquals(indexPredicates[indexedPredicate[0]], indexedPredicate[1]);
     const indexEffect = indexedPredicate === undefined
@@ -63,7 +78,7 @@ export function describeQueryExpressions(
           '$in',
           indexedPredicate[1].$in,
           indexPredicates[indexedPredicate[0]],
-          selectedIndex,
+          orIndex,
         );
     return [queryStat(
       field,
@@ -78,9 +93,9 @@ export function describeQueryExpressions(
   }
 
   if (field === '$and' || field === '$nor') {
-    const hasNorPrefilter = field === '$nor' &&
+    const norPrefilterField = field === '$nor' &&
       Array.isArray(value) &&
-      norIndexPredicates(value).some(([candidateField, predicate]) => {
+      norIndexPredicates(value).find(([candidateField, predicate]) => {
         const indexed = indexPredicates[candidateField];
         return indexed !== null &&
           typeof indexed === 'object' &&
@@ -88,7 +103,13 @@ export function describeQueryExpressions(
             (indexed as Record<string, unknown>).$eq,
             predicate.$eq,
           );
-      });
+      })?.[0];
+    const hasNorPrefilter = norPrefilterField !== undefined;
+    const norIndex = norPrefilterField
+      ? indexContexts.find(context =>
+        context.fields.includes(norPrefilterField)
+      )
+      : undefined;
     const expressions = [queryStat(
       field,
       field,
@@ -97,8 +118,8 @@ export function describeQueryExpressions(
       hasNorPrefilter
         ? 'equality index narrowed candidates; $nor evaluated after load'
         : `top-level ${field} evaluated after load`,
-      selectedIndex && hasNorPrefilter
-        ? { kind: 'narrowing', entryKeys: [...selectedIndex.entryKeys] }
+      norIndex && hasNorPrefilter
+        ? { kind: 'narrowing', entryKeys: [...norIndex.entryKeys] }
         : { kind: 'none' },
     )];
     if (!Array.isArray(value)) return expressions;
@@ -112,7 +133,7 @@ export function describeQueryExpressions(
             clauseField,
             clauseValue,
             field === '$nor' ? {} : indexPredicates,
-            field === '$nor' ? undefined : selectedIndex,
+            field === '$nor' ? undefined : indexContexts,
           ),
         );
       }),

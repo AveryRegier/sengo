@@ -368,6 +368,7 @@ export interface ExplainSink {
   ): void;
   getIndexPredicates(): Record<string, unknown>;
   getSelectedIndexEffectContext(): SelectedIndexEffectContext | undefined;
+  getSelectedIndexEffectContexts(): SelectedIndexEffectContext[];
   onIndexKeys(indexName: string, keyCount: number): void;
   onIndexEntriesRead(indexName: string, entryFilesRead: number, candidateIds: number, uniqueCandidateIds: number): void;
   onDocsLoaded(collection: string, count: number, source: 'idLookup' | 'indexLookup' | 'scan'): void;
@@ -408,6 +409,7 @@ export class NullExplainSink implements ExplainSink {
   onIndexPredicates(): void {}
   getIndexPredicates(): Record<string, unknown> { return {}; }
   getSelectedIndexEffectContext(): SelectedIndexEffectContext | undefined { return undefined; }
+  getSelectedIndexEffectContexts(): SelectedIndexEffectContext[] { return []; }
   onIndexKeys(): void {}
   onIndexEntriesRead(): void {}
   onDocsLoaded(): void {}
@@ -432,6 +434,7 @@ export class CollectingExplainSink implements ExplainSink {
   private readonly state: ExplainAggregationState;
   private indexPredicates: Record<string, unknown> = {};
   private selectedIndexEffectContext?: SelectedIndexEffectContext;
+  private selectedIndexEffectContexts: SelectedIndexEffectContext[] = [];
   public readonly opId: string;
 
   constructor(context: ExplainContext, opId?: string) {
@@ -484,8 +487,14 @@ export class CollectingExplainSink implements ExplainSink {
     predicates: Record<string, unknown>,
     selectedIndex?: SelectedIndexEffectContext,
   ): void {
-    this.indexPredicates = predicates;
-    this.selectedIndexEffectContext = selectedIndex;
+    this.indexPredicates = { ...this.indexPredicates, ...predicates };
+    if (!selectedIndex) return;
+    this.selectedIndexEffectContext ??= selectedIndex;
+    if (!this.selectedIndexEffectContexts.some(context =>
+      context.indexName === selectedIndex.indexName
+    )) {
+      this.selectedIndexEffectContexts.push(selectedIndex);
+    }
   }
 
   getIndexPredicates(): Record<string, unknown> {
@@ -494,6 +503,10 @@ export class CollectingExplainSink implements ExplainSink {
 
   getSelectedIndexEffectContext(): SelectedIndexEffectContext | undefined {
     return this.selectedIndexEffectContext;
+  }
+
+  getSelectedIndexEffectContexts(): SelectedIndexEffectContext[] {
+    return this.selectedIndexEffectContexts;
   }
 
   onIndexKeys(_indexName: string, keyCount: number): void {
