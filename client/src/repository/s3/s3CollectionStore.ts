@@ -6,6 +6,7 @@ import { S3CollectionIndex } from './s3CollectionIndex';
 import { bsonJsonCodec } from '../../util/bsonJson';
 import type { CandidateLoadDocuments, CollectionStore } from '../';
 import type { CandidatePlanMetadata } from '../index';
+import type { PlanEstimate } from '../../client/explain.js';
 import {
   S3Client,
   PutObjectCommand,
@@ -44,6 +45,12 @@ import {
   IteratorDemand,
   type Skippable,
 } from '../../util/iteratorDemand.js';
+import {
+  isIdIndexHint,
+  naturalHintDirection,
+  normalizeIndexHint,
+  resolveIndexHint,
+} from '../../client/search/hint.js';
 
 type DocumentLoadResult<T> =
   | { document: WithId<T> | null }
@@ -73,6 +80,13 @@ type S3CandidatePlan<T> = {
   streamIndexCandidates?: boolean;
   intersectionSources?: S3AndCandidateSource[];
   logicalSources?: S3ExecutableCandidateTree<T>;
+  scanDirection?: 1 | -1;
+  indexName?: string;
+  sourceIndexes?: string[];
+  estimate?: PlanEstimate;
+  hintedIndex?: string;
+  hintContributed?: boolean;
+  hintReason?: string;
 };
 
 type S3AndCandidateSource = {
@@ -944,17 +958,132 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
    * Uses the index scoring logic from the base class.
    * Prefers indexes that match both query fields and sort fields.
    */
-  private findBestIndex(query: Record<string, any>, options?: FindOptions, sink?: ExplainSink, allowSortOnly = true): S3CollectionIndex | undefined {
-    let bestIndex: S3CollectionIndex | undefined;
-    let bestScore = 0;
-    for (const index of this.loadedIndexes.values()) {
-      const score = index.scoreForQuery(query, options, sink, allowSortOnly);
-      if (score > bestScore) {
-        bestScore = score;
-        bestIndex = index;
+  private findBestIndex(
+    query: Record<string, any>,
+    options?: FindOptions,
+    sink?: ExplainSink,
+    allowSortOnly = true,
+    hintedIndex?: S3CollectionIndex,
+  ): S3CollectionIndex | undefined {
+    const candidates = [...this.loadedIndexes.values()].map(index => {
+      const score = index.scoreForQuery(
+        query,
+        options,
+        undefined,
+        allowSortOnly,
+      );
+      return {
+        index,
+        score,
+        estimate: this.estimateIndexPlan(index, query),
+        exactWindow: score >= 10,
+        hinted: index === hintedIndex,
+      };
+    });
+    const eligible = candidates.filter(candidate => candidate.score > 0);
+    if (eligible.length === 0) {
+      for (const candidate of candidates) {
+        sink?.onPlanEstimate(
+          candidate.index.name,
+          candidate.estimate,
+          false,
+          {
+            reason: 'noUsableIndexKeysFromQuery',
+            note: 'index cannot safely restrict the query',
+          },
+        );
       }
+      return undefined;
     }
-    return bestIndex;
+
+    const allStatsAvailable = eligible.length > 1 &&
+      eligible.every(candidate =>
+        candidate.estimate?.documentGets !== undefined
+      );
+    eligible.sort((left, right) => {
+      if (left.exactWindow !== right.exactWindow) {
+        return left.exactWindow ? -1 : 1;
+      }
+      if (left.hinted !== right.hinted) return left.hinted ? -1 : 1;
+      if (allStatsAvailable) {
+        const costDifference = this.comparePlanEstimates(
+          left.estimate!,
+          right.estimate!,
+        );
+        if (costDifference !== 0) return costDifference;
+      }
+      if (left.score !== right.score) return right.score - left.score;
+      return left.index.name.localeCompare(right.index.name);
+    });
+
+    const winner = eligible[0].index;
+    for (const candidate of candidates) {
+      const accepted = candidate.index === winner;
+      sink?.onPlanEstimate(
+        candidate.index.name,
+        candidate.estimate,
+        accepted,
+        accepted ? {
+          hinted: candidate.hinted,
+          contributed: candidate.hinted,
+          note: candidate.hinted
+            ? 'hinted index anchored safe source selection'
+            : allStatsAvailable
+              ? 'selected by estimated S3 cost'
+              : 'selected deterministically from safe index candidates',
+        } : {
+          reason: candidate.score === 0
+            ? 'noUsableIndexKeysFromQuery'
+            : 'scoreLowerThanWinner',
+          note: candidate.score === 0
+            ? 'index cannot safely restrict the query'
+            : 'safe candidate ranked below the winning plan',
+        },
+      );
+    }
+    return winner;
+  }
+
+  private estimateIndexPlan(
+    index: S3CollectionIndex,
+    query: Record<string, any>,
+  ): PlanEstimate | undefined {
+    const stats = index.stats;
+    if (!stats || stats.entryCount === 0) return undefined;
+    if (!index.canSatisfyQuery(query) || index.usesKeyEnumeration(query)) {
+      return undefined;
+    }
+    const keys = index.findKeysForQuery(query);
+    const averageMemberships =
+      stats.membershipCount / stats.entryCount;
+    const averageEntryBytes =
+      stats.totalEntryBytes / stats.entryCount;
+    const candidateIds = keys.length * averageMemberships;
+    return {
+      candidateIds,
+      documentGets: candidateIds,
+      indexEntryReads: keys.length,
+      listOperations: 0,
+      indexBytes: keys.length * averageEntryBytes,
+    };
+  }
+
+  private comparePlanEstimates(
+    left: PlanEstimate,
+    right: PlanEstimate,
+  ): number {
+    const leftDocuments = left.documentGets ?? Number.POSITIVE_INFINITY;
+    const rightDocuments = right.documentGets ?? Number.POSITIVE_INFINITY;
+    if (leftDocuments !== rightDocuments) {
+      return leftDocuments - rightDocuments;
+    }
+    if (left.indexEntryReads !== right.indexEntryReads) {
+      return left.indexEntryReads - right.indexEntryReads;
+    }
+    if (left.listOperations !== right.listOperations) {
+      return left.listOperations - right.listOperations;
+    }
+    return left.indexBytes - right.indexBytes;
   }
 
   private async selectCandidatePlan(
@@ -966,7 +1095,63 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
     if (this.closed) throw new MongoClientClosedError('Store is closed');
     const analysis = QueryOptimizer.analyze(query);
     const queryForIndex = analysis.indexQuery;
-    if (analysis.idLookup?.kind === 'values') {
+    const normalizedHint = normalizeIndexHint(options?.hint);
+    const naturalDirection = naturalHintDirection(normalizedHint);
+    let hintedIndex: S3CollectionIndex | undefined;
+    if (normalizedHint !== undefined) {
+      if (naturalDirection) {
+        sink?.onPlanWinner(
+          'COLLECTION_SCAN',
+          undefined,
+          `Forced natural scan direction ${naturalDirection}`,
+        );
+        return { analysis, kind: 'scan' };
+      }
+      if (isIdIndexHint(normalizedHint)) {
+        if (analysis.idLookup?.kind === 'values') {
+          const keys = [...new Set(
+            analysis.idLookup.values.map(value => this.id2key(value)),
+          )];
+          sink?.onPlanWinner('ID_LOOKUP', '_id_', undefined, undefined, {
+            sourceIndexes: ['_id_'],
+            hintedIndex: '_id_',
+            hintContributed: true,
+          });
+          sink?.onIndexPredicates({ _id: queryForIndex._id });
+          return {
+            analysis,
+            kind: 'idLookup',
+            keys,
+            hintedIndex: '_id_',
+            hintContributed: true,
+          };
+        }
+        const idSortDirection = options?.sort?._id;
+        if (idSortDirection !== undefined) {
+          const direction = idSortDirection === -1 ? -1 : 1;
+          sink?.onPlanWinner('INDEX_LOOKUP', '_id_', undefined, undefined, {
+            sourceIndexes: ['_id_'],
+            hintedIndex: '_id_',
+            hintContributed: true,
+          });
+          return {
+            analysis,
+            kind: 'scan',
+            scanDirection: direction,
+            indexName: '_id_',
+            sourceIndexes: ['_id_'],
+            hintedIndex: '_id_',
+            hintContributed: true,
+          };
+        }
+      } else {
+        await this.ensureIndexesLoaded();
+        hintedIndex = resolveIndexHint(normalizedHint, this.loadedIndexes);
+      }
+    }
+    const hintedIndexName = hintedIndex?.name ??
+      (normalizedHint && isIdIndexHint(normalizedHint) ? '_id_' : undefined);
+    if (!hintedIndex && analysis.idLookup?.kind === 'values') {
       const keys = [...new Set(
         analysis.idLookup.values.map(value => this.id2key(value)),
       )];
@@ -974,7 +1159,7 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
       sink?.onIndexPredicates({ _id: queryForIndex._id });
       return { analysis, kind: 'idLookup', keys };
     }
-    if (analysis.idLookup?.kind === 'regex') {
+    if (!hintedIndex && analysis.idLookup?.kind === 'regex') {
       const idRegex = analysis.idLookup.operand;
       const prefix = `${this.collection}/data/`;
       const dataKeys = await this.listObjectKeys(prefix);
@@ -998,6 +1183,7 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
         options,
         undefined,
         !analysis.hasResidual,
+        hintedIndex,
       );
       const preserveLegacyPlan = legacyIndex !== undefined && (
         this.hasFullyIndexableOr(query) ||
@@ -1019,6 +1205,11 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
           );
       if (logical) {
         const sourceIndexes = this.logicalSourceIndexes(logical);
+        const hintedContributed = hintedIndex !== undefined &&
+          sourceIndexes.includes(hintedIndex.name);
+        const hintReason = hintedIndexName && !hintedContributed
+          ? 'hinted index could not safely restrict any OR branch'
+          : undefined;
         sink?.onPlanWinner(
           'INDEX_LOOKUP',
           sourceIndexes[0],
@@ -1026,6 +1217,12 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
           sourceIndexes.length === 1
             ? this.loadedIndexes.get(sourceIndexes[0])?.stats
             : undefined,
+          {
+            sourceIndexes,
+            hintedIndex: hintedIndexName,
+            hintContributed: hintedContributed,
+            hintReason,
+          },
         );
         return {
           analysis,
@@ -1036,6 +1233,11 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
           logicalSources: logical,
           streamIndexCandidates: true,
           canUseKeysAsResult: false,
+          sourceIndexes,
+          estimate: this.estimateCandidateTree(logical),
+          hintedIndex: hintedIndexName,
+          hintContributed: hintedContributed,
+          hintReason,
         };
       }
       if (!preserveLegacyPlan) {
@@ -1057,11 +1259,37 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
       }
     }
 
-    const index = this.findBestIndex(
+    const hintCanContribute = hintedIndex !== undefined &&
+      (
+        hintedIndex.canSatisfyQuery(queryForIndex) ||
+        (
+          hintedIndex.hasCompleteDocumentCoverage() &&
+          (
+            Object.keys(options?.sort ?? {}).length === 0 ||
+            (
+              hintedIndex.keys.length === 1 &&
+              Object.keys(options?.sort ?? {}).length === 1 &&
+              Object.keys(options!.sort!)[0] ===
+                hintedIndex.keys[0].field &&
+              !hintedIndex.finalFieldUnsafe
+            )
+          )
+        )
+      );
+    const index = hintCanContribute
+      ? hintedIndex ?? this.findBestIndex(
+          queryForIndex,
+          options,
+          sink,
+          !analysis.hasResidual,
+          hintedIndex,
+        )
+      : this.findBestIndex(
       queryForIndex,
       options,
       sink,
       !analysis.hasResidual,
+      undefined,
     );
     addContext('index', index ? index.name : 'none');
     if (!index) {
@@ -1070,18 +1298,62 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
     }
 
     const intersectionSources = await this.selectAndCandidateSources(
-      analysis.mandatoryIndexQuery,
-      index,
-      options,
-      sink,
-    );
+          analysis.mandatoryIndexQuery,
+          index,
+          options,
+          sink,
+          hintCanContribute ? hintedIndex : undefined,
+        );
     if (intersectionSources.length > 1) {
       const seed = intersectionSources[0];
+      const sourceIndexes = intersectionSources.map(source =>
+        source.index.name
+      );
+      const estimate = this.composeEstimates(
+        intersectionSources.map(source => {
+          const averageMemberships =
+            source.index.stats &&
+            source.index.stats.entryCount > 0
+              ? source.index.stats.membershipCount /
+                source.index.stats.entryCount
+              : Number.POSITIVE_INFINITY;
+          const candidateIds = source.keys.length * averageMemberships;
+          const averageBytes =
+            source.index.stats &&
+            source.index.stats.entryCount > 0
+              ? source.index.stats.totalEntryBytes /
+                source.index.stats.entryCount
+              : 0;
+          return {
+            candidateIds: Number.isFinite(candidateIds)
+              ? candidateIds
+              : undefined,
+            documentGets: Number.isFinite(candidateIds)
+              ? candidateIds
+              : undefined,
+            indexEntryReads: source.keys.length,
+            listOperations: 0,
+            indexBytes: source.keys.length * averageBytes,
+          };
+        }),
+        'intersection',
+      );
+      const hintContributed = hintedIndex !== undefined &&
+        sourceIndexes.includes(hintedIndex.name);
       sink?.onPlanWinner(
         'INDEX_LOOKUP',
         seed.index.name,
         undefined,
         seed.index.stats,
+        {
+          sourceIndexes,
+          estimate,
+          hintedIndex: hintedIndexName,
+          hintContributed,
+          hintReason: hintedIndexName && !hintContributed
+            ? 'hinted index could not safely restrict this query'
+            : undefined,
+        },
       );
       for (const source of intersectionSources) {
         sink?.onIndexPredicates(
@@ -1103,6 +1375,13 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
             intersectionSources,
           ),
         streamIndexCandidates: true,
+        sourceIndexes,
+        estimate,
+        hintedIndex: hintedIndexName,
+        hintContributed,
+        hintReason: hintedIndexName && !hintContributed
+          ? 'hinted index could not safely restrict this query'
+          : undefined,
       };
     }
 
@@ -1157,7 +1436,23 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
           ),
         );
       if (canSkipCandidates && options) options.skip = 0;
-      sink?.onPlanWinner('INDEX_LOOKUP', index.name, undefined, index.stats);
+      const estimate = this.estimateIndexPlan(index, queryForIndex);
+      const hintContributed = hintedIndex === index;
+      sink?.onPlanWinner(
+        'INDEX_LOOKUP',
+        index.name,
+        undefined,
+        index.stats,
+        {
+          sourceIndexes: [index.name],
+          estimate,
+          hintedIndex: hintedIndexName,
+          hintContributed,
+          hintReason: hintedIndexName && !hintContributed
+            ? 'hinted index could not safely restrict this query'
+            : undefined,
+        },
+      );
       sink?.onIndexPredicates(
         index.appliedPredicates(queryForIndex, finalFieldFiltered),
         index.selectedIndexEffectContext(indexKeyValues, finalFieldFiltered),
@@ -1180,6 +1475,10 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
           finalFieldFiltered,
           indexKeyValues,
         ),
+        estimate,
+        sourceIndexes: [index.name],
+        hintedIndex: hintedIndexName,
+        hintContributed,
       };
     }
 
@@ -1201,7 +1500,23 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
       prepared.ids.length,
       uniqueIds.length,
     );
-    sink?.onPlanWinner('INDEX_LOOKUP', index.name, undefined, index.stats);
+    const estimate = this.estimateIndexPlan(index, queryForIndex);
+    const hintContributed = hintedIndex === index;
+    sink?.onPlanWinner(
+      'INDEX_LOOKUP',
+      index.name,
+      undefined,
+      index.stats,
+      {
+        sourceIndexes: [index.name],
+        estimate,
+        hintedIndex: hintedIndexName,
+        hintContributed,
+        hintReason: hintedIndexName && !hintContributed
+          ? 'hinted index could not safely restrict this query'
+          : undefined,
+      },
+    );
     sink?.onIndexPredicates(
       index.appliedPredicates(
         queryForIndex,
@@ -1258,6 +1573,10 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
         prepared.finalFieldFiltered,
         indexKeyValues,
       ),
+      estimate,
+      sourceIndexes: [index.name],
+      hintedIndex: hintedIndexName,
+      hintContributed,
     };
   }
 
@@ -1388,9 +1707,24 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
   ): Promise<S3ExecutableCandidateTree<T> | undefined> {
     if (tree.kind === 'unrestricted') return undefined;
     if (tree.kind === 'source') {
+      const normalizedHint = normalizeIndexHint(options?.hint);
+      const branchHint =
+        normalizedHint !== undefined &&
+        !naturalHintDirection(normalizedHint) &&
+        !isIdIndexHint(normalizedHint)
+          ? resolveIndexHint(normalizedHint, this.loadedIndexes)
+          : undefined;
+      const branchAnalysis = QueryOptimizer.analyze(tree.query);
       const plan = await this.selectCandidatePlan(
         tree.query,
-        options ? { sort: options.sort } : undefined,
+        options
+          ? {
+              sort: options.sort,
+              ...(branchHint?.canSatisfyQuery(branchAnalysis.indexQuery)
+                ? { hint: options.hint }
+                : {}),
+            }
+          : undefined,
         sink,
         readOptions,
       );
@@ -1437,6 +1771,102 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
     return Array.from(new Set(
       tree.children.flatMap(child => this.logicalSourceIndexes(child)),
     ));
+  }
+
+  private estimateCandidatePlan(
+    plan: S3CandidatePlan<T>,
+  ): PlanEstimate | undefined {
+    if (plan.kind === 'idLookup') {
+      const count = plan.keys?.length ?? 0;
+      return {
+        candidateIds: count,
+        documentGets: count,
+        indexEntryReads: 0,
+        listOperations: 0,
+        indexBytes: 0,
+      };
+    }
+    if (plan.logicalSources) {
+      return this.estimateCandidateTree(plan.logicalSources);
+    }
+    if (plan.intersectionSources) {
+      const estimates = plan.intersectionSources.map(source =>
+        this.estimateIndexPlan(source.index, plan.analysis.indexQuery)
+      );
+      return estimates.every(Boolean)
+        ? this.composeEstimates(
+            estimates as PlanEstimate[],
+            'intersection',
+          )
+        : undefined;
+    }
+    return plan.index
+      ? this.estimateIndexPlan(plan.index, plan.analysis.indexQuery)
+      : undefined;
+  }
+
+  private estimateCandidateTree(
+    tree: S3ExecutableCandidateTree<T>,
+  ): PlanEstimate | undefined {
+    if (tree.kind === 'source') {
+      return this.estimateCandidatePlan(tree.plan);
+    }
+    const estimates = tree.children.map(child =>
+      this.estimateCandidateTree(child)
+    );
+    if (estimates.some(estimate => estimate === undefined)) {
+      return undefined;
+    }
+    return this.composeEstimates(
+      estimates as PlanEstimate[],
+      tree.kind,
+    );
+  }
+
+  private composeEstimates(
+    estimates: PlanEstimate[],
+    operation: 'intersection' | 'and' | 'or',
+  ): PlanEstimate {
+    const candidateIds = operation === 'or'
+      ? Math.min(
+          estimates.reduce(
+            (sum, estimate) => sum + (estimate.candidateIds ?? 0),
+            0,
+          ),
+          this.collectionDocumentEstimate(),
+        )
+      : Math.min(...estimates.map(estimate =>
+          estimate.candidateIds ?? Number.POSITIVE_INFINITY
+        ));
+    const safeCandidateIds = Number.isFinite(candidateIds)
+      ? candidateIds
+      : undefined;
+    return {
+      candidateIds: safeCandidateIds,
+      documentGets: safeCandidateIds,
+      indexEntryReads: estimates.reduce(
+        (sum, estimate) => sum + estimate.indexEntryReads,
+        0,
+      ),
+      listOperations: estimates.reduce(
+        (sum, estimate) => sum + estimate.listOperations,
+        0,
+      ),
+      indexBytes: estimates.reduce(
+        (sum, estimate) => sum + estimate.indexBytes,
+        0,
+      ),
+    };
+  }
+
+  private collectionDocumentEstimate(): number {
+    const counts = [...this.loadedIndexes.values()]
+      .flatMap(index => index.stats
+        ? [index.stats.collectionDocumentCount]
+        : []);
+    return counts.length > 0
+      ? Math.max(...counts)
+      : Number.POSITIVE_INFINITY;
   }
 
   private indexPlanHasExactOrder(
@@ -1597,20 +2027,33 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
     primaryIndex: S3CollectionIndex,
     options: FindOptions | undefined,
     sink: ExplainSink | undefined,
+    hintedIndex?: S3CollectionIndex,
   ): Promise<S3AndCandidateSource[]> {
     if (
       Object.keys(options?.sort ?? {}).length > 0 ||
-      Object.keys(mandatoryQuery).length < 2 ||
-      !primaryIndex.canSatisfyQuery(mandatoryQuery)
+      (
+        Object.keys(mandatoryQuery).length < 2 &&
+        hintedIndex === undefined
+      ) ||
+      (
+        !primaryIndex.canSatisfyQuery(mandatoryQuery) &&
+        primaryIndex !== hintedIndex
+      )
     ) {
       return [];
     }
 
     const eligible = [...this.loadedIndexes.values()].filter(index =>
-      index.canSatisfyQuery(mandatoryQuery) &&
       (
-        index.keys.length === 1 ||
-        mandatoryQuery[index.keys[index.keys.length - 1].field] === undefined
+        index.canSatisfyQuery(mandatoryQuery) &&
+        (
+          index.keys.length === 1 ||
+          mandatoryQuery[index.keys[index.keys.length - 1].field] === undefined
+        )
+      ) ||
+      (
+        index === hintedIndex &&
+        index.hasCompleteDocumentCoverage()
       )
     );
     const selected: Array<{
@@ -1619,9 +2062,10 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
       predicates: Record<string, unknown>;
     }> = [];
     const covered = new Set<string>();
+    const primary = hintedIndex ?? primaryIndex;
     const ordered = [
-      primaryIndex,
-      ...eligible.filter(index => index !== primaryIndex)
+      primary,
+      ...eligible.filter(index => index !== primary)
         .sort((left, right) =>
           right.scoreForQuery(mandatoryQuery, undefined, undefined, false) -
           left.scoreForQuery(mandatoryQuery, undefined, undefined, false)
@@ -1633,7 +2077,10 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
       const fields = Object.keys(predicates).filter(field =>
         !covered.has(field)
       );
-      if (fields.length === 0) continue;
+      const anchoredScan = index === hintedIndex &&
+        index.hasCompleteDocumentCoverage() &&
+        fields.length === 0;
+      if (fields.length === 0 && !anchoredScan) continue;
       selected.push({ index, fields, predicates });
       for (const field of fields) covered.add(field);
     }
@@ -1643,6 +2090,7 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
       const keys = await selection.index.findKeysForQueryAsync(
         mandatoryQuery,
         sink,
+        options,
       );
       const stats = selection.index.stats;
       const averageMemberships = stats && stats.entryCount > 0
@@ -1660,10 +2108,14 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
       };
     }));
     return sources.sort((left, right) => {
-      const estimateDifference = left.estimate - right.estimate;
-      return Number.isNaN(estimateDifference)
-        ? 0
-        : estimateDifference;
+      if (left.index === hintedIndex || right.index === hintedIndex) {
+        return left.index === hintedIndex ? -1 : 1;
+      }
+      if (Number.isFinite(left.estimate) && Number.isFinite(right.estimate)) {
+        const difference = left.estimate - right.estimate;
+        if (difference !== 0) return difference;
+      }
+      return left.index.name.localeCompare(right.index.name);
     });
   }
 
@@ -2030,12 +2482,27 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
       options.limit > 0 &&
       Object.keys(options.sort ?? {}).length === 0 &&
       !bsonJsonCodec.containsBsonValue(query);
+    const reverseScan = naturalHintDirection(options?.hint) === -1 ||
+      plan.scanDirection === -1;
+    const scanKeys = reverseScan
+      ? toCancellableIterable(
+          (await this.listObjectKeys(`${this.collection}/data/`)).reverse(),
+        )
+      : this.iterateObjectKeys(`${this.collection}/data/`);
+    const idIndexOrderIsExact = plan.indexName === '_id_' &&
+      Object.keys(options?.sort ?? {}).length === 1 &&
+      Object.keys(options?.sort ?? {})[0] === '_id';
     return this.streamCandidates(
-      this.iterateObjectKeys(`${this.collection}/data/`),
+      scanKeys,
       analysis.original,
-      limited ? options!.limit : undefined,
+      limited || idIndexOrderIsExact ? options!.limit : undefined,
       undefined,
-      { mode: 'scan', canUseKeysAsResult: false },
+      {
+        mode: 'scan',
+        canUseKeysAsResult: false,
+        indexName: plan.indexName,
+        order: idIndexOrderIsExact ? 'exact' : 'none',
+      },
     );
   }
 
@@ -2624,7 +3091,8 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
       Object.keys(options.sort ?? {}).length === 0 &&
       !bsonJsonCodec.containsBsonValue(query);
 
-    if (!loadDocuments) {
+    const naturalDirection = naturalHintDirection(options?.hint);
+    if (!loadDocuments && naturalDirection !== -1) {
       const candidates = this.streamCandidates(
         this.iterateObjectKeys(prefix),
         query,
@@ -2661,6 +3129,23 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
         throw new MongoNetworkError(err.message || 'Network error');
       }
       throw err;
+    }
+    if (naturalDirection === -1) keys.reverse();
+
+    if (!loadDocuments) {
+      const candidates = this.streamCandidates(
+        toCancellableIterable(keys),
+        query,
+        canStopAtLimit ? options!.limit : undefined,
+      );
+      const results: WithId<T>[] = [];
+      try {
+        for await (const document of candidates) results.push(document);
+      } finally {
+        await candidates.cancel();
+      }
+      sink?.onTimingPart('scan', Date.now() - scanStartedAtMs, results.length);
+      return results;
     }
 
     if (!canStopAtLimit) {

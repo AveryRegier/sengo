@@ -11,6 +11,10 @@ import {
 import { DuplicateKeyError, MongoNetworkError, MongoServerError } from '../../errors.js';
 import { ExplainSink, getLogger } from '../../index';
 import type { CandidateReadOptions } from '../index';
+import {
+  naturalHintDirection,
+  normalizeIndexHint,
+} from '../../client/search/hint.js';
 
 /**
  * S3-backed CollectionIndex that persists index entries per key to S3.
@@ -80,7 +84,12 @@ export class S3CollectionIndex extends BaseCollectionIndex {
     options?: import('../../client/search/types').FindOptions,
   ): Promise<string[]> {
     const sortOnly = this.canSatisfySortOnly(query, options);
-    if (!sortOnly && !this.usesKeyEnumeration(query)) {
+    const normalizedHint = normalizeIndexHint(options?.hint);
+    const forcedIndexScan =
+      normalizedHint !== undefined &&
+      naturalHintDirection(normalizedHint) === undefined &&
+      !this.canSatisfyQuery(query);
+    if (!sortOnly && !forcedIndexScan && !this.usesKeyEnumeration(query)) {
       const keys = this.findKeysForQuery(query, sink);
       return this.sortLookupKeysForQuery(keys, query, options?.sort);
     }
@@ -102,14 +111,29 @@ export class S3CollectionIndex extends BaseCollectionIndex {
         if (!objectKey?.startsWith(prefix) || !objectKey.endsWith('.json')) continue;
         const encodedEntryKey = objectKey.slice(prefix.length, -'.json'.length);
         const entryKey = encodedEntryKey.split('|').map(value => decodeURIComponent(value)).join('|');
-        if (sortOnly || this.entryKeyMatchesQuery(entryKey, query)) keys.push(entryKey);
+        if (
+          sortOnly ||
+          forcedIndexScan ||
+          this.entryKeyMatchesQuery(entryKey, query)
+        ) {
+          keys.push(entryKey);
+        }
       }
       continuationToken = response.IsTruncated ? response.NextContinuationToken : undefined;
     } while (continuationToken);
 
-    const ordered = sortOnly
-      ? this.sortEntryKeys(keys, options!.sort![this.keys[0].field]).slice(0, options!.limit)
+    const sortFields = Object.keys(options?.sort ?? {});
+    const sortByForcedIndex =
+      forcedIndexScan &&
+      this.keys.length === 1 &&
+      sortFields.length === 1 &&
+      sortFields[0] === this.keys[0].field;
+    const sortedKeys = sortOnly || sortByForcedIndex
+      ? this.sortEntryKeys(keys, options!.sort![this.keys[0].field])
       : keys;
+    const ordered = sortOnly
+      ? sortedKeys.slice(0, options!.limit)
+      : sortedKeys;
     sink?.onIndexKeys(this.name, ordered.length);
     return ordered;
   }

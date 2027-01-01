@@ -37,6 +37,26 @@ export type CandidateComposition = {
   sourceIndexes: string[];
 };
 
+export type PlanEstimate = {
+  candidateIds?: number;
+  documentGets?: number;
+  indexEntryReads: number;
+  listOperations: number;
+  indexBytes: number;
+};
+
+export type CandidatePlanExplanation = {
+  indexName: string;
+  estimate?: PlanEstimate;
+  accepted: boolean;
+  reason?: ExplainReasonCode;
+  note?: string;
+  hinted: boolean;
+  contributed: boolean;
+  actualLoadedIdCount?: number;
+  actualIndexEntryReads?: number;
+};
+
 export type ExplainReasonCode =
   | 'missingLeadingField'
   | 'missingNonFinalField'
@@ -182,6 +202,16 @@ export type ExplainResult<T = unknown> = {
       indexName?: string;
       stage: ExplainStage;
       stats?: IndexBuildStats;
+      sourceIndexes?: string[];
+      estimate?: PlanEstimate;
+      actual?: {
+        loadedIdCount: number;
+        indexEntryReads: number;
+        documentGets: number;
+      };
+      hintedIndex?: string;
+      hintContributed?: boolean;
+      hintReason?: string;
     };
     rejectedPlans?: Array<{
       indexName: string;
@@ -189,6 +219,7 @@ export type ExplainResult<T = unknown> = {
       reason?: ExplainReasonCode;
       note?: string;
     }>;
+    candidatePlans?: CandidatePlanExplanation[];
     plannerWarnings: string[];
   };
   executionStats?: {
@@ -204,6 +235,17 @@ export type ExplainResult<T = unknown> = {
       candidateIds: number;
       uniqueCandidateIds: number;
     }>;
+    estimated: {
+      candidateIds?: number;
+      documentGets?: number;
+      indexEntryReads: number;
+      indexBytes: number;
+    };
+    actual: {
+      candidateIds: number;
+      documentGets: number;
+      indexEntryReads: number;
+    };
     candidateCompositions: CandidateComposition[];
     documentsLoaded: number;
     documentsMatchedAfterLoad: number;
@@ -279,6 +321,11 @@ type ExplainAggregationState = {
       indexName?: string;
       stage: ExplainStage;
       stats?: IndexBuildStats;
+      sourceIndexes?: string[];
+      estimate?: PlanEstimate;
+      hintedIndex?: string;
+      hintContributed?: boolean;
+      hintReason?: string;
     };
     rejectedPlans: Array<{
       indexName: string;
@@ -286,7 +333,11 @@ type ExplainAggregationState = {
       reason?: ExplainReasonCode;
       note?: string;
     }>;
+    candidatePlans: CandidatePlanExplanation[];
     plannerWarnings: string[];
+    hintedIndex?: string;
+    hintContributed?: boolean;
+    hintReason?: string;
   };
   counters: {
     indexKeysExamined: number;
@@ -377,6 +428,24 @@ export interface ExplainSink {
     indexName?: string,
     scanReason?: string,
     stats?: IndexBuildStats,
+    selection?: {
+      sourceIndexes?: string[];
+      estimate?: PlanEstimate;
+      hintedIndex?: string;
+      hintContributed?: boolean;
+      hintReason?: string;
+    },
+  ): void;
+  onPlanEstimate(
+    indexName: string,
+    estimate: PlanEstimate | undefined,
+    accepted: boolean,
+    options?: {
+      reason?: ExplainReasonCode;
+      note?: string;
+      hinted?: boolean;
+      contributed?: boolean;
+    },
   ): void;
   onIndexPredicates(
     predicates: Record<string, unknown>,
@@ -423,6 +492,7 @@ export class NullExplainSink implements ExplainSink {
   onOpStart(): void {}
   onPlanCandidate(): void {}
   onPlanWinner(): void {}
+  onPlanEstimate(): void {}
   onIndexPredicates(): void {}
   getIndexPredicates(): Record<string, unknown> { return {}; }
   getSelectedIndexEffectContext(): SelectedIndexEffectContext | undefined { return undefined; }
@@ -473,6 +543,7 @@ export class CollectingExplainSink implements ExplainSink {
     this.state.cache.collection.name = this.state.cache.collection.name || namespace;
     this.state.planner = {
       rejectedPlans: [],
+      candidatePlans: [],
       plannerWarnings: [],
     };
     void hasSort;
@@ -490,6 +561,13 @@ export class CollectingExplainSink implements ExplainSink {
     indexName?: string,
     scanReason?: string,
     stats?: IndexBuildStats,
+    selection?: {
+      sourceIndexes?: string[];
+      estimate?: PlanEstimate;
+      hintedIndex?: string;
+      hintContributed?: boolean;
+      hintReason?: string;
+    },
   ): void {
     this.state.stage = stage;
     this.state.winningIndexName = indexName;
@@ -498,7 +576,58 @@ export class CollectingExplainSink implements ExplainSink {
       stage,
       indexName,
       ...(stats !== undefined ? { stats: { ...stats } } : {}),
+      ...(selection?.sourceIndexes !== undefined
+        ? { sourceIndexes: [...selection.sourceIndexes] }
+        : {}),
+      ...(selection?.estimate !== undefined
+        ? { estimate: { ...selection.estimate } }
+        : {}),
+      ...(selection?.hintedIndex !== undefined
+        ? { hintedIndex: selection.hintedIndex }
+        : {}),
+      ...(selection?.hintContributed !== undefined
+        ? { hintContributed: selection.hintContributed }
+        : {}),
+      ...(selection?.hintReason !== undefined
+        ? { hintReason: selection.hintReason }
+        : {}),
     };
+  }
+
+  onPlanEstimate(
+    indexName: string,
+    estimate: PlanEstimate | undefined,
+    accepted: boolean,
+    options: {
+      reason?: ExplainReasonCode;
+      note?: string;
+      hinted?: boolean;
+      contributed?: boolean;
+    } = {},
+  ): void {
+    const candidate: CandidatePlanExplanation = {
+      indexName,
+      ...(estimate !== undefined ? { estimate: { ...estimate } } : {}),
+      accepted,
+      reason: options.reason,
+      note: options.note,
+      hinted: options.hinted === true,
+      contributed: options.contributed === true,
+    };
+    const existing = this.state.planner.candidatePlans.find(plan =>
+      plan.indexName === indexName
+    );
+    if (existing) Object.assign(existing, candidate);
+    else this.state.planner.candidatePlans.push(candidate);
+    if (!accepted) {
+      this.onPlanCandidate(
+        indexName,
+        0,
+        false,
+        options.reason ?? 'scoreLowerThanWinner',
+        options.note,
+      );
+    }
   }
 
   onIndexPredicates(
@@ -726,6 +855,7 @@ function createInitialState(context: ExplainContext, opId: string): ExplainAggre
     startedAtMs: Date.now(),
     planner: {
       rejectedPlans: [],
+      candidatePlans: [],
       plannerWarnings: [],
     },
     counters: {
@@ -788,6 +918,19 @@ function serializeExplainResult<T>(state: ExplainAggregationState, result?: T): 
       fileCacheHitRate: calculateHitRate(bucket.fileCacheHits, bucket.fileCacheMisses),
     }))
     .sort((a, b) => a.indexName.localeCompare(b.indexName));
+  const candidatePlans = state.planner.candidatePlans.map(plan => {
+    const actual = state.indexReadStats.find(stat =>
+      stat.indexName === plan.indexName
+    );
+    return {
+      ...plan,
+      ...(actual !== undefined ? {
+        actualLoadedIdCount: actual.candidateIds,
+        actualIndexEntryReads: actual.entryFilesRead,
+      } : {}),
+    };
+  });
+  const winnerEstimate = state.planner.winningPlan?.estimate;
 
   const explain: ExplainResult<T> = {
     ok: 1,
@@ -800,7 +943,16 @@ function serializeExplainResult<T>(state: ExplainAggregationState, result?: T): 
 
   if (state.verbosity === 'queryPlanner' || state.verbosity === 'allPlansExecution' || state.verbosity === 'executionStats') {
     explain.queryPlanner = {
-      winningPlan: state.planner.winningPlan ?? { stage, indexName: state.winningIndexName },
+      winningPlan: {
+        ...(state.planner.winningPlan ??
+          { stage, indexName: state.winningIndexName }),
+        actual: {
+          loadedIdCount: state.counters.candidateIds,
+          indexEntryReads: state.counters.indexEntriesLoaded,
+          documentGets: state.counters.documentsLoaded,
+        },
+      },
+      candidatePlans,
       plannerWarnings: state.planner.plannerWarnings,
       rejectedPlans: state.verbosity === 'allPlansExecution' ? state.planner.rejectedPlans : undefined,
     };
@@ -823,6 +975,17 @@ function serializeExplainResult<T>(state: ExplainAggregationState, result?: T): 
       indexReadStats: state.indexReadStats
         .slice()
         .sort((a, b) => a.indexName.localeCompare(b.indexName)),
+      estimated: {
+        candidateIds: winnerEstimate?.candidateIds,
+        documentGets: winnerEstimate?.documentGets,
+        indexEntryReads: winnerEstimate?.indexEntryReads ?? 0,
+        indexBytes: winnerEstimate?.indexBytes ?? 0,
+      },
+      actual: {
+        candidateIds: state.counters.candidateIds,
+        documentGets: state.counters.documentsLoaded,
+        indexEntryReads: state.counters.indexEntriesLoaded,
+      },
       documentsLoaded: state.counters.documentsLoaded,
       documentsMatchedAfterLoad: state.counters.documentsMatchedAfterLoad,
       sortAppliedAfterLoad: state.flags.sortAppliedAfterLoad,

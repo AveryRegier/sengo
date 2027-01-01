@@ -561,6 +561,10 @@ export abstract class BaseCollectionIndex implements CollectionIndex {
     this.documentCoverageComplete = true;
   }
 
+  public hasCompleteDocumentCoverage(): boolean {
+    return this.documentCoverageComplete;
+  }
+
   public recordBuildStats(collectionDocumentCount: number): IndexBuildStats {
     const indexedIds = new Set<string>();
     let membershipCount = 0;

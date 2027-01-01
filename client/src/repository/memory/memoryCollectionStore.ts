@@ -8,6 +8,12 @@ import { ExplainSink } from '../../client/explain';
 import { QueryOptimizer } from '../../client/search/queryOptimizer';
 import type { FindOptions } from '../../client/search/types';
 import { toCancellableIterable } from '../../util/cancellableIterator';
+import {
+  isIdIndexHint,
+  naturalHintDirection,
+  normalizeIndexHint,
+  resolveIndexHint,
+} from '../../client/search/hint.js';
 
 export class MemoryCollectionIndex extends BaseCollectionIndex implements CollectionIndex {
   private entries: Map<string, any> = new Map(); // Map from index key to IndexEntry
@@ -43,7 +49,13 @@ export class MemoryCollectionIndex extends BaseCollectionIndex implements Collec
     sink?: ExplainSink,
     options?: FindOptions,
   ): Promise<string[]> {
-    if (this.canSatisfySortOnly(query, options)) {
+    const sortOnly = this.canSatisfySortOnly(query, options);
+    const normalizedHint = normalizeIndexHint(options?.hint);
+    const forcedIndexScan =
+      normalizedHint !== undefined &&
+      naturalHintDirection(normalizedHint) === undefined &&
+      !this.canSatisfyQuery(query);
+    if (sortOnly) {
       const keys = this.sortEntryKeys(
         [...this.entries.keys()],
         options!.sort![this.keys[0].field],
@@ -52,13 +64,27 @@ export class MemoryCollectionIndex extends BaseCollectionIndex implements Collec
       return keys;
     }
     const lookupFields = this.keys.length > 1 ? this.keys.slice(0, -1) : this.keys;
-    if (!lookupFields.some(({ field }) => this.requiresIndexKeyEnumeration(query[field]))) {
+    if (
+      !forcedIndexScan &&
+      !lookupFields.some(({ field }) =>
+        this.requiresIndexKeyEnumeration(query[field]))
+    ) {
       const keys = this.findKeysForQuery(query, sink);
       return this.sortLookupKeysForQuery(keys, query, options?.sort);
     }
-    const keys = [...this.entries.keys()].filter(key => this.entryKeyMatchesQuery(key, query));
-    sink?.onIndexKeys(this.name, keys.length);
-    return keys;
+    const keys = [...this.entries.keys()].filter(key =>
+      forcedIndexScan || this.entryKeyMatchesQuery(key, query)
+    );
+    const sortFields = Object.keys(options?.sort ?? {});
+    const ordered =
+      forcedIndexScan &&
+      this.keys.length === 1 &&
+      sortFields.length === 1 &&
+      sortFields[0] === this.keys[0].field
+        ? this.sortEntryKeys(keys, options!.sort![this.keys[0].field])
+        : keys;
+    sink?.onIndexKeys(this.name, ordered.length);
+    return ordered;
   }
 
   public usesKeyEnumeration(query: Record<string, any>): boolean {
@@ -109,17 +135,51 @@ export class MemoryCollectionStore<T> implements CollectionStore<T> {
    * Uses the index scoring logic from the base class.
    * Prefers indexes that match both query fields and sort fields.
    */
-  private findBestIndex(query: Record<string, any>, options?: any, sink?: ExplainSink, allowSortOnly = true): MemoryCollectionIndex | undefined {
-    let bestIndex: MemoryCollectionIndex | undefined;
-    let bestScore = 0;
-    for (const index of this.indexes.values()) {
-      const score = index.scoreForQuery(query, options, sink, allowSortOnly);
-      if (score > bestScore) {
-        bestScore = score;
-        bestIndex = index;
+  private findBestIndex(
+    query: Record<string, any>,
+    options?: any,
+    sink?: ExplainSink,
+    allowSortOnly = true,
+    hintedIndex?: MemoryCollectionIndex,
+  ): MemoryCollectionIndex | undefined {
+    const candidates = [...this.indexes.values()].map(index => {
+      const score = index.scoreForQuery(
+        query,
+        options,
+        sink,
+        allowSortOnly,
+      );
+      const stats = index.stats;
+      const keys = score > 0 && !index.usesKeyEnumeration(query)
+        ? index.findKeysForQuery(query)
+        : [];
+      const candidateIds = stats && stats.entryCount > 0 &&
+        index.canSatisfyQuery(query)
+        ? keys.length * stats.membershipCount / stats.entryCount
+        : Number.POSITIVE_INFINITY;
+      return {
+        index,
+        score,
+        candidateIds,
+        exactWindow: score >= 10,
+        hinted: index === hintedIndex,
+      };
+    });
+    const eligible = candidates.filter(candidate => candidate.score > 0);
+    const rankByStats = eligible.length > 1 &&
+      eligible.every(candidate => Number.isFinite(candidate.candidateIds));
+    eligible.sort((left, right) => {
+      if (left.exactWindow !== right.exactWindow) {
+        return left.exactWindow ? -1 : 1;
       }
-    }
-    return bestIndex;
+      if (left.hinted !== right.hinted) return left.hinted ? -1 : 1;
+      if (rankByStats && left.candidateIds !== right.candidateIds) {
+        return left.candidateIds - right.candidateIds;
+      }
+      if (left.score !== right.score) return right.score - left.score;
+      return left.index.name.localeCompare(right.index.name);
+    });
+    return eligible[0]?.index;
   }
 
   private async materializeCandidates(
@@ -133,9 +193,39 @@ export class MemoryCollectionStore<T> implements CollectionStore<T> {
     const loadDocuments = _loadDocuments;
     const analysis = QueryOptimizer.analyze(query);
     const queryForIndex = analysis.indexQuery;
-    
+    const normalizedHint = normalizeIndexHint(options?.hint);
+    const naturalDirection = naturalHintDirection(normalizedHint);
+    const idIndexHint = isIdIndexHint(normalizedHint);
+    const hintedIndex = normalizedHint !== undefined &&
+      !naturalDirection &&
+      !idIndexHint
+      ? resolveIndexHint(normalizedHint!, this.indexes)
+      : undefined;
+    const hintCanContribute = hintedIndex !== undefined &&
+      (
+        hintedIndex.canSatisfyQuery(queryForIndex) ||
+        (
+          Object.keys(options?.sort ?? {}).length === 0 ||
+          (
+            hintedIndex.keys.length === 1 &&
+            Object.keys(options?.sort ?? {}).length === 1 &&
+            Object.keys(options!.sort!)[0] ===
+              hintedIndex.keys[0].field
+          )
+        )
+      );
     // Try to use an index if available
-    const index = this.findBestIndex(queryForIndex, options, sink, !analysis.hasResidual);
+    const index = naturalDirection || idIndexHint
+      ? undefined
+      : hintCanContribute
+        ? hintedIndex
+        : this.findBestIndex(
+          queryForIndex,
+          options,
+          sink,
+          !analysis.hasResidual,
+          undefined,
+        );
     if (index) {
       const indexKeys = await index.findKeysForQueryAsync(queryForIndex, sink, options);
       // If findKeysForQuery returns empty array, index can't be used (missing required fields)
@@ -198,9 +288,29 @@ export class MemoryCollectionStore<T> implements CollectionStore<T> {
       }
     }
 
-    sink?.onPlanWinner('COLLECTION_SCAN', undefined, 'No usable index for query');
+    if (idIndexHint) {
+      sink?.onPlanWinner('INDEX_LOOKUP', '_id_');
+    } else {
+      sink?.onPlanWinner(
+        'COLLECTION_SCAN',
+        undefined,
+        naturalDirection
+          ? `Forced natural scan direction ${naturalDirection}`
+          : 'No usable index for query',
+      );
+    }
     const scanStartedAtMs = Date.now();
-    const scanDocs = this.documents.map(a => a) as WithId<T>[];
+    const idIndexDirection = options?.sort?._id === -1 ? -1 : 1;
+    const reverseScan = naturalDirection === -1 ||
+      (idIndexHint && idIndexDirection === -1);
+    const scanDocs = (
+      reverseScan
+        ? [...this.documents].reverse()
+        : idIndexHint
+          ? [...this.documents].sort((left, right) =>
+              String(left._id).localeCompare(String(right._id)))
+          : this.documents
+    ) as WithId<T>[];
     const scanKeys = scanDocs.map(doc => `${doc._id}`);
     const docs = loadDocuments
       ? await loadDocuments({
