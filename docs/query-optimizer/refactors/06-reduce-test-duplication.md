@@ -11,6 +11,21 @@ Goal: make optimizer and hint tests easier to extend without weakening contracts
 - explicit fixtures for cold reopen, stale/missing stats, exact-window
   precedence, sparse unique coverage, and memory/S3 parity.
 
+## Start with
+
+- `client/tests/client/search/query-optimizer-plan.test.ts`
+  - deterministic fixture, scenario matrix, S3 report helpers;
+- `client/tests/client/search/index-hint.test.ts`
+  - hint, natural scan, cold reopen, and explain cases;
+- `client/tests/client/search/plan-selection.test.ts`
+  - dense/sparse stats selection and stale/missing stats;
+- `client/tests/repository/s3/S3BucketSimulator.ts`
+  - S3 request inspection;
+- `client/tests/testutils/` and existing shared test fixtures.
+
+Preserve scenario names and report labels. Extract setup and assertions only
+after identifying representative duplicates across all three suites.
+
 ## Guardrails
 
 - do not lower request ceilings or remove assertions;

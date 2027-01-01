@@ -14,6 +14,28 @@ Share:
 
 Keep storage-specific candidate access and execution in S3/memory adapters.
 
+## Start with
+
+- `client/src/repository/s3/s3CollectionStore.ts`
+  - `findBestIndex`;
+  - `hintCanSafelyContribute`;
+  - `selectCandidatePlan`.
+- `client/src/repository/memory/memoryCollectionStore.ts`
+  - `findBestIndex`;
+  - hint and exact-window branches in `find`.
+- `client/src/client/search/hint.ts`
+  - hint normalization and resolution.
+- `client/src/repository/collectionIndex.ts`
+  - shared index scoring and query satisfaction.
+- tests:
+  - `client/tests/client/search/index-hint.test.ts`;
+  - `client/tests/client/search/plan-selection.test.ts`;
+  - `client/tests/repository/memory/memoryCollectionStore.test.ts`.
+
+Use the S3 implementation as the behavioral reference only after verifying the
+Phase 6 tests. Put backend-independent decisions in `client/search` or a new
+shared repository planner module, not in S3 code.
+
 ## Guardrails
 
 - preserve backend-specific request and cancellation behavior;

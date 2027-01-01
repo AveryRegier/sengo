@@ -14,6 +14,27 @@ Extract estimate construction for:
 
 Use the same types in planner selection and explain serialization.
 
+## Start with
+
+- `client/src/repository/s3/s3CollectionStore.ts`
+  - `estimateIndexPlan`;
+  - `estimateCandidateTree`;
+  - estimate construction in intersection and logical-plan paths.
+- `client/src/repository/s3/s3CollectionIndex.ts`
+  - persisted `IndexBuildStats`.
+- `client/src/client/explain.ts`
+  - `PlanEstimate` and estimated-versus-actual serialization.
+- `client/src/repository/index.ts`
+  - stats contract shared by repository layers.
+- tests:
+  - `client/tests/client/search/plan-selection.test.ts`;
+  - statistics tests under `client/tests/repository/s3/`;
+  - optimizer explain cases in
+    `client/tests/client/search/query-optimizer-plan.test.ts`.
+
+Keep the source of truth close to the shared repository planner types, then
+let explain consume that type rather than reconstructing estimates.
+
 ## Guardrails
 
 - estimates never prove correctness;

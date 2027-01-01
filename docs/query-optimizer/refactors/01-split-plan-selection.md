@@ -12,6 +12,28 @@ Extract the large S3 candidate-plan selection method into focused units:
 - AND/OR plan composition;
 - plan execution.
 
+## Start with
+
+- `client/src/repository/s3/s3CollectionStore.ts`
+  - `selectCandidatePlan`;
+  - `findBestIndex`;
+  - `classifyCandidateQueryTree`;
+  - `find` candidate-plan execution.
+- `client/src/client/search/queryOptimizer.ts`
+  - expression analysis consumed by plan selection.
+- `client/src/repository/memory/memoryCollectionStore.ts`
+  - current memory-side selection boundary and parity behavior.
+- `client/src/client/explain.ts`
+  - plan winner, estimate, and rejection event contracts.
+- tests:
+  - `client/tests/client/search/index-hint.test.ts`;
+  - `client/tests/client/search/plan-selection.test.ts`;
+  - `client/tests/client/search/query-optimizer-plan.test.ts`.
+
+Read neighboring methods before extracting. The current S3 selector begins at
+`selectCandidatePlan`; avoid moving iterator/execution behavior in this
+objective.
+
 ## Guardrails
 
 - preserve current S3 costs and candidate proof;

@@ -13,6 +13,26 @@ Extract independently testable units for:
 - demand limiting;
 - cancellation propagation.
 
+## Start with
+
+- `client/src/repository/s3/s3CollectionStore.ts`
+  - logical candidate plan execution;
+  - `mergeOrderedCandidates`;
+  - intersection/union iteration;
+  - iterator demand and cancellation helpers.
+- `client/src/repository/s3/s3CollectionIndex.ts`
+  - ordered entry access.
+- `client/src/util/cancellableIterator.ts`;
+- `client/src/util/iteratorDemand.ts`;
+- tests:
+  - `client/tests/repository/s3/s3CollectionStore.test.ts`;
+  - `client/tests/repository/s3/s3CollectionStore.pagination.test.ts`;
+  - logical AND/OR, early-close, limit, and sort cases in
+    `client/tests/client/search/query-optimizer-plan.test.ts`.
+
+Move execution behind injected candidate/document loaders. Do not move planner
+selection in this objective.
+
 ## Guardrails
 
 - no eager loading regression;

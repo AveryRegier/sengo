@@ -16,6 +16,27 @@ Create an immutable context containing:
 Pass it through recursive AND/OR planning. Emit one winning-plan decision to
 explain instead of allowing recursive subplans to overwrite it.
 
+## Start with
+
+- `client/src/repository/s3/s3CollectionStore.ts`
+  - `selectCandidatePlan`;
+  - `classifyCandidateQueryTree`;
+  - logical-tree plan construction and recursive calls.
+- `client/src/client/search/queryOptimizer.ts`
+  - query analysis and candidate-tree definitions.
+- `client/src/client/search/hint.ts`
+  - normalized hint values.
+- `client/src/client/explain.ts`
+  - `onPlanWinner`, plan estimate, and rejected-plan sinks.
+- tests:
+  - nested AND/OR cases in
+    `client/tests/client/search/query-optimizer-plan.test.ts`;
+  - hint composition cases in
+    `client/tests/client/search/index-hint.test.ts`.
+
+The context should be created once after hint validation and before recursive
+candidate-tree classification.
+
 ## Guardrails
 
 - no mutable planner state shared across recursive calls;
