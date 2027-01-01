@@ -356,9 +356,14 @@ These fields are the contract the AI skill should use when deciding whether a qu
 - `$cmp` returns `-1`, `0`, or `1` using BSON-like comparison ordering.
   `$createObjectId` accepts `{}` and creates a fresh ObjectId per evaluation.
 - Numeric and trigonometric expressions propagate null or missing values and
-  reject non-numeric values. `$round` and `$trunc` accept an optional decimal
-  place. Set expressions use deep value equality; set-producing operators
-  return de-duplicated arrays.
+  reject non-numeric values, except `$sum`, which ignores them. `$round` and
+  `$trunc` accept an optional decimal place. Set expressions use deep value
+  equality; set-producing operators return de-duplicated arrays.
+- Arithmetic and trigonometric expressions do not support BSON numeric wrappers
+  (`Int32`, `Long`, `Double`, or `Decimal128`): evaluated operands, including
+  values in a `$sum` array, raise `MongoServerError` code 14 rather than being
+  converted or ignored. JavaScript numbers and supported date arithmetic remain
+  supported; existing null/missing handling is unchanged.
 - Comparison expressions use BSON-like ordering across mixed types. `$and`
   and `$or` evaluate operand truthiness, including empty-array identities;
   `$not` accepts one expression and negates its truthiness.

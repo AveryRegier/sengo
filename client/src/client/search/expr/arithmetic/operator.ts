@@ -3,6 +3,18 @@ import type {
   ExpressionOperator,
 } from '../expressionOperator';
 import { expressionError } from '../expressionOperator';
+import { isNumericBsonValue } from '../../../../util/bsonValue';
+
+export function rejectBsonNumericOperands(name: string, values: readonly unknown[]): void {
+  for (const value of values) {
+    if (isNumericBsonValue(value)) {
+      throw expressionError(
+        14,
+        `Expression ${name} does not support BSON ${value._bsontype} numeric operands`,
+      );
+    }
+  }
+}
 
 type ArithmeticExpressionOptions = {
   name: string;
@@ -50,6 +62,7 @@ export class ArithmeticExpressionOperator implements ExpressionOperator {
     ) {
       return null;
     }
+    rejectBsonNumericOperands(this.name, nonNullValues);
     const numericValues = nonNullValues.filter((value, index) =>
       typeof value === 'number' ||
       (this.options.acceptDateFirst && index === 0 && value instanceof Date),

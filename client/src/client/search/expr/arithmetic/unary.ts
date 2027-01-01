@@ -3,6 +3,7 @@ import type {
   ExpressionOperator,
 } from '../expressionOperator';
 import { expressionError } from '../expressionOperator';
+import { rejectBsonNumericOperands } from './operator';
 
 type UnaryNumericExpressionOptions = {
   name: string;
@@ -24,6 +25,7 @@ export class UnaryNumericExpressionOperator implements ExpressionOperator {
   evaluate(operand: unknown, context: ExpressionContext): unknown {
     const value = context.evaluate(this.normalize(operand));
     if (value === null || value === undefined) return null;
+    rejectBsonNumericOperands(this.name, [value]);
     if (typeof value !== 'number') {
       throw expressionError(
         this.options.invalidCode,

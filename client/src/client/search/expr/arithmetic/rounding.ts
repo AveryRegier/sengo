@@ -3,6 +3,7 @@ import type {
   ExpressionOperator,
 } from '../expressionOperator';
 import { expressionError } from '../expressionOperator';
+import { rejectBsonNumericOperands } from './operator';
 
 type RoundingExpressionOptions = {
   name: string;
@@ -31,6 +32,7 @@ export class RoundingExpressionOperator implements ExpressionOperator {
     ) {
       return null;
     }
+    rejectBsonNumericOperands(this.name, [rawValue, rawPlace]);
     if (typeof rawValue !== 'number' || typeof rawPlace !== 'number') {
       throw expressionError(
         51081,

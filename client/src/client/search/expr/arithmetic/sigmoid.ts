@@ -3,6 +3,7 @@ import type {
   ExpressionOperator,
 } from '../expressionOperator';
 import { expressionError } from '../expressionOperator';
+import { rejectBsonNumericOperands } from './operator';
 
 class SigmoidExpressionOperator implements ExpressionOperator {
   readonly name = '$sigmoid';
@@ -14,6 +15,7 @@ class SigmoidExpressionOperator implements ExpressionOperator {
   evaluate(operand: unknown, context: ExpressionContext): unknown {
     const value = context.evaluate(operand);
     if (value === null || value === undefined) return null;
+    rejectBsonNumericOperands(this.name, [value]);
     if (typeof value !== 'number') {
       throw expressionError(14, '$sigmoid requires a numeric operand');
     }

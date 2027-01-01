@@ -26,6 +26,12 @@ type BsonObject = {
   toString?: () => string;
 };
 
+export function isNumericBsonValue(value: unknown): value is BsonObject & { _bsontype: string } {
+  if (value === null || typeof value !== 'object') return false;
+  const bsonType = (value as BsonObject)._bsontype;
+  return typeof bsonType === 'string' && numericBsonTypes.has(bsonType);
+}
+
 export class BsonValueSemantics {
   equals(left: unknown, right: unknown): boolean {
     if (Object.is(left, right)) return true;
@@ -229,7 +235,7 @@ export class BsonValueSemantics {
   private numericValue(value: unknown): NumericValue | undefined {
     if (typeof value === 'number') return this.parseNumeric(String(value));
     if (typeof value === 'bigint') return this.parseNumeric(value.toString());
-    if (this.isBsonObject(value) && numericBsonTypes.has(value._bsontype ?? '')) {
+    if (isNumericBsonValue(value)) {
       return this.parseNumeric(value.toString?.() ?? String(value));
     }
     return undefined;
