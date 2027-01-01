@@ -8,7 +8,7 @@ Read [DESIGN.md](./DESIGN.md) only when changing optimizer-wide policy.
 - Phase 1 complete: [index statistics](./phases/01-index-statistics.md)
 - Phase 2 complete: [index effects](./phases/02-index-effects.md)
 - Phase 3 complete: [AND plans](./phases/03-and-plans.md)
-- Phase 4 complete: [OR plans](./phases/04-or-plans.md)
+- Phase 4 complete (independent review approved): [OR plans](./phases/04-or-plans.md)
 - Next: [05 order, limit, skip](./phases/05-order-limit-skip.md)
 - Future: [06 selection](./phases/06-plan-selection.md)
 - Final: [07 consolidation](./phases/07-consolidation.md)
@@ -42,6 +42,19 @@ Stop phase if:
 - request ceilings increase without documented cause;
 - S3 report loses an operation category.
 
-After phase, update only phase status and next-phase link. Then commit if
-requested.
+After implementation and validation:
+
+1. implementation agent reports completion evidence but does not mark the
+   phase complete;
+2. an independent `code-review` agent compares the full branch with the phase
+   contract and current status;
+3. only that review agent may mark the phase complete;
+4. if review finds issues, phase remains in progress and the implementation
+   agent fixes them before another review;
+5. after review approval, update only phase status and next-phase link, then
+   commit if requested.
+
+An implementation agent must not edit a phase status to `complete`. A review
+agent may approve completion directly in documentation or return an explicit
+approval for a separate completion commit.
 

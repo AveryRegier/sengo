@@ -8,6 +8,8 @@ Do not begin before Phase 4 passes.
 
 - exact per-source ordering;
 - merge globally ordered branches where safe;
+- propagate outer `limit` and relevant `skip` demand into logical candidate
+  plans;
 - continued loading after residual false positives;
 - skip safety gate.
 
@@ -25,6 +27,11 @@ an explicit proof and merge algorithm.
 
 ## Window rules
 
+- logical AND/OR candidate loading must be demand-driven: do not materialize a
+  complete ID union/intersection before releasing the first usable document
+  for a limited query;
+- candidate and document concurrency must honor remaining demand rather than a
+  fixed default batch that starts unrelated GETs;
 - limit may continue through post-load false positives until enough full-query
   matches exist;
 - skip may move before document verification only when the complete filter and
@@ -34,6 +41,33 @@ an explicit proof and merge algorithm.
 - preserve bounded top-K behavior where full global sorting is still required;
 - cancellation propagates through every active source and leaves no S3 work
   running.
+
+## Progressive sort emission
+
+Apply `next()` release only when the next result is proven globally smallest
+under the requested sort.
+
+Safe streaming algorithms:
+
+- a single exact ordered candidate stream;
+- k-way priority-queue merge of exact ordered streams;
+- indexed sorted entry iteration, including continued verification of residual
+  predicates before emission.
+
+For a k-way merge, every source must expose a verified head. The smallest head
+can be emitted because every source's remaining values are at or after its
+head. Refill only the emitted/rejected source. Apply deduplication before the
+result is released.
+
+Unsafe for first-result emission:
+
+- ordinary sort over unordered documents;
+- bounded top-K heap over unordered documents;
+- external sort before a completed pass establishes global order.
+
+These algorithms may release only after the input boundary needed for the
+proof is reached. A bounded top-K heap can still bound memory by
+`skip + limit`; it cannot stream early merely because the heap is full.
 
 ## Relevant files
 
@@ -51,6 +85,9 @@ an explicit proof and merge algorithm.
 - sorted fixture order remains exact;
 - residual skip cannot drop true matches;
 - false positives do not cause premature limit exhaustion;
+- limited OR/AND plans stop index and document work after required matches;
+- `find(...).limit(1)` and `findOne` do not eagerly fetch the complete union;
+- first sorted `next()` is released as soon as a k-way merge proof exists;
 - no concurrency or request regression;
 - compound sorted fallback remains covered.
 
