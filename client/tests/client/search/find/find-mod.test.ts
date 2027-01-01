@@ -19,7 +19,7 @@ describe('$mod query operator', () => {
     client = new SengoClient();
     s3sim = new S3BucketSimulator();
     collection = client.db('s3').collection<Batch>('mod-batches');
-    (collection.store as any).s3 = { send: s3sim.handleCommand.bind(s3sim) };
+    s3sim.attach(collection);
 
     await collection.insertMany([
       { _id: 'array', section: 'work', rank: 6, quantity: [12, 5] },

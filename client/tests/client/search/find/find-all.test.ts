@@ -16,14 +16,13 @@ describe('SengoCollection $all operator support', () => {
   let collection: SengoCollection<Recipe>;
   let docs: WithId<Recipe>[];
   let s3sim: S3BucketSimulator;
-  let s3Client: { send: (cmd: any) => any };
 
   beforeEach(async () => {
     s3sim = new S3BucketSimulator();
-    s3Client = { send: s3sim.handleCommand.bind(s3sim) };
+
     client = new SengoClient();
     collection = client.db('s3').collection<Recipe>('recipes');
-    (collection.store as any).s3 = s3Client;
+    s3sim.attach(collection);
 
     const recipes = [
       { _id: 'r1', name: 'Ratatouille', ingredients: ['tomato', 'eggplant', 'basil', 'garlic', 'olive oil'] },
@@ -93,7 +92,7 @@ describe('SengoCollection $all operator support', () => {
 
   it('matches values in numeric arrays and single (non-array) values', async () => {
     const ovens = client.db('s3').collection<{ _id: string; label: string; temps: number | number[] }>('ovens');
-    (ovens.store as any).s3 = s3Client;
+    s3sim.attach(ovens);
 
     await ovens.insertOne({ _id: 'o1', label: 'array match', temps: [180, 200, 220] });
     await ovens.insertOne({ _id: 'o2', label: 'scalar match', temps: 200 });
@@ -107,7 +106,7 @@ describe('SengoCollection $all operator support', () => {
 
   it('matches nested arrays as elements or as the field value itself', async () => {
     const bundles = client.db('s3').collection<{ _id: string; label: string; bundle: string[] | string[][] }>('bundles');
-    (bundles.store as any).s3 = s3Client;
+    s3sim.attach(bundles);
 
     await bundles.insertOne({ _id: 'b1', label: 'contains nested array', bundle: [['tomato', 'basil'], ['bread', 'cheese']] });
     await bundles.insertOne({ _id: 'b2', label: 'equals nested array', bundle: ['tomato', 'basil'] });
@@ -130,7 +129,7 @@ describe('SengoCollection $all operator support', () => {
       _id: string;
       ingredients?: unknown;
     }>('duplicate-all-recipes');
-    (recipesWithDuplicates.store as any).s3 = s3Client;
+    s3sim.attach(recipesWithDuplicates);
 
     await recipesWithDuplicates.insertOne({ _id: 'array', ingredients: ['salt', 'salt'] });
     await recipesWithDuplicates.insertOne({ _id: 'scalar', ingredients: 'salt' });
@@ -154,7 +153,7 @@ describe('SengoCollection $all operator support', () => {
       steps: Array<{ action: string; minutes: number }>;
       additions: Array<{ name: string; amount: number }>;
     }>('all-steps-recipes');
-    (recipesWithSteps.store as any).s3 = s3Client;
+    s3sim.attach(recipesWithSteps);
 
     await recipesWithSteps.insertOne({
       _id: 'complete',
@@ -234,7 +233,7 @@ describe('SengoCollection $all operator support', () => {
       rank: number;
       ingredients: string[];
     }>('ranked-all-recipes');
-    (rankedRecipes.store as any).s3 = s3Client;
+    s3sim.attach(rankedRecipes);
 
     await rankedRecipes.insertMany([
       { _id: 'partial', cuisine: 'Italian', rank: 1, ingredients: ['tomato'] },

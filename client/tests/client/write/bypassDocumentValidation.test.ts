@@ -19,7 +19,7 @@ describe('bypassDocumentValidation write option', () => {
     client = new SengoClient();
     s3sim = new S3BucketSimulator();
     collection = client.db('s3').collection<Record>('validated-records');
-    (collection.store as any).s3 = { send: s3sim.handleCommand.bind(s3sim) };
+    s3sim.attach(collection);
     await collection.insertOne({ _id: 'record-1', kind: 'invoice', amount: 10 });
     s3sim.clearLogs();
   });

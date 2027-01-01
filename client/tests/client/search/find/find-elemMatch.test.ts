@@ -27,7 +27,7 @@ describe('$elemMatch query operator', () => {
     client = new SengoClient();
     s3sim = new S3BucketSimulator();
     collection = client.db('s3').collection<Sample>('elem-match-samples');
-    (collection.store as any).s3 = { send: s3sim.handleCommand.bind(s3sim) };
+    s3sim.attach(collection);
 
     const samples: Array<WithId<Sample>> = [
       {

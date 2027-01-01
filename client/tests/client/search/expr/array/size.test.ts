@@ -20,7 +20,7 @@ describe('$size query expression', () => {
     s3sim = new S3BucketSimulator();
     client = new SengoClient();
     collection = client.db('s3').collection<Playlist>('size-playlists');
-    (collection.store as any).s3 = { send: s3sim.handleCommand.bind(s3sim) };
+    s3sim.attach(collection);
 
     await collection.insertMany([
       { _id: 'p1', category: 'sample', rank: 4, tracks: ['a', 'b', 'c', 'd'] },

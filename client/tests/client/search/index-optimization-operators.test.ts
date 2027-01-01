@@ -14,17 +14,17 @@ type Task = {
 
 describe('Index optimization: limit and comparison operators (S3)', () => {
   let s3sim: S3BucketSimulator;
-  let s3Client: { send: (cmd: any) => any };
+
   let client: SengoClient;
   let collection: SengoCollection<Task>;
   let docs: WithId<Task>[];
 
   beforeEach(async () => {
     s3sim = new S3BucketSimulator();
-    s3Client = { send: s3sim.handleCommand.bind(s3sim) };
+
     client = new SengoClient();
     collection = client.db('s3').collection<Task>('tasks');
-    (collection.store as any).s3 = s3Client;
+    s3sim.attach(collection);
     
     // Insert test documents
     const tasks = [
@@ -60,7 +60,7 @@ describe('Index optimization: limit and comparison operators (S3)', () => {
           values: string[];
         }>(`whole-array-${backend}`);
         if (backend === 's3') {
-          (arrays.store as any).s3 = s3Client;
+          s3sim.attach(arrays);
         }
         await arrays.insertMany([
           { _id: 'exact', group: 'a', values: ['x', 'y'] },
@@ -94,7 +94,7 @@ describe('Index optimization: limit and comparison operators (S3)', () => {
           `numeric-range-${backend}`,
         );
         if (backend === 's3') {
-          (ranged.store as any).s3 = s3Client;
+          s3sim.attach(ranged);
         }
         await ranged.insertMany([
           { _id: 'low', value: 2 },
@@ -493,12 +493,12 @@ describe('Index optimization: limit and comparison operators (S3)', () => {
 
 describe('Most recent entry optimization (standalone)', () => {
   let s3sim: S3BucketSimulator;
-  let s3Client: { send: (cmd: any) => any };
+
   let client: SengoClient;
 
   beforeEach(async () => {
     s3sim = new S3BucketSimulator();
-    s3Client = { send: s3sim.handleCommand.bind(s3sim) };
+
     client = new SengoClient();
   });
 
@@ -513,7 +513,7 @@ describe('Most recent entry optimization (standalone)', () => {
       activity: string;
       timestamp: number;
     }>('activity_logs');
-    (activityCollection.store as any).s3 = s3Client;
+    s3sim.attach(activityCollection);
 
     // Insert multiple activities for the same person
     await activityCollection.insertOne({ personId: 'alice', activity: 'logged in', timestamp: 1000 });
@@ -556,7 +556,7 @@ describe('Most recent entry optimization (standalone)', () => {
       activity: string;
       timestamp: number;
     }>('activity_logs2');
-    (activityCollection.store as any).s3 = s3Client;
+    s3sim.attach(activityCollection);
 
     // Insert multiple activities for the same person
     await activityCollection.insertOne({ personId: 'alice', activity: 'login 1', timestamp: 1000 });

@@ -29,7 +29,7 @@ describe('$toString query expression', () => {
     s3sim = new S3BucketSimulator();
     client = new SengoClient();
     collection = client.db('s3').collection<Shipment>('to-string-shipments');
-    (collection.store as any).s3 = { send: s3sim.handleCommand.bind(s3sim) };
+    s3sim.attach(collection);
 
     await collection.insertMany([
       {

@@ -126,17 +126,15 @@ describe('conditional writes: updateOne', () => {
   });
 
   it('throws a clear error instead of looping forever when preconditions always fail', async () => {
-    const store = ctx.signups.store as any;
-    const realSend = store.s3.send;
-    store.s3.send = (cmd: any) => {
+    ctx.s3sim.attach(ctx.signups, async (cmd: any) => {
       if (cmd?.input?.IfMatch) {
         const err: any = new Error('PreconditionFailed');
         err.name = 'PreconditionFailed';
         err.$metadata = { httpStatusCode: 412 };
         throw err;
       }
-      return realSend(cmd);
-    };
+      return ctx.s3sim.send(cmd);
+    });
 
     await expect(
       ctx.signups.updateOne({ _id: 'doc1' } as any, { $set: { isAvailable: true } })
@@ -165,13 +163,11 @@ describe('conditional writes: updateOne', () => {
 describe('conditional writes: S3 headers', () => {
   it('sends IfNoneMatch on insert and IfMatch on update, and maps 412 to PreconditionFailedError', async () => {
     const ctx = createContext();
-    const store = ctx.signups.store as any;
     const sent: any[] = [];
-    const realSend = store.s3.send;
-    store.s3.send = (cmd: any) => {
+    ctx.s3sim.attach(ctx.signups, async (cmd: any) => {
       sent.push(cmd);
-      return realSend(cmd);
-    };
+      return ctx.s3sim.send(cmd);
+    });
 
     await ctx.signups.insertOne({ _id: 'h1', calendarId: 'c1', memberId: 'm1', isAvailable: true } as any);
     const insertPut = sent.find(c => c?.input?.Key?.includes('h1') && c?.input?.Body !== undefined);

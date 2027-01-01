@@ -20,9 +20,7 @@ function createFixture(backend: 'memory' | 's3') {
   const s3sim = new S3BucketSimulator();
   const collection = client.db(backend).collection<ReleaseDocument>('sort-releases');
   if (backend === 's3') {
-    (collection.store as any).s3 = {
-      send: s3sim.handleCommand.bind(s3sim),
-    };
+    s3sim.attach(collection);
   }
   return { client, collection, s3sim };
 }

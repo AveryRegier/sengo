@@ -14,10 +14,13 @@ export class S3BucketSimulator {
   private indexAccessLog: { key: string; command: string }[] = [];
   private documentAccessLog: { key: string; command: string }[] = [];
   private listAccessLog: { prefix: string; token?: string; delimiter?: string }[] = [];
+  private requestLog: { name: string; key?: string; prefix?: string }[] = [];
   private getObjectCallCount: Record<string, number> = {};
   private etags: Record<string, string> = {}; // Store ETags for each file
   private activeRequests = 0;
+  private trackedRequests = 0;
   private peakRequests = 0;
+  private requestFilter: (command: unknown) => boolean = () => true;
   private requestDelayMs = 0;
   private afterRequest?: (command: unknown) => Promise<void>;
 
@@ -30,12 +33,15 @@ export class S3BucketSimulator {
     this._debugHash = Math.random().toString(36).slice(2, 8);
   }
 
-  attach<T>(target: SengoCollection<T> | S3CollectionStore<T>): void {
+  attach<T>(
+    target: SengoCollection<T> | S3CollectionStore<T>,
+    send: typeof this.handleCommand = command => this.send(command),
+  ): void {
     const store = target instanceof S3CollectionStore ? target : target.store;
     if (!(store instanceof S3CollectionStore)) {
       throw new Error('Expected an S3 collection store');
     }
-    store['s3'].send = async (command: unknown) => this.send(command);
+    store['s3'].send = send;
   }
 
   setRequestDelay(ms: number): void {
@@ -51,8 +57,14 @@ export class S3BucketSimulator {
     return this.peakRequests;
   }
 
+  trackRequests(predicate: (command: unknown) => boolean): void {
+    if (this.activeRequests !== 0) throw new Error('Cannot change request tracking while requests are active');
+    this.requestFilter = predicate;
+    this.peakRequests = 0;
+  }
+
   resetPeakRequests(): void {
-    this.peakRequests = this.activeRequests;
+    this.peakRequests = this.trackedRequests;
   }
 
   barrierRequests(predicate: (command: unknown) => boolean, count: number, parties = 2): () => void {
@@ -83,8 +95,23 @@ export class S3BucketSimulator {
   }
 
   async send(command: unknown) {
+    if (typeof command !== 'object' || command === null) {
+      throw new Error('Expected an S3 command');
+    }
+    const input = 'input' in command && typeof command.input === 'object' && command.input !== null
+      ? command.input
+      : {};
+    this.requestLog.push({
+      name: command.constructor.name,
+      key: 'Key' in input && typeof input.Key === 'string' ? input.Key : undefined,
+      prefix: 'Prefix' in input && typeof input.Prefix === 'string' ? input.Prefix : undefined,
+    });
+    const tracked = this.requestFilter(command);
     this.activeRequests++;
-    this.peakRequests = Math.max(this.peakRequests, this.activeRequests);
+    if (tracked) {
+      this.trackedRequests++;
+      this.peakRequests = Math.max(this.peakRequests, this.trackedRequests);
+    }
     try {
       if (this.requestDelayMs > 0) {
         await new Promise(resolve => setTimeout(resolve, this.requestDelayMs));
@@ -96,6 +123,7 @@ export class S3BucketSimulator {
       }
     } finally {
       this.activeRequests--;
+      if (tracked) this.trackedRequests--;
     }
   }
   /**
@@ -328,6 +356,7 @@ export class S3BucketSimulator {
     this.indexAccessLog = [];
     this.documentAccessLog = [];
     this.listAccessLog = [];
+    this.requestLog = [];
     this.getObjectCallCount = {};
   }
 
@@ -336,6 +365,7 @@ export class S3BucketSimulator {
     this.indexAccessLog = [];
     this.documentAccessLog = [];
     this.listAccessLog = [];
+    this.requestLog = [];
   }
 
   getAccessLog() {
@@ -449,6 +479,10 @@ export class S3BucketSimulator {
     return [...this.listAccessLog];
   }
 
+  getRequests() {
+    return [...this.requestLog];
+  }
+
   /**
    * Get all logs with detailed information (command type and key)
    */
@@ -486,17 +520,19 @@ export class S3BucketSimulator {
         entries.set(key, 'key');
       }
     }
-    const sorted = [...entries.keys()].sort();
+    const compareKeys = (left: string, right: string) =>
+      Buffer.compare(Buffer.from(left, 'utf8'), Buffer.from(right, 'utf8'));
+    const sorted = [...entries.keys()].sort(compareKeys);
     let start = 0;
     if (token !== undefined) {
       const decoded = Buffer.from(token, 'base64url').toString('utf8');
       if (!decoded || Buffer.from(decoded).toString('base64url') !== token) {
         throw new Error('Invalid continuation token');
       }
-      start = sorted.findIndex(key => key > decoded);
+      start = sorted.findIndex(key => compareKeys(key, decoded) > 0);
       if (start < 0) start = sorted.length;
     } else if (typeof input.StartAfter === 'string') {
-      start = sorted.findIndex(key => key > input.StartAfter);
+      start = sorted.findIndex(key => compareKeys(key, input.StartAfter) > 0);
       if (start < 0) start = sorted.length;
     }
     const page = sorted.slice(start, start + maxKeys);

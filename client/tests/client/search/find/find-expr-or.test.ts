@@ -17,9 +17,7 @@ describe('SengoCollection $expr $or operator', () => {
     client = new SengoClient();
     collection = client.db('s3').collection<Plot>('expression-or-plots');
     const s3sim = new S3BucketSimulator();
-    (collection.store as any).s3 = {
-      send: s3sim.handleCommand.bind(s3sim),
-    };
+    s3sim.attach(collection);
 
     await collection.insertMany([
       { _id: 'low', left: 3, right: 5 },

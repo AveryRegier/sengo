@@ -86,8 +86,7 @@ describe('S3CollectionStore.createIndex and normalizeIndexKeys', () => {
       return s3sim.handleCommand(cmd);
     });
     const store = new S3CollectionStore(collection, bucket);
-    // @ts-ignore
-    store.s3.send = sendMock;
+    s3sim.attach(store, sendMock);
     return { store, sendMock };
   }
 
@@ -135,7 +134,7 @@ describe('S3CollectionStore.createIndex and normalizeIndexKeys', () => {
     expect((await store.getIndexes()).get(indexName)?.unique).toBe(true);
 
     const reopenedStore = new S3CollectionStore(collection, bucket);
-    reopenedStore.s3.send = vi.fn(async (cmd: any) => s3sim.handleCommand(cmd)) as any;
+    s3sim.attach(reopenedStore);
     const reopenedCollection = new SengoCollection(collection, reopenedStore);
     const reopenedIndex = (await reopenedStore.getIndexes()).get(indexName);
 
@@ -181,7 +180,7 @@ describe('S3CollectionStore.createIndex and normalizeIndexKeys', () => {
     });
 
     const reopenedStore = new S3CollectionStore(collection, bucket);
-    reopenedStore.s3.send = vi.fn(async (cmd: any) => s3sim.handleCommand(cmd)) as any;
+    s3sim.attach(reopenedStore);
     const reopenedCollection = new SengoCollection(collection, reopenedStore);
     expect((await reopenedCollection.listIndexes()).find(index => index.name === indexName)?.stats)
       .toEqual(metadata.stats);
@@ -196,7 +195,7 @@ describe('S3CollectionStore.createIndex and normalizeIndexKeys', () => {
     }));
 
     const store = new S3CollectionStore(collection, bucket);
-    store.s3.send = vi.fn(async (cmd: any) => s3sim.handleCommand(cmd)) as any;
+    s3sim.attach(store);
     const collectionClient = new SengoCollection(collection, store);
     const legacy = (await collectionClient.listIndexes())
       .find(index => index.name === indexName);

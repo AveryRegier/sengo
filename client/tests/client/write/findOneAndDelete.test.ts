@@ -15,9 +15,7 @@ function collectionFor(backend: 'memory' | 's3') {
     .db(backend)
     .collection<ExportJob>('find_one_and_delete_jobs');
   if (backend === 's3') {
-    (collection.store as any).s3 = {
-      send: simulator.handleCommand.bind(simulator),
-    };
+    simulator.attach(collection);
   }
   return { collection, simulator };
 }

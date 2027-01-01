@@ -81,9 +81,7 @@ describe('S3 BSON type persistence', () => {
     client = new SengoClient();
     s3sim = new S3BucketSimulator();
     collection = client.db('s3').collection<PantryDocument>('bson-pantry');
-    (collection.store as any).s3 = {
-      send: s3sim.handleCommand.bind(s3sim),
-    };
+    s3sim.attach(collection);
   });
 
   afterEach(async () => {

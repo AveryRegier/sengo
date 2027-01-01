@@ -49,7 +49,7 @@ describe('$ projection evaluator', () => {
     client = new SengoClient();
     s3sim = new S3BucketSimulator();
     collection = client.db('s3').collection<Recipe>('projection-positional-recipes');
-    (collection.store as any).s3 = { send: s3sim.handleCommand.bind(s3sim) };
+    s3sim.attach(collection);
     await collection.insertMany(recipes);
     s3sim.clearLogs();
   });

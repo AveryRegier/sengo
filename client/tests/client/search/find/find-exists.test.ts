@@ -24,7 +24,7 @@ describe('$exists query operator (S3)', () => {
     s3sim = new S3BucketSimulator();
     client = new SengoClient();
     collection = client.db('s3').collection<Recipe>('recipes');
-    (collection.store as any).s3 = { send: s3sim.handleCommand.bind(s3sim) };
+    s3sim.attach(collection);
 
     await collection.insertOne({ _id: 'absent', name: 'Absent' });
     await collection.insertOne({ _id: 'array-empty', name: 'Empty list', notes: [] });
@@ -139,7 +139,7 @@ describe('$exists query operator (S3)', () => {
     const indexed = client.db('s3').collection<{ rating?: number | null; score: number }>(
       'rated-recipes',
     );
-    (indexed.store as any).s3 = { send: s3sim.handleCommand.bind(s3sim) };
+    s3sim.attach(indexed);
     await indexed.insertOne({ _id: 'missing', score: 5 });
     await indexed.insertOne({ _id: 'null', rating: null, score: 20 });
     await indexed.insertOne({ _id: 'zero', rating: 0, score: 10 });

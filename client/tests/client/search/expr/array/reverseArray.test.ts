@@ -20,7 +20,7 @@ describe('$reverseArray query expression', () => {
     s3sim = new S3BucketSimulator();
     client = new SengoClient();
     collection = client.db('s3').collection<Stack>('reverse-array-stacks');
-    (collection.store as any).s3 = { send: s3sim.handleCommand.bind(s3sim) };
+    s3sim.attach(collection);
 
     await collection.insertMany([
       { _id: 's1', category: 'sample', rank: 4, items: [2, 4, 6, 8] },

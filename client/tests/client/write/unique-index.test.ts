@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { GetObjectCommand } from '@aws-sdk/client-s3';
 import { SengoClient } from '../../../src/client/client';
 import { SengoCollection } from '../../../src/client/collection';
 import { S3CollectionStore } from '../../../src/repository/s3/s3CollectionStore';
@@ -19,8 +20,8 @@ function makeCollection(): SengoCollection<Account> {
 function makeS3Collection(name: string) {
   const simulator = new S3BucketSimulator();
   const store = new S3CollectionStore<Account>(name, 'unique-index-test-bucket');
-  const send = vi.fn(async (command: any) => simulator.handleCommand(command));
-  store['s3'].send = send as any;
+  const send = vi.fn(async (command: any) => simulator.send(command));
+  simulator.attach(store, send);
   return {
     collection: new SengoCollection<Account>(name, store),
     simulator,
@@ -34,9 +35,9 @@ function makeSharedS3Collections(name: string) {
     new S3CollectionStore<Account>(name, 'unique-index-test-bucket'),
     new S3CollectionStore<Account>(name, 'unique-index-test-bucket'),
   ];
-  const sends = stores.map(() => vi.fn(async (command: any) => simulator.handleCommand(command)));
+  const sends = stores.map(() => vi.fn(async (command: any) => simulator.send(command)));
   stores.forEach((store, index) => {
-    store['s3'].send = sends[index] as any;
+    simulator.attach(store, sends[index]);
   });
   const collections = stores.map(store => new SengoCollection<Account>(name, store));
 
@@ -50,51 +51,12 @@ function makeSharedS3Collections(name: string) {
       simulator.clearLogs();
     },
     barrierIndexEntryReads(reads: number) {
-      let remaining = reads;
-      let arrivals = 0;
-      let round = createRound();
-
-      function createRound() {
-        let release!: () => void;
-        const promise = new Promise<void>(resolve => {
-          release = resolve;
-        });
-        return { promise, release };
-      }
-
-      const waitForRead = async (command: any) => {
-        const key: string = command.input.Key;
-        if (remaining === 0 || !key.includes('/indices/') || !key.endsWith('.json')) return;
-
-        const currentRound = round;
-        arrivals++;
-        if (arrivals === 2) {
-          arrivals = 0;
-          remaining = Math.max(0, remaining - 2);
-          currentRound.release();
-          if (remaining > 0) round = createRound();
-        }
-        await currentRound.promise;
-      };
-
-      sends.forEach(send => {
-        send.mockImplementation(async (command: any) => {
-          try {
-            const result = await simulator.handleCommand(command);
-            if (command.constructor.name === 'GetObjectCommand') await waitForRead(command);
-            return result;
-          } catch (error) {
-            if (command.constructor.name === 'GetObjectCommand') await waitForRead(command);
-            throw error;
-          }
-        });
-      });
-
-      return () => {
-        sends.forEach((send, index) => {
-          send.mockImplementation(async (command: any) => simulator.handleCommand(command));
-        });
-      };
+      return simulator.barrierRequests(
+        command => command instanceof GetObjectCommand &&
+          !!command.input.Key?.includes('/indices/') &&
+          command.input.Key.endsWith('.json'),
+        reads,
+      );
     },
     expectNoCollectionScan() {
       expect(sends.flatMap(send => send.mock.calls).some(([command]) =>
@@ -428,7 +390,7 @@ describe('unique indexes', () => {
     });
 
     const reopenedStore = new S3CollectionStore<Account>('unique-reload-accounts', 'unique-index-test-bucket');
-    reopenedStore['s3'].send = vi.fn(async (command: any) => initial.simulator.handleCommand(command)) as any;
+    initial.simulator.attach(reopenedStore);
     const reopened = new SengoCollection<Account>('unique-reload-accounts', reopenedStore);
     await reopened.listIndexes();
 
@@ -474,8 +436,8 @@ describe('unique indexes', () => {
     const secondStore = new S3CollectionStore<Account>('shared-accounts', bucket);
     const firstSend = vi.fn(async (command: any) => simulator.handleCommand(command));
     const secondSend = vi.fn(async (command: any) => simulator.handleCommand(command));
-    firstStore['s3'].send = firstSend as any;
-    secondStore['s3'].send = secondSend as any;
+    simulator.attach(firstStore, firstSend);
+    simulator.attach(secondStore, secondSend);
     const firstClient = new SengoCollection<Account>('shared-accounts', firstStore);
     const secondClient = new SengoCollection<Account>('shared-accounts', secondStore);
     await firstClient.createIndex({ email: 1 }, { unique: true });
@@ -751,7 +713,7 @@ describe('unique indexes', () => {
     });
     const racingStore = new S3CollectionStore<Account>('unique-build-write-race', 'unique-index-test-bucket');
     const racingSend = vi.fn(async (command: any) => simulator.handleCommand(command));
-    racingStore['s3'].send = racingSend as any;
+    simulator.attach(racingStore, racingSend);
     const racingClient = new SengoCollection<Account>('unique-build-write-race', racingStore);
 
     await builder.createIndex({ email: 1 }, { unique: true });

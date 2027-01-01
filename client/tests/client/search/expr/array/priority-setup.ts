@@ -34,7 +34,7 @@ export async function createArrayFixture(collectionName: string): Promise<ArrayF
   const collection = client
     .db('s3')
     .collection<ArrayFixtureDocument>(collectionName);
-  (collection.store as any).s3 = { send: s3sim.handleCommand.bind(s3sim) };
+  s3sim.attach(collection);
 
   await collection.insertMany([
     {

@@ -25,7 +25,7 @@ export async function createDateFixture(): Promise<DateFixture> {
   const s3sim = new S3BucketSimulator();
   const client = new SengoClient();
   const collection = client.db('s3').collection<Release>('date-releases');
-  (collection.store as any).s3 = { send: s3sim.handleCommand.bind(s3sim) };
+  s3sim.attach(collection);
 
   await collection.insertMany([
     {

@@ -13,7 +13,7 @@ function collectionFor(backend: 'memory' | 's3') {
   const simulator = new S3BucketSimulator();
   const collection = new SengoClient().db(backend).collection<Queue>('push_position_queues');
   if (backend === 's3') {
-    (collection.store as any).s3 = { send: simulator.handleCommand.bind(simulator) };
+    simulator.attach(collection);
   }
   return { collection, simulator };
 }

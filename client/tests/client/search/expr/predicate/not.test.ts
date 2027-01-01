@@ -50,9 +50,7 @@ describe('$not query operator', () => {
       weight: number;
       urgent: boolean;
     }>('negated-ranked-shipments');
-    (ranked.store as any).s3 = {
-      send: fixture.s3sim.handleCommand.bind(fixture.s3sim),
-    };
+    fixture.s3sim.attach(ranked);
     await ranked.insertMany([
       { _id: 'n3', lane: 'north', weight: 3, urgent: true },
       { _id: 'n5', lane: 'north', weight: 5, urgent: true },

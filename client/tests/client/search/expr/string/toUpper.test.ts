@@ -23,7 +23,7 @@ describe('$toUpper query expression', () => {
     s3sim = new S3BucketSimulator();
     client = new SengoClient();
     collection = client.db('s3').collection<Recipe>('to-upper-recipes');
-    (collection.store as any).s3 = { send: s3sim.handleCommand.bind(s3sim) };
+    s3sim.attach(collection);
 
     await collection.insertMany([
       {

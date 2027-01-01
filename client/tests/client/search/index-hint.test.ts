@@ -18,22 +18,12 @@ type Recipe = {
 describe('index hints', () => {
   let collection: SengoCollection<Recipe>;
   let simulator: S3BucketSimulator;
-  let requests: { name: string; prefix: string | undefined }[];
 
   beforeEach(async () => {
     const client = new SengoClient();
     simulator = new S3BucketSimulator();
     collection = client.db('s3').collection<Recipe>('hinted-recipes');
-    (collection.store as any).s3 = {
-      send: async (command: any) => {
-        requests.push({
-          name: command.constructor.name,
-          prefix: command.input?.Prefix,
-        });
-        return simulator.handleCommand(command);
-      },
-    };
-    requests = [];
+    simulator.attach(collection);
 
     await collection.insertMany([
       { _id: 'r1', name: 'Risotto', cuisine: 'Italian', prepMinutes: 35 },
@@ -47,7 +37,6 @@ describe('index hints', () => {
     await collection.createIndex({ cuisine: 1, prepMinutes: -1 });
     await collection.createIndex({ name: 1 }, { unique: true });
     simulator.clearLogs();
-    requests = [];
   });
 
   const names = (documents: WithId<Recipe>[]) =>
@@ -60,8 +49,7 @@ describe('index hints', () => {
   const documentFetches = () => {
     return simulator.getDocumentGets();
   };
-  const listRequests = () =>
-    requests.filter(request => request.name === 'ListObjectsV2Command');
+  const listRequests = () => simulator.getListObjectsLog();
   const indexEntryFetches = () => simulator.getIndexEntryGets();
   const collectionListRequests = () =>
     simulator.getCollectionListRequests('hinted-recipes');
@@ -221,7 +209,6 @@ describe('index hints', () => {
     expect(listRequests()).toHaveLength(1);
     expect(simulator.getIndexAccessLog()).toEqual([]);
 
-    requests = [];
     simulator.clearLogs();
     const byPattern = await collection.find({}, {
       hint: { _id: 1 },
@@ -244,7 +231,6 @@ describe('index hints', () => {
     ] as any);
     await collection.store.setIdOrderingUnsafe(true);
     simulator.clearLogs();
-    requests = [];
 
     const result = await collection.find({}, {
       hint: '_id_',

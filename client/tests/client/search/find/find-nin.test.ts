@@ -6,7 +6,7 @@ describe.each(['memory', 's3'])('$nin matching (%s)', backend => {
   it('excludes equal scalar and array elements without coercion or type bracketing', async () => {
     const collection = new SengoClient().db(backend).collection<{ value?: unknown }>('nin-values');
     const s3sim = new S3BucketSimulator();
-    if (backend === 's3') (collection.store as any).s3 = { send: s3sim.handleCommand.bind(s3sim) };
+    if (backend === 's3') s3sim.attach(collection);
     for (const doc of [
       { _id: 'number', value: 7 },
       { _id: 'string', value: '7' },
@@ -44,7 +44,7 @@ describe.each(['memory', 's3'])('$nin matching (%s)', backend => {
   it('matches missing and null values through dotted array paths', async () => {
     const collection = new SengoClient().db(backend).collection<{ parts?: unknown }>('nin-paths');
     const s3sim = new S3BucketSimulator();
-    if (backend === 's3') (collection.store as any).s3 = { send: s3sim.handleCommand.bind(s3sim) };
+    if (backend === 's3') s3sim.attach(collection);
     for (const doc of [
       { _id: 'missing' },
       { _id: 'null', parts: null },
@@ -68,7 +68,7 @@ describe.each(['memory', 's3'])('$nin matching (%s)', backend => {
   it('rejects non-array operands before returning an empty result', async () => {
     const collection = new SengoClient().db(backend).collection<{ value?: unknown }>('nin-invalid');
     const s3sim = new S3BucketSimulator();
-    if (backend === 's3') (collection.store as any).s3 = { send: s3sim.handleCommand.bind(s3sim) };
+    if (backend === 's3') s3sim.attach(collection);
 
     for (const operand of [7, 'x', null, { bad: true }]) {
       await expect(collection.find({ value: { $nin: operand } } as any).toArray())
@@ -81,7 +81,7 @@ describe.each(['memory', 's3'])('$nin matching (%s)', backend => {
       'nin-writes',
     );
     const s3sim = new S3BucketSimulator();
-    if (backend === 's3') (collection.store as any).s3 = { send: s3sim.handleCommand.bind(s3sim) };
+    if (backend === 's3') s3sim.attach(collection);
     for (const doc of [
       { _id: 'number', value: 7 },
       { _id: 'array', value: [2, 7] },
@@ -110,7 +110,7 @@ describe('$nin S3 index integration', () => {
       group: string;
       priority?: number;
     }>('nin-index');
-    (collection.store as any).s3 = { send: s3sim.handleCommand.bind(s3sim) };
+    s3sim.attach(collection);
     for (const doc of [
       { _id: 'low', group: 'work', priority: 10 },
       { _id: 'excluded', group: 'work', priority: 20 },

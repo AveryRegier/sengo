@@ -6,7 +6,7 @@ describe.each(['memory', 's3'])('$ne matching (%s)', backend => {
   it('compares scalar, array, nested array and document values without coercion', async () => {
     const collection = new SengoClient().db(backend).collection<{ value?: unknown }>('ne-values');
     const s3sim = new S3BucketSimulator();
-    if (backend === 's3') (collection.store as any).s3 = { send: s3sim.handleCommand.bind(s3sim) };
+    if (backend === 's3') s3sim.attach(collection);
     for (const doc of [
       { _id: 'number', value: 7 },
       { _id: 'string', value: '7' },
@@ -42,7 +42,7 @@ describe.each(['memory', 's3'])('$ne matching (%s)', backend => {
   it('handles missing and array-traversed dotted paths, including null', async () => {
     const collection = new SengoClient().db(backend).collection<{ parts?: unknown }>('ne-paths');
     const s3sim = new S3BucketSimulator();
-    if (backend === 's3') (collection.store as any).s3 = { send: s3sim.handleCommand.bind(s3sim) };
+    if (backend === 's3') s3sim.attach(collection);
     for (const doc of [
       { _id: 'missing' },
       { _id: 'null', parts: null },
@@ -65,7 +65,7 @@ describe.each(['memory', 's3'])('$ne matching (%s)', backend => {
   it('returns all matches with an index and for count and writes', async () => {
     const collection = new SengoClient().db(backend).collection<{ code?: unknown; group: string; hit?: boolean }>('ne-index');
     const s3sim = new S3BucketSimulator();
-    if (backend === 's3') (collection.store as any).s3 = { send: s3sim.handleCommand.bind(s3sim) };
+    if (backend === 's3') s3sim.attach(collection);
     for (const doc of [
       { _id: 'scalar', code: 7, group: 'a' },
       { _id: 'null-first', code: [null, 7], group: 'a' },
@@ -101,7 +101,7 @@ describe.each(['memory', 's3'])('$ne matching (%s)', backend => {
   it('does not trust an unrelated index that omits an array match', async () => {
     const collection = new SengoClient().db(backend).collection<{ group: unknown; code: unknown }>('ne-other-index');
     const s3sim = new S3BucketSimulator();
-    if (backend === 's3') (collection.store as any).s3 = { send: s3sim.handleCommand.bind(s3sim) };
+    if (backend === 's3') s3sim.attach(collection);
     await collection.insertOne({ _id: 'omitted', group: [null, 'a'], code: [2, 7] });
     await collection.insertOne({ _id: 'indexed', group: 'a', code: 7 });
     await collection.createIndex({ group: 1 });
@@ -113,7 +113,7 @@ describe.each(['memory', 's3'])('$ne matching (%s)', backend => {
   it('matches inequality on _id without treating it as an exact lookup', async () => {
     const collection = new SengoClient().db(backend).collection<{ value: number }>('ne-id');
     const s3sim = new S3BucketSimulator();
-    if (backend === 's3') (collection.store as any).s3 = { send: s3sim.handleCommand.bind(s3sim) };
+    if (backend === 's3') s3sim.attach(collection);
     await collection.insertOne({ _id: 'a', value: 1 });
     await collection.insertOne({ _id: 'b', value: 2 });
     expect((await collection.find({ _id: { $ne: 'a' } }).toArray()).map(doc => doc._id)).toEqual(['b']);

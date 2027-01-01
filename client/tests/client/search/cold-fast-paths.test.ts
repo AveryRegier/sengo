@@ -16,25 +16,19 @@ const loadMetadata = [
 
 describe('cold S3 fast paths', () => {
   let simulator: S3BucketSimulator;
-  let requests: string[];
+  const requests = () => simulator.getRequests().map(request =>
+    `${request.name} ${request.key ?? request.prefix}`
+  );
 
   function openCollection(): SengoCollection<Recipe> {
     const collection = new SengoClient().db('s3')
       .collection<Recipe>('cold-recipes');
-    (collection.store as any).s3 = {
-      send: async (command: any) => {
-        requests.push(
-          `${command.constructor.name} ${command.input.Key ?? command.input.Prefix}`,
-        );
-        return simulator.handleCommand(command);
-      },
-    };
+    simulator.attach(collection);
     return collection;
   }
 
   beforeEach(async () => {
     simulator = new S3BucketSimulator();
-    requests = [];
     const seed = openCollection();
     await seed.insertMany([
       { _id: 'r1', name: 'Risotto', cuisine: 'Italian' },
@@ -42,7 +36,7 @@ describe('cold S3 fast paths', () => {
     ]);
     await seed.createIndex({ cuisine: 1 });
     await seed.createIndex({ name: 1 });
-    requests = [];
+    simulator.clearLogs();
   });
 
   const ids = (documents: WithId<Recipe>[]) =>
@@ -52,7 +46,7 @@ describe('cold S3 fast paths', () => {
     const found = await openCollection().findOne({ _id: 'r2' });
 
     expect(found?.name).toBe('Ramen');
-    expect(requests).toEqual([data('r2')]);
+    expect(requests()).toEqual([data('r2')]);
   });
 
   it('keeps residual filtering and key deduplication without metadata', async () => {
@@ -61,7 +55,7 @@ describe('cold S3 fast paths', () => {
       .toArray();
 
     expect(ids(found)).toEqual(['r1']);
-    expect(requests).toEqual([data('r1'), data('r2')]);
+    expect(requests()).toEqual([data('r1'), data('r2')]);
   });
 
   it.each([
@@ -73,7 +67,7 @@ describe('cold S3 fast paths', () => {
       .toArray();
 
     expect(ids(found)).toEqual(expected);
-    expect(requests).toEqual([listData, ...expected.map(data)]);
+    expect(requests()).toEqual([listData, ...expected.map(data)]);
   });
 
   it('scans instead of using direct _id lookup under a natural hint', async () => {
@@ -82,7 +76,7 @@ describe('cold S3 fast paths', () => {
       .toArray();
 
     expect(ids(found)).toEqual(['r2']);
-    expect(requests).toEqual([listData, data('r1'), data('r2')]);
+    expect(requests()).toEqual([listData, data('r1'), data('r2')]);
   });
 
   it('rejects a malformed natural hint without any request', async () => {
@@ -91,41 +85,41 @@ describe('cold S3 fast paths', () => {
         .find({ _id: 'r1' }, { hint: { $natural: 2 } as any })
         .toArray(),
     ).rejects.toThrow('Invalid hint specification');
-    expect(requests).toEqual([]);
+    expect(requests()).toEqual([]);
   });
 
   it('loads metadata for an _id-hinted lookup', async () => {
     await openCollection().findOne({ _id: 'r1' }, { hint: '_id_' });
 
-    expect(requests).toEqual([...loadMetadata, data('r1')]);
+    expect(requests()).toEqual([...loadMetadata, data('r1')]);
   });
 
   it('still validates an unknown index hint on an exact _id lookup', async () => {
     await expect(
       openCollection().findOne({ _id: 'r1' }, { hint: 'missing_1' }),
     ).rejects.toThrow('Hint does not identify an existing index');
-    expect(requests).toEqual(loadMetadata);
+    expect(requests()).toEqual(loadMetadata);
   });
 
   it('keeps fast paths free of metadata requests once warm', async () => {
     const collection = openCollection();
     await collection.findOne({ _id: 'r1' }, { hint: '_id_' });
-    requests = [];
+    simulator.clearLogs();
 
     await collection.findOne({ _id: 'r1' });
     await collection.find({}, { hint: { $natural: 1 } }).toArray();
 
-    expect(requests).toEqual([data('r1'), listData, data('r1'), data('r2')]);
+    expect(requests()).toEqual([data('r1'), listData, data('r1'), data('r2')]);
   });
 
   it('discovers indexes on a later query after a cold fast path', async () => {
     const collection = openCollection();
     await collection.findOne({ _id: 'r1' });
-    requests = [];
+    simulator.clearLogs();
 
     await collection.find({ cuisine: 'Japanese' }).toArray();
 
-    expect(requests).toEqual([
+    expect(requests()).toEqual([
       ...loadMetadata,
       'GetObjectCommand cold-recipes/indices/cuisine_1/Japanese.json',
       data('r2'),

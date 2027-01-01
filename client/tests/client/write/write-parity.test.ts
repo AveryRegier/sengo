@@ -8,7 +8,7 @@ function collectionFor(backend: 'memory' | 's3') {
   const simulator = new S3BucketSimulator();
   const collection = new SengoClient().db(backend).collection<Item>('write_parity');
   if (backend === 's3') {
-    (collection.store as any).s3 = { send: simulator.handleCommand.bind(simulator) };
+    simulator.attach(collection);
   }
   return { collection, simulator };
 }
@@ -206,7 +206,7 @@ for (const backend of ['memory', 's3'] as const) {
         await collection.createIndex({ group: 1 }, { unique: true });
         await collection.insertOne({ _id: 'one', group: 'old' });
         const other = new SengoClient().db('s3').collection<Item>('write_parity');
-        (other.store as any).s3 = { send: simulator.handleCommand.bind(simulator) };
+        simulator.attach(other);
         await other.listIndexes();
         const originalUpdate = collection.store.updateOne.bind(collection.store);
         let first = true;

@@ -23,14 +23,13 @@ describe('SengoCollection $or operator support', () => {
    let collection: SengoCollection<TestDoc>;
    let docs: WithId<TestDoc>[];
    let s3sim: S3BucketSimulator;
-   let s3Client: { send: (cmd: any) => any };
- 
+
    beforeEach(async () => {
      s3sim = new S3BucketSimulator();
-     s3Client = { send: s3sim.handleCommand.bind(s3sim) };
+
      client = new SengoClient();
      collection = client.db('s3').collection<TestDoc>('people');
-     (collection.store as any).s3 = s3Client;
+     s3sim.attach(collection);
        // Mock S3 send method to simulate S3 behavior
      // Insert random documents
      docs = [];

@@ -4,26 +4,10 @@ import { S3CollectionStore } from '../../../src/repository/s3/s3CollectionStore'
 import { S3BucketSimulator } from './S3BucketSimulator';
 
 function setup(pageSize: number) {
-  const simulator = new S3BucketSimulator();
+  const simulator = new S3BucketSimulator({ pageSize });
   const store = new S3CollectionStore<{ value: string }>('items', 'bucket');
-  const requests: { prefix?: string; token?: string; delimiter?: string }[] = [];
-  (store as any).s3 = {
-    send: async (command: any) => {
-      if (!(command instanceof ListObjectsV2Command)) return simulator.handleCommand(command);
-      const { Prefix: prefix, ContinuationToken: token, Delimiter: delimiter } = command.input;
-      requests.push({ prefix, token, delimiter });
-      const keys = simulator.listObjects(prefix).sort();
-      const offset = token ? Number(token) : 0;
-      const contents = keys.slice(offset, offset + pageSize).map(Key => ({ Key }));
-      const next = offset + pageSize;
-      return {
-        Contents: contents,
-        IsTruncated: next < keys.length,
-        NextContinuationToken: next < keys.length ? String(next) : undefined,
-      };
-    },
-  };
-  return { simulator, store, requests };
+  simulator.attach(store);
+  return { simulator, store };
 }
 
 async function collectCandidates<T>(
@@ -43,7 +27,7 @@ async function collectCandidates<T>(
 
 describe('S3 collection listing pagination', () => {
   it('streams collection candidates without collecting all keys', async () => {
-    const { simulator, store, requests } = setup(1);
+    const { simulator, store } = setup(1);
     for (const id of ['a', 'b']) {
       simulator.putObject(`items/data/${id}.json`, JSON.stringify({
         _id: id,
@@ -56,7 +40,7 @@ describe('S3 collection listing pagination', () => {
       done: false,
       value: { _id: 'a' },
     });
-    expect(requests.filter(request => request.prefix === 'items/data/'))
+    expect(simulator.getListObjectsLog().filter(request => request.prefix === 'items/data/'))
       .toHaveLength(1);
     await candidates.cancel();
   });
@@ -167,7 +151,7 @@ describe('S3 collection listing pagination', () => {
   });
 
   it('stops paginated key loading when a scan limit is satisfied', async () => {
-    const { simulator, store, requests } = setup(1);
+    const { simulator, store } = setup(1);
     for (const id of ['a', 'b', 'c']) {
       simulator.putObject(`items/data/${id}.json`, JSON.stringify({
         _id: id,
@@ -178,12 +162,12 @@ describe('S3 collection listing pagination', () => {
     const docs = await collectCandidates(store, {}, { limit: 1 });
 
     expect(docs).toHaveLength(1);
-    expect(requests.filter(request => request.prefix === 'items/data/'))
+    expect(simulator.getListObjectsLog().filter(request => request.prefix === 'items/data/'))
       .toHaveLength(1);
   });
 
   it('continues paging until enough filtered documents satisfy a limit', async () => {
-    const { simulator, store, requests } = setup(1);
+    const { simulator, store } = setup(1);
     simulator.putObject('items/data/a.json', JSON.stringify({
       _id: 'a',
       value: 'skip',
@@ -200,7 +184,7 @@ describe('S3 collection listing pagination', () => {
     const docs = await collectCandidates(store, { value: 'target' }, { limit: 1 });
 
     expect(docs).toMatchObject([{ _id: 'b' }]);
-    expect(requests.filter(request => request.prefix === 'items/data/'))
+    expect(simulator.getListObjectsLog().filter(request => request.prefix === 'items/data/'))
       .toHaveLength(2);
   });
 
@@ -223,8 +207,8 @@ describe('S3 collection listing pagination', () => {
   });
 
   it('does not request another page after key iteration is cancelled', async () => {
-    const { store } = setup(1);
-    (store as any).s3.send = (() => {
+    const { simulator, store } = setup(1);
+    simulator.attach(store, (() => {
       let requests = 0;
       let signal: AbortSignal | undefined;
       return async (command: any, options?: { abortSignal?: AbortSignal }) => {
@@ -239,7 +223,7 @@ describe('S3 collection listing pagination', () => {
           NextContinuationToken: String(requests),
         };
       };
-    })();
+    })());
     const iterator = (store as any).iterateObjectKeys('items/data/');
 
     await expect(iterator.next()).resolves.toEqual({
@@ -256,12 +240,12 @@ describe('S3 collection listing pagination', () => {
   });
 
   it('aborts and drains an active listing request during cancellation', async () => {
-    const { store } = setup(1);
+    const { simulator, store } = setup(1);
     let requestStarted!: () => void;
     const started = new Promise<void>(resolve => {
       requestStarted = resolve;
     });
-    (store as any).s3.send = async (
+    simulator.attach(store, async (
       command: any,
       options?: { abortSignal?: AbortSignal },
     ) => {
@@ -274,7 +258,7 @@ describe('S3 collection listing pagination', () => {
           reject(Object.assign(new Error('aborted'), { name: 'AbortError' }));
         });
       });
-    };
+    });
     const iterator = (store as any).iterateObjectKeys('items/data/');
     const next = iterator.next();
     await started;
@@ -285,15 +269,15 @@ describe('S3 collection listing pagination', () => {
   });
 
   it('enumerates more than 1000 documents in a collection scan', async () => {
-    const { simulator, store, requests } = setup(1000);
+    const { simulator, store } = setup(1000);
     for (let i = 0; i < 1001; i++) {
       const id = String(i).padStart(4, '0');
       simulator.putObject(`items/data/${id}.json`, JSON.stringify({ _id: id, value: 'x' }));
     }
     const docs = await collectCandidates(store, {});
     expect(docs).toHaveLength(1001);
-    expect(requests.filter(request => request.prefix === 'items/data/').map(request => request.token))
-      .toEqual([undefined, '1000']);
+    expect(simulator.getListObjectsLog().filter(request => request.prefix === 'items/data/').map(request => request.token))
+      .toEqual([undefined, expect.any(String)]);
   });
 
   it('builds an index using documents from every page', async () => {
@@ -307,70 +291,70 @@ describe('S3 collection listing pagination', () => {
   });
 
   it('loads index metadata from every page', async () => {
-    const { simulator, store, requests } = setup(2);
+    const { simulator, store } = setup(2);
     for (const name of ['a_1', 'b_1', 'c_1']) {
       simulator.putObject(`items/indices/${name}.json`, JSON.stringify({ name, keys: [{ field: name[0], order: 1 }] }));
     }
     expect([...await store.getIndexes()].map(([name]) => name)).toEqual(['a_1', 'b_1', 'c_1']);
-    expect(requests.filter(request => request.prefix === 'items/indices/').map(request => request.token))
-      .toEqual([undefined, '2']);
+    expect(simulator.getListObjectsLog().filter(request => request.prefix === 'items/indices/').map(request => request.token))
+      .toEqual([undefined, expect.any(String)]);
   });
 
   it('collects all entry pages before deleting a dropped index', async () => {
-    const { simulator, store, requests } = setup(2);
+    const { simulator, store } = setup(2);
     simulator.putObject('items/indices/value_1.json', JSON.stringify({
       name: 'value_1', keys: [{ field: 'value', order: 1 }],
     }));
     for (const id of ['a', 'b', 'c']) simulator.putObject(`items/indices/value_1/${id}.json`, '[]');
     await store.dropIndex('value_1');
     expect(simulator.listObjects('items/indices/value_1/')).toEqual([]);
-    expect(requests.filter(request => request.prefix === 'items/indices/value_1/').map(request => request.token))
-      .toEqual([undefined, '2']);
+    expect(simulator.getListObjectsLog().filter(request => request.prefix === 'items/indices/value_1/').map(request => request.token))
+      .toEqual([undefined, expect.any(String)]);
   });
 
   it('rejects a truncated page without a continuation token', async () => {
-    const { store } = setup(2);
-    (store as any).s3.send = async (command: any) => {
+    const { simulator, store } = setup(2);
+    simulator.attach(store, async (command: any) => {
       if (command instanceof ListObjectsV2Command) return { Contents: [], IsTruncated: true };
       throw new Error('unexpected command');
-    };
+    });
     await expect(collectCandidates(store, {})).rejects.toThrow(/continuation token/i);
   });
 
   it('rejects a repeated continuation token instead of looping forever', async () => {
-    const { store } = setup(2);
-    (store as any).s3.send = async () => ({
+    const { simulator, store } = setup(2);
+    simulator.attach(store, async () => ({
       Contents: [], IsTruncated: true, NextContinuationToken: 'same',
-    });
+    }));
     await expect(store.getIndexes()).rejects.toThrow(/continuation token/i);
   });
 
   it('rejects a listing entry without a key', async () => {
-    const { store } = setup(2);
-    (store as any).s3.send = async () => ({ Contents: [{}], IsTruncated: false });
+    const { simulator, store } = setup(2);
+    simulator.attach(store, async () => ({ Contents: [{}], IsTruncated: false }));
     await expect(store.getIndexes()).rejects.toThrow(/without a key/i);
   });
 
   it('propagates failure on a later page rather than returning a partial scan', async () => {
     const { store, simulator } = setup(2);
-    (store as any).s3.send = async (command: any) => {
+    simulator.attach(store, async (command: any) => {
       if (!(command instanceof ListObjectsV2Command)) {
         return simulator.handleCommand(command);
       }
       if (command.input.Prefix === 'items/indices/') return { Contents: [], IsTruncated: false };
       if (!command.input.ContinuationToken) return { Contents: [{ Key: 'items/data/a.json' }], IsTruncated: true, NextContinuationToken: 'next' };
       throw new Error('listing failed');
-    };
+    });
     await expect(collectCandidates(store, {})).rejects.toThrow('listing failed');
   });
 
   it('does not treat a bucket disappearing on a later page as an empty collection', async () => {
-    const { store } = setup(2);
-    (store as any).s3.send = async (command: any) => {
+    const { simulator, store } = setup(2);
+    simulator.attach(store, async (command: any) => {
       if (command.input.Prefix === 'items/indices/') return { Contents: [], IsTruncated: false };
       if (!command.input.ContinuationToken) return { Contents: [], IsTruncated: true, NextContinuationToken: 'next' };
       throw Object.assign(new Error('missing bucket'), { name: 'NoSuchBucket' });
-    };
+    });
     await expect(collectCandidates(store, {})).rejects.toThrow(/disappeared during a paginated listing/i);
   });
 
@@ -379,14 +363,13 @@ describe('S3 collection listing pagination', () => {
     simulator.putObject('items/indices/value_1.json', JSON.stringify({
       name: 'value_1', keys: [{ field: 'value', order: 1 }],
     }));
-    const send = (store as any).s3.send;
-    (store as any).s3.send = async (command: any) => {
+    simulator.attach(store, async (command: any) => {
       if (command instanceof ListObjectsV2Command && command.input.Prefix === 'items/indices/value_1/') {
         if (!command.input.ContinuationToken) return { Contents: [], IsTruncated: true, NextContinuationToken: 'next' };
         throw new Error('listing failed');
       }
-      return send(command);
-    };
+      return simulator.send(command);
+    });
     await expect(store.dropIndex('value_1')).rejects.toThrow('listing failed');
     expect(simulator.getFile('items/indices/value_1.json')).toBeDefined();
   });

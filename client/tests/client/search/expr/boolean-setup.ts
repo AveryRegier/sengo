@@ -18,7 +18,7 @@ export async function createBooleanFixture(): Promise<BooleanFixture> {
   const s3sim = new S3BucketSimulator();
   const client = new SengoClient();
   const collection = client.db('s3').collection<Shipment>('shipments');
-  (collection.store as any).s3 = { send: s3sim.handleCommand.bind(s3sim) };
+  s3sim.attach(collection);
 
   await collection.insertMany([
     { _id: 'a', lane: 'north', weight: 3, urgent: true },

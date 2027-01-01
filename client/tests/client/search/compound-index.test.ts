@@ -15,14 +15,13 @@ describe('SengoCollection with compound index', () => {
   let client: SengoClient;
   let collection: SengoCollection<Task>;
   let s3sim: S3BucketSimulator;
-  let s3Client: { send: (cmd: any) => any };
 
   beforeEach(async () => {
     s3sim = new S3BucketSimulator();
-    s3Client = { send: s3sim.handleCommand.bind(s3sim) };
+
     client = new SengoClient();
     collection = client.db('s3').collection<Task>('tasks');
-    (collection.store as any).s3 = s3Client;
+    s3sim.attach(collection);
 
     // Insert test documents
     await collection.insertOne({ name: 'Task 1', category: 'work', priority: 1, status: 'active' });

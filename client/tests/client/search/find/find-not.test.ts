@@ -43,7 +43,7 @@ describe('$not query operator', () => {
   it('scans negated $ne while preserving existing equality index fast paths', async () => {
     const s3sim = new S3BucketSimulator();
     const indexed = client.db('s3').collection<{ code?: unknown; group?: string }>('not-lookup');
-    (indexed.store as any).s3 = { send: s3sim.handleCommand.bind(s3sim) };
+    s3sim.attach(indexed);
     for (const doc of [
       { _id: 'number', code: 7, group: 'a' },
       { _id: 'string', code: '7', group: 'a' },
@@ -85,7 +85,7 @@ describe('$not query operator', () => {
     expect(s3sim.getDocumentGets()).toHaveLength(5);
 
     const reopened = new SengoClient().db('s3').collection<{ code?: unknown }>('not-lookup');
-    (reopened.store as any).s3 = { send: s3sim.handleCommand.bind(s3sim) };
+    s3sim.attach(reopened);
     await reopened.listIndexes();
     s3sim.clearLogs();
     const cold = await reopened.find({ code: { $not: { $ne: 7 } } }).toArray();
@@ -108,7 +108,7 @@ describe('$not query operator', () => {
   it('scans negated $ne with a compound index and sorted limit', async () => {
     const s3sim = new S3BucketSimulator();
     const indexed = client.db('s3').collection<{ group: string; rank: number }>('not-compound');
-    (indexed.store as any).s3 = { send: s3sim.handleCommand.bind(s3sim) };
+    s3sim.attach(indexed);
     for (const doc of [
       { _id: 'a', group: 'work', rank: 1 },
       { _id: 'b', group: 'work', rank: 3 },
@@ -138,7 +138,7 @@ describe('$not query operator', () => {
   it('optimizes a negated _id inequality and scans for other _id negations', async () => {
     const s3sim = new S3BucketSimulator();
     const indexed = client.db('s3').collection<Recipe>('not-id');
-    (indexed.store as any).s3 = { send: s3sim.handleCommand.bind(s3sim) };
+    s3sim.attach(indexed);
     await indexed.insertOne({ _id: 'a', cuisine: 'French' });
     await indexed.insertOne({ _id: 'b', cuisine: 'Greek' });
 
@@ -157,7 +157,7 @@ describe('$not query operator', () => {
   it('does not narrow negations that can match missing or omitted index values', async () => {
     const s3sim = new S3BucketSimulator();
     const indexed = client.db('s3').collection<{ code?: unknown }>('not-missing');
-    (indexed.store as any).s3 = { send: s3sim.handleCommand.bind(s3sim) };
+    s3sim.attach(indexed);
     for (const doc of [
       { _id: 'missing' },
       { _id: 'empty', code: '' },
@@ -191,9 +191,8 @@ describe('$not query operator', () => {
 
   it('reports the operator as post-load and retains documents omitted by an index', async () => {
     const s3sim = new S3BucketSimulator();
-    const s3Client = { send: (command: any) => s3sim.handleCommand(command) };
     const s3Collection = client.db('s3').collection<Recipe>('recipes');
-    (s3Collection.store as any).s3 = s3Client;
+    s3sim.attach(s3Collection);
 
     const recipes: WithId<Recipe>[] = [
       { _id: 'miso', cuisine: 'Japanese', rating: 5 },

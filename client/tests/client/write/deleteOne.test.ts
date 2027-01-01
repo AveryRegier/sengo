@@ -16,9 +16,7 @@ function collectionFor(backend: 'memory' | 's3') {
     .db(backend)
     .collection<Recipe>('delete_one_recipes');
   if (backend === 's3') {
-    (collection.store as any).s3 = {
-      send: simulator.handleCommand.bind(simulator),
-    };
+    simulator.attach(collection);
   }
   return { collection, simulator };
 }

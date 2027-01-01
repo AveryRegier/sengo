@@ -27,10 +27,10 @@ describe('Cursor contract', () => {
 
   beforeEach(async () => {
     s3sim = new S3BucketSimulator();
-    const s3Client = { send: s3sim.handleCommand.bind(s3sim) };
+
     const client = new SengoClient();
     collection = client.db('s3').collection<Recipe>('recipes');
-    (collection.store as any).s3 = s3Client;
+    s3sim.attach(collection);
 
     const fixtures: Recipe[] = [
       { name: 'Risotto', cuisine: 'Italian', prepMinutes: 35, rating: 4.2 },

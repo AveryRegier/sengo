@@ -22,7 +22,7 @@ export async function createArithmeticFixture(): Promise<ArithmeticFixture> {
   const s3sim = new S3BucketSimulator();
   const client = new SengoClient();
   const collection = client.db('s3').collection<Batch>('arithmetic-batches');
-  (collection.store as any).s3 = { send: s3sim.handleCommand.bind(s3sim) };
+  s3sim.attach(collection);
 
   await collection.insertMany([
     {

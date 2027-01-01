@@ -21,7 +21,7 @@ describe('$arrayElemAt query expression', () => {
     s3sim = new S3BucketSimulator();
     client = new SengoClient();
     collection = client.db('s3').collection<Batch>('array-element-batches');
-    (collection.store as any).s3 = { send: s3sim.handleCommand.bind(s3sim) };
+    s3sim.attach(collection);
 
     await collection.insertMany([
       { _id: 'a', category: 'sample', rank: 3, values: [2, 4, 6], index: 3 },

@@ -18,9 +18,7 @@ describe('BSON equality and ordering integration', () => {
     client = new SengoClient();
     simulator = new S3BucketSimulator();
     collection = client.db('s3').collection<ValueDocument>('bson-values');
-    (collection.store as any).s3 = {
-      send: simulator.handleCommand.bind(simulator),
-    };
+    simulator.attach(collection);
   });
 
   afterEach(async () => {
@@ -181,9 +179,7 @@ describe('BSON equality and ordering integration', () => {
     expect(simulator.getDocumentAccessLog()).toHaveLength(1);
 
     const upper = client.db('s3').collection<ValueDocument>('upper-reference');
-    (upper.store as any).s3 = {
-      send: simulator.handleCommand.bind(simulator),
-    };
+    simulator.attach(upper);
     await upper.insertOne({
       _id: 'upper',
       value: id.toHexString().toUpperCase(),
@@ -199,9 +195,7 @@ describe('BSON equality and ordering integration', () => {
   it('reads uppercase hexadecimal values already present in the current format', async () => {
     const id = new ObjectId('66c000000000000000000014');
     const current = client.db('s3').collection<ValueDocument>('current-uppercase');
-    (current.store as any).s3 = {
-      send: simulator.handleCommand.bind(simulator),
-    };
+    simulator.attach(current);
     await current.insertOne({
       _id: 'stored-upper',
       value: id.toHexString().toUpperCase(),

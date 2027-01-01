@@ -16,7 +16,7 @@ describe('$nor query operator', () => {
   beforeEach(async () => {
     s3sim = new S3BucketSimulator();
     collection = new SengoClient().db('s3').collection<Recipe>('recipes');
-    (collection.store as any).s3 = { send: s3sim.handleCommand.bind(s3sim) };
+    s3sim.attach(collection);
     for (const recipe of [
       { _id: 'pasta', cuisine: 'Italian', rating: 5, seasonal: false },
       { _id: 'soup', cuisine: 'Italian', rating: 3, seasonal: true },
@@ -118,7 +118,7 @@ describe('$nor query operator', () => {
     expect(s3sim.getDocumentGets()).toHaveLength(5);
 
     const reopened = new SengoClient().db('s3').collection<Recipe>('recipes');
-    (reopened.store as any).s3 = { send: s3sim.handleCommand.bind(s3sim) };
+    s3sim.attach(reopened);
     await reopened.listIndexes();
     s3sim.clearLogs();
     const cold = await reopened.find(query, { sort: { rating: 1 }, limit: 1 }).toArray();
@@ -129,7 +129,7 @@ describe('$nor query operator', () => {
 
   it('retains the original filter for equality index collisions and does not narrow complex clauses', async () => {
     const indexed = new SengoClient().db('s3').collection<{ code?: unknown; flag?: boolean }>('nor-values');
-    (indexed.store as any).s3 = { send: s3sim.handleCommand.bind(s3sim) };
+    s3sim.attach(indexed);
     for (const doc of [
       { _id: 'number', code: 7, flag: true },
       { _id: 'string', code: '7', flag: true },
@@ -151,7 +151,7 @@ describe('$nor query operator', () => {
 
   it('does not use an unsafe dotted-array equality candidate', async () => {
     const indexed = new SengoClient().db('s3').collection<{ parts: Array<{ code: string | null }> }>('nor-paths');
-    (indexed.store as any).s3 = { send: s3sim.handleCommand.bind(s3sim) };
+    s3sim.attach(indexed);
     await indexed.insertOne({ _id: 'mixed', parts: [{ code: null }, { code: 'x' }] });
     await indexed.createIndex({ 'parts.code': 1 });
     const result = await indexed.find({ $nor: [{ 'parts.code': { $ne: 'x' } }] }, { explain: 'executionStats' });

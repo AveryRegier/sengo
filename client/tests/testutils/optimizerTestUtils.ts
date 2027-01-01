@@ -44,9 +44,7 @@ export function coldCollection<T>(
 ): SengoCollection<T> {
   const cold = new SengoClient().db(databaseName)
     .collection<T>(collectionName);
-  (cold.store as any).s3 = {
-    send: (command: any) => simulator.handleCommand(command),
-  };
+  simulator.attach(cold);
   return cold;
 }
 

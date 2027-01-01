@@ -17,14 +17,13 @@ describe('SengoCollection with limit', () => {
   let collection: SengoCollection<TestDoc>;
   let docs: WithId<TestDoc>[];
   let s3sim: S3BucketSimulator;
-  let s3Client: { send: (cmd: any) => any };
 
   beforeEach(async () => {
     s3sim = new S3BucketSimulator();
-    s3Client = { send: s3sim.handleCommand.bind(s3sim) };
+
     client = new SengoClient();
     collection = client.db('s3').collection<TestDoc>('tasks');
-    (collection.store as any).s3 = s3Client;
+    s3sim.attach(collection);
 
     // Insert documents with predictable statuses
     docs = [];

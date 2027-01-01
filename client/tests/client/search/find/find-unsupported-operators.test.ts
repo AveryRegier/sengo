@@ -73,7 +73,7 @@ describe('unsupported MongoDB query operators', () => {
     client = new SengoClient();
     s3sim = new S3BucketSimulator();
     collection = client.db('s3').collection<Facility>('facilities');
-    (collection.store as any).s3 = { send: s3sim.handleCommand.bind(s3sim) };
+    s3sim.attach(collection);
     await collection.insertMany([
       {
         _id: 'north-yard',

@@ -11,8 +11,7 @@ describe('S3CollectionStore index cleanup on delete', () => {
       return s3sim.handleCommand(cmd);
     });
     const store = new S3CollectionStore('test-coll', 'test-bucket');
-    // @ts-ignore
-    store.s3.send = sendMock;
+    s3sim.attach(store, sendMock);
     return { store, sendMock };
   }
 

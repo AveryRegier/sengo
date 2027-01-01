@@ -19,7 +19,7 @@ export async function createConditionalFixture(): Promise<ConditionalFixture> {
   const s3sim = new S3BucketSimulator();
   const client = new SengoClient();
   const collection = client.db('s3').collection<Order>('conditional-orders');
-  (collection.store as any).s3 = { send: s3sim.handleCommand.bind(s3sim) };
+  s3sim.attach(collection);
 
   await collection.insertMany([
     { _id: 'a', lane: 'north', amount: 12, score: 0, divisor: 0 },

@@ -4,6 +4,7 @@ import { SengoCollection } from '../../../src/client/collection';
 import { ObjectId } from 'bson';
 import { describe, it, expect } from 'vitest';
 import { S3CollectionIndex } from '../../../src/repository/s3/s3CollectionIndex';
+import { GetObjectCommand } from '@aws-sdk/client-s3';
 
 type TestDoc = {
     commonKey: string;
@@ -12,58 +13,22 @@ type TestDoc = {
 
 describe('Concurrent Index Updates', () => {
   function makeSharedS3Client(s3sim: S3BucketSimulator) {
-    let readBarrier: (() => Promise<void>) | undefined;
     const conditionalPuts: { ifMatch?: string; ifNoneMatch?: string }[] = [];
 
     return {
       conditionalPuts,
       setReadBarrierForGets(expectedReads: number) {
-        let gatedReads = expectedReads;
-        let arrivals = 0;
-        let release!: () => void;
-        let barrier = new Promise<void>(resolve => {
-          release = resolve;
-        });
-        readBarrier = async () => {
-          if (gatedReads === 0) {
-            return;
-          }
-          gatedReads--;
-          arrivals++;
-          if (arrivals === 2) {
-            release();
-          }
-          await barrier;
-          if (arrivals === 2 && gatedReads > 0) {
-            arrivals = 0;
-            barrier = new Promise<void>(resolve => {
-              release = resolve;
-            });
-          }
-        };
-        return () => {
-          readBarrier = undefined;
-        };
+        return s3sim.barrierRequests(command => command instanceof GetObjectCommand, expectedReads);
       },
       client: {
         send: async (cmd: any) => {
-          if (cmd.constructor.name === 'GetObjectCommand' && readBarrier) {
-            try {
-              const result = await s3sim.handleCommand(cmd);
-              await readBarrier();
-              return result;
-            } catch (err) {
-              await readBarrier();
-              throw err;
-            }
-          }
           if (cmd.constructor.name === 'PutObjectCommand' && cmd.input.Key.includes('/indices/')) {
             conditionalPuts.push({
               ifMatch: cmd.input.IfMatch,
               ifNoneMatch: cmd.input.IfNoneMatch,
             });
           }
-          return s3sim.handleCommand(cmd);
+          return s3sim.send(cmd);
         },
       },
     };
@@ -82,12 +47,11 @@ describe('Concurrent Index Updates', () => {
     const collectionName = 'test-collection';
 
     const s3sim: S3BucketSimulator = new S3BucketSimulator(); 
-    const s3Client: { send: (cmd: any) => any } = { send: s3sim.handleCommand.bind(s3sim) };
     // Create two S3CollectionStore instances using the same simulator
     const store1 = new S3CollectionStore(collectionName, bucketName);
     const store2 = new S3CollectionStore(collectionName, bucketName);
-    (store1 as any).s3 = s3Client;
-    (store2 as any).s3 = s3Client;
+    s3sim.attach(store1);
+    s3sim.attach(store2);
 
     // Create two SengoCollection clients using the stores
     const client1 = new SengoCollection(collectionName, store1);

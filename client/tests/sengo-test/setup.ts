@@ -24,7 +24,7 @@ export function createContext(collectionName = 'event_signups'): TestContext {
   const s3sim = new S3BucketSimulator();
   const client = new SengoClient();
   const signups = client.db('s3').collection<Signup>(collectionName);
-  (signups.store as any).s3 = { send: s3sim.handleCommand.bind(s3sim) };
+  s3sim.attach(signups);
   return { client, signups, s3sim };
 }
 

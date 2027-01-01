@@ -20,7 +20,7 @@ describe('$size query operator', () => {
     client = new SengoClient();
     s3sim = new S3BucketSimulator();
     collection = client.db('s3').collection<Recipe>('size-recipes');
-    (collection.store as any).s3 = { send: s3sim.handleCommand.bind(s3sim) };
+    s3sim.attach(collection);
 
     for (const recipe of [
       { _id: 'two', cuisine: 'Italian', rank: 2, ingredients: ['tomato', 'basil'] },
@@ -105,7 +105,7 @@ describe('$size query operator', () => {
     ['boolean', true, /number/],
   ])('rejects an invalid %s operand', async (_label, operand, message) => {
     const empty = client.db('s3').collection<Recipe>('empty-size-recipes');
-    (empty.store as any).s3 = { send: s3sim.handleCommand.bind(s3sim) };
+    s3sim.attach(empty);
     const operation = empty.find({ ingredients: { $size: operand } }).toArray();
 
     await expect(operation).rejects.toBeInstanceOf(MongoServerError);
@@ -115,7 +115,7 @@ describe('$size query operator', () => {
 
   it('validates operands nested inside $not', async () => {
     const empty = client.db('s3').collection<Recipe>('empty-size-not-recipes');
-    (empty.store as any).s3 = { send: s3sim.handleCommand.bind(s3sim) };
+    s3sim.attach(empty);
 
     await expect(empty.find({
       ingredients: { $not: { $size: -1 } },

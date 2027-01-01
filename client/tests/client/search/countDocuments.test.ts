@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { SengoClient } from '../../../src/client/client';
 import { SengoCollection } from '../../../src/client/collection';
 import { S3BucketSimulator } from '../../repository/s3/S3BucketSimulator';
@@ -105,17 +105,12 @@ describe('countDocuments S3 optimization', () => {
   let client: SengoClient;
   let collection: SengoCollection<TaskDoc>;
   let s3sim: S3BucketSimulator;
-  let sendMock: ReturnType<typeof vi.fn>;
 
   beforeEach(async () => {
     s3sim = new S3BucketSimulator();
-    sendMock = vi.fn(async (cmd: any) => {
-      return s3sim.handleCommand(cmd);
-    });
-
     client = new SengoClient();
     collection = client.db('s3').collection<TaskDoc>('tasks');
-    (collection.store as any).s3 = { send: sendMock };
+    s3sim.attach(collection);
 
     await collection.insertOne({ status: 'active', priority: 2 });
     await collection.insertOne({ status: 'active', priority: 5 });
@@ -123,7 +118,6 @@ describe('countDocuments S3 optimization', () => {
     await collection.createIndex({ status: 1 });
 
     s3sim.clearLogs();
-    sendMock.mockClear();
   });
 
   it('counts from index keys without loading documents when filter is fully index-resolvable', async () => {
@@ -141,10 +135,7 @@ describe('countDocuments S3 optimization', () => {
     );
     expect(indexReads.length).toBeGreaterThan(0);
 
-    const dataPrefixLists = sendMock.mock.calls.filter(([cmd]: any[]) => {
-      return cmd?.constructor?.name === 'ListObjectsV2Command' && cmd?.input?.Prefix === 'tasks/data/';
-    });
-    expect(dataPrefixLists.length).toBe(0);
+    expect(s3sim.getCollectionListRequests('tasks')).toHaveLength(0);
   });
 
   it('reports documentsLoaded: 0 in executionStats for index-only count explain', async () => {
@@ -190,7 +181,7 @@ describe('countDocuments S3 optimization', () => {
     const references = client.db('s3').collection<{ value: unknown }>(
       'reference-counts',
     );
-    (references.store as any).s3 = { send: sendMock };
+    s3sim.attach(references);
     const id = new ObjectId(
       '66c000000000000000000020',
     );
@@ -235,7 +226,7 @@ describe('countDocuments S3 optimization', () => {
 
   it('loads documents for collision-prone equality lookup keys', async () => {
     const typed = client.db('s3').collection<{ value: unknown }>('typed-values');
-    (typed.store as any).s3 = { send: sendMock };
+    s3sim.attach(typed);
     const date = new Date('2025-01-02T03:04:05.000Z');
     await typed.insertMany([
       { _id: 'number', value: 7 },
@@ -296,7 +287,7 @@ describe('countDocuments S3 optimization', () => {
 
   it('applies skip after verification for narrowing index candidates', async () => {
     const typed = client.db('s3').collection<{ value: unknown }>('typed-skip');
-    (typed.store as any).s3 = { send: sendMock };
+    s3sim.attach(typed);
     await typed.insertMany([
       { _id: 'numeric-first', value: 7 },
       { _id: 'numeric-middle-false-positive', value: '7' },

@@ -18,7 +18,7 @@ describe('SengoCollection $and operator support', () => {
     s3sim = new S3BucketSimulator();
     const client = new SengoClient();
     collection = client.db('s3').collection<Recipe>('recipes');
-    (collection.store as any).s3 = { send: s3sim.handleCommand.bind(s3sim) };
+    s3sim.attach(collection);
 
     await collection.insertOne({ name: 'Ravioli', cuisine: 'Italian', rating: 5 });
     await collection.insertOne({ name: 'Risotto', cuisine: 'Italian', rating: 3 });
@@ -254,7 +254,7 @@ describe('SengoCollection $and operator support', () => {
     expect(s3sim.getDocumentAccessLog()).toHaveLength(0);
 
     const reopened = new SengoClient().db('s3').collection<Recipe>('recipes');
-    (reopened.store as any).s3 = { send: s3sim.handleCommand.bind(s3sim) };
+    s3sim.attach(reopened);
     const indexes = await reopened.listIndexes();
     expect(indexes.find(index => index.name === 'cuisine_1_rating_1')).toMatchObject({ finalFieldUnsafe: true });
     expect(indexes.find(index => index.name === 'name_1_rating_1')).not.toHaveProperty('finalFieldUnsafe');
@@ -271,7 +271,7 @@ describe('SengoCollection $and operator support', () => {
 
     await reopened.createIndex({ cuisine: 1, rating: 1 }, { finalFieldUnsafe: false });
     const reopenedAgain = new SengoClient().db('s3').collection<Recipe>('recipes');
-    (reopenedAgain.store as any).s3 = { send: s3sim.handleCommand.bind(s3sim) };
+    s3sim.attach(reopenedAgain);
     expect((await reopenedAgain.listIndexes()).find(index => index.name === 'cuisine_1_rating_1'))
       .toMatchObject({ finalFieldUnsafe: false });
   });
@@ -290,7 +290,7 @@ describe('SengoCollection $and operator support', () => {
     })).rejects.toThrow('different uniqueness');
 
     const reopened = new SengoClient().db('s3').collection<Recipe>('recipes');
-    (reopened.store as any).s3 = { send: s3sim.handleCommand.bind(s3sim) };
+    s3sim.attach(reopened);
     expect((await reopened.listIndexes()).find(index => index.name === 'cuisine_1_rating_1'))
       .toMatchObject({ unique: true, finalFieldUnsafe: true });
     await expect(reopened.insertOne({ name: 'Duplicate', cuisine: 'Italian', rating: 5 }))
@@ -394,23 +394,10 @@ describe('SengoCollection $and operator support', () => {
     s3sim.putObject(key, JSON.stringify(entry.map(([id]) => id)));
     const filter = { cuisine: { $in: ['French', 'Italian', 'Missing'] } };
 
-    let active = 0;
-    let maxActive = 0;
-    (collection.store as any).s3 = {
-      send: async (command: unknown) => {
-        if (!(command instanceof GetObjectCommand) || !command.input.Key?.includes('/data/')) {
-          return s3sim.handleCommand(command);
-        }
-        active++;
-        maxActive = Math.max(maxActive, active);
-        try {
-          await new Promise(resolve => setTimeout(resolve, 10));
-          return await s3sim.handleCommand(command);
-        } finally {
-          active--;
-        }
-      },
-    };
+    s3sim.setRequestDelay(10);
+    s3sim.trackRequests(command =>
+      command instanceof GetObjectCommand && !!command.input.Key?.includes('/data/')
+    );
     s3sim.clearLogs();
     const explain = await collection.find(filter, {
       sort: { rating: 1 }, limit: 2, explain: 'executionStats',
@@ -419,7 +406,7 @@ describe('SengoCollection $and operator support', () => {
     expect(explain.executionStats?.documentsLoaded).toBe(3);
     expect(explain.executionStats?.indexSortLimitOptimization.used).toBe(true);
     expect(s3sim.getDocumentAccessLog()).toHaveLength(3);
-    expect(maxActive).toBe(2);
+    expect(s3sim.getPeakRequests()).toBe(2);
 
     s3sim.clearLogs();
     const residual = await collection.find({ ...filter, rating: { $gte: 4 } }, {
@@ -464,14 +451,12 @@ describe('SengoCollection $and operator support', () => {
     const key = 'recipes/indices/cuisine_1_rating_1/Italian.json';
     const entry: [string, number][] = JSON.parse(s3sim.getFile(key)!);
     s3sim.putObject(key, JSON.stringify(entry.map(([id]) => id)));
-    (collection.store as any).s3 = {
-      send: async (command: unknown) => {
-        if (command instanceof GetObjectCommand && command.input.Key?.includes('/data/')) {
-          throw Object.assign(new Error('Access denied'), { name: 'AccessDenied' });
-        }
-        return s3sim.handleCommand(command);
-      },
-    };
+    s3sim.attach(collection, async (command: unknown) => {
+      if (command instanceof GetObjectCommand && command.input.Key?.includes('/data/')) {
+        throw Object.assign(new Error('Access denied'), { name: 'AccessDenied' });
+      }
+      return s3sim.send(command);
+    });
     await expect(collection.find({ cuisine: { $in: ['Italian', 'Spanish'] } }, {
       sort: { rating: 1 }, limit: 1,
     }).toArray()).rejects.toThrow('Access denied');
@@ -514,7 +499,7 @@ describe('SengoCollection $and operator support', () => {
       finalFieldUnsafe: 'true',
     }));
     const reopened = new SengoClient().db('s3').collection<Recipe>('recipes');
-    (reopened.store as any).s3 = { send: s3sim.handleCommand.bind(s3sim) };
+    s3sim.attach(reopened);
     await expect(reopened.listIndexes()).rejects.toThrow('Invalid finalFieldUnsafe metadata');
   });
 
@@ -531,30 +516,17 @@ describe('SengoCollection $and operator support', () => {
 
   it('loads ordered candidates concurrently without exceeding the minimum for residual filters', async () => {
     await collection.createIndex({ cuisine: 1, rating: 1 });
-    let active = 0;
-    let maxActive = 0;
-    (collection.store as any).s3 = {
-      send: async (command: unknown) => {
-        if (!(command instanceof GetObjectCommand) || !command.input.Key?.includes('/data/')) {
-          return s3sim.handleCommand(command);
-        }
-        active++;
-        maxActive = Math.max(maxActive, active);
-        try {
-          await new Promise(resolve => setTimeout(resolve, 10));
-          return await s3sim.handleCommand(command);
-        } finally {
-          active--;
-        }
-      },
-    };
+    s3sim.setRequestDelay(10);
+    s3sim.trackRequests(command =>
+      command instanceof GetObjectCommand && !!command.input.Key?.includes('/data/')
+    );
     s3sim.clearLogs();
     const results = await collection.find({
       cuisine: 'Italian', name: { $in: ['Pasta', 'Ravioli'] },
     }, { sort: { rating: 1 }, limit: 2 }).toArray();
     expect(results.map(recipe => recipe.name)).toEqual(['Pasta', 'Ravioli']);
     expect(s3sim.getDocumentAccessLog()).toHaveLength(3);
-    expect(maxActive).toBe(2);
+    expect(s3sim.getPeakRequests()).toBe(2);
   });
 
   it('uses index order for numeric-looking string IDs without type metadata', async () => {
@@ -639,7 +611,7 @@ describe('SengoCollection $and operator support', () => {
     expect(s3sim.getDocumentAccessLog()).toHaveLength(0);
 
     const reopened = new SengoClient().db('s3').collection<Recipe>('recipes');
-    (reopened.store as any).s3 = { send: s3sim.handleCommand.bind(s3sim) };
+    s3sim.attach(reopened);
     expect(await reopened.listIndexes()).toEqual(expect.arrayContaining([
       expect.objectContaining({ name: '_id_', idOrderingUnsafe: true }),
     ]));
@@ -660,7 +632,7 @@ describe('SengoCollection $and operator support', () => {
 
     await reopened.createIndex({ _id: 1 }, { idOrderingUnsafe: false });
     const reopenedAgain = new SengoClient().db('s3').collection<Recipe>('recipes');
-    (reopenedAgain.store as any).s3 = { send: s3sim.handleCommand.bind(s3sim) };
+    s3sim.attach(reopenedAgain);
     expect(await reopenedAgain.listIndexes()).toEqual(expect.arrayContaining([
       expect.objectContaining({ name: '_id_', idOrderingUnsafe: false }),
     ]));
@@ -679,7 +651,7 @@ describe('SengoCollection $and operator support', () => {
       name: '_id_', keys: [{ field: '_id', order: 1 }], idOrderingUnsafe: 'true',
     }));
     const reopened = new SengoClient().db('s3').collection<Recipe>('recipes');
-    (reopened.store as any).s3 = { send: s3sim.handleCommand.bind(s3sim) };
+    s3sim.attach(reopened);
     await expect(reopened.listIndexes()).rejects.toThrow('Invalid _id index metadata');
   });
 
@@ -688,7 +660,7 @@ describe('SengoCollection $and operator support', () => {
       name: '_id_', keys: [{ field: '_id', order: 1 }],
     }));
     const reopened = new SengoClient().db('s3').collection<Recipe>('recipes');
-    (reopened.store as any).s3 = { send: s3sim.handleCommand.bind(s3sim) };
+    s3sim.attach(reopened);
     expect(await reopened.listIndexes()).toEqual([{ v: 2, key: { _id: 1 }, name: '_id_' }]);
   });
 

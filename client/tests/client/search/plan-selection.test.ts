@@ -33,9 +33,7 @@ describe('persisted statistics plan selection', () => {
     simulator = new S3BucketSimulator();
     const client = new SengoClient();
     collection = client.db('s3').collection<RankedDocument>('ranked-plans');
-    (collection.store as any).s3 = {
-      send: (command: any) => simulator.handleCommand(command),
-    };
+    simulator.attach(collection);
     await collection.insertMany(documents);
     await collection.createIndex({ kind: 1 });
     await collection.createIndex({ kind: 1, score: -1 });

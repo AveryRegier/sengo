@@ -108,6 +108,18 @@ describe('S3BucketSimulator conditional operations', () => {
     expect(second.IsTruncated).toBe(false);
   });
 
+  it('orders UTF-8 keys correctly across a page boundary', () => {
+    const sim = new S3BucketSimulator({ pageSize: 1 });
+    sim.putObject('data/\u{10000}', '{}');
+    sim.putObject('data/\ue000', '{}');
+    const first = sim.listObjectsV2(new ListObjectsV2Command({ Bucket: 'bucket', Prefix: 'data/' }));
+    const second = sim.listObjectsV2(new ListObjectsV2Command({
+      Bucket: 'bucket', Prefix: 'data/', ContinuationToken: first.NextContinuationToken,
+    }));
+    expect(first.Contents.map(entry => entry.Key)).toEqual(['data/\ue000']);
+    expect(second.Contents.map(entry => entry.Key)).toEqual(['data/\u{10000}']);
+  });
+
   it('attaches to a collection and tracks delayed concurrent requests', async () => {
     const client = new SengoClient();
     const sim = new S3BucketSimulator();
@@ -135,5 +147,34 @@ describe('S3BucketSimulator conditional operations', () => {
     await Promise.all([first, second]);
     release();
     expect(sim.getActiveRequests()).toBe(0);
+  });
+
+  it('tracks only selected requests and records their order', async () => {
+    const sim = new S3BucketSimulator();
+    sim.putObject('data/a', '{}');
+    sim.setRequestDelay(5);
+    sim.trackRequests(command => command instanceof GetObjectCommand);
+    await Promise.all([
+      sim.send(new GetObjectCommand({ Bucket: 'bucket', Key: 'data/a' })),
+      sim.send(new ListObjectsV2Command({ Bucket: 'bucket', Prefix: 'data/' })),
+    ]);
+    expect(sim.getPeakRequests()).toBe(1);
+    expect(sim.getRequests().map(request => request.name)).toEqual([
+      'GetObjectCommand', 'ListObjectsV2Command',
+    ]);
+    sim.clearLogs();
+    expect(sim.getRequests()).toEqual([]);
+  });
+
+  it('accepts a custom handler when attaching a collection', async () => {
+    const client = new SengoClient();
+    const sim = new S3BucketSimulator();
+    const collection = client.db('s3').collection<{ _id: string }>('simulator-failure');
+    sim.attach(collection, async command => {
+      if (command instanceof PutObjectCommand) throw new Error('injected failure');
+      return sim.send(command);
+    });
+    await expect(collection.insertOne({ _id: 'a' })).rejects.toThrow('injected failure');
+    await client.close();
   });
 });

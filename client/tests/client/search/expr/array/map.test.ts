@@ -20,7 +20,7 @@ describe('$map query expression', () => {
     s3sim = new S3BucketSimulator();
     client = new SengoClient();
     collection = client.db('s3').collection<Batch>('map-batches');
-    (collection.store as any).s3 = { send: s3sim.handleCommand.bind(s3sim) };
+    s3sim.attach(collection);
 
     await collection.insertMany([
       { _id: 'a', category: 'sample', rank: 3, weights: [2, 4, 6] },

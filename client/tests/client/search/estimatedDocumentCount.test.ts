@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { SengoClient } from '../../../src/client/client';
 import type { SengoCollection } from '../../../src/client/collection';
 import { S3BucketSimulator } from '../../repository/s3/S3BucketSimulator';
@@ -60,14 +60,12 @@ describe('SengoCollection estimatedDocumentCount S3 optimization', () => {
   let client: SengoClient;
   let collection: SengoCollection<Garden>;
   let s3sim: S3BucketSimulator;
-  let send: ReturnType<typeof vi.fn>;
 
   beforeEach(async () => {
     s3sim = new S3BucketSimulator();
-    send = vi.fn(async (command: any) => s3sim.handleCommand(command));
     client = new SengoClient();
     collection = client.db('s3').collection<Garden>('gardens');
-    (collection.store as any).s3 = { send };
+    s3sim.attach(collection);
 
     await collection.insertMany([
       { _id: 'g1', climate: 'dry', beds: 2 },
@@ -77,7 +75,6 @@ describe('SengoCollection estimatedDocumentCount S3 optimization', () => {
     await collection.createIndex({ climate: 1 });
 
     s3sim.clearLogs();
-    send.mockClear();
   });
 
   afterEach(async () => {
@@ -89,9 +86,6 @@ describe('SengoCollection estimatedDocumentCount S3 optimization', () => {
 
     expect(s3sim.getDocumentAccessLog()).toHaveLength(0);
     expect(s3sim.getIndexAccessLog()).toHaveLength(0);
-    expect(send.mock.calls.some(([command]: any[]) =>
-      command?.constructor?.name === 'ListObjectsV2Command'
-      && command?.input?.Prefix === 'gardens/data/',
-    )).toBe(true);
+    expect(s3sim.getCollectionListRequests('gardens')).toHaveLength(1);
   });
 });

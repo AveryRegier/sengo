@@ -38,12 +38,14 @@ type RequestMetrics = {
 
 type Scenario = {
   name: string;
-  filter: Record<string, any>;
+  filter: QueryFilter;
   options?: FindOptions;
   maxDocumentGets: number;
   maxIndexReads: number;
   allowScan?: boolean;
 };
+
+type QueryFilter = Record<string, unknown>;
 
 const SEED = 0x5e60;
 const DOCUMENT_COUNT = 240;
@@ -101,34 +103,13 @@ describe('query optimizer S3 scenario contract', () => {
   let client: SengoClient;
   let collection: SengoCollection<FixtureDocument>;
   let simulator: S3BucketSimulator;
-  let requests: { name: string; prefix: string | undefined }[];
   let documents: WithId<FixtureDocument>[];
-  let activeRequests = 0;
-  let requestDelayMs = 0;
 
   beforeEach(async () => {
-    requestDelayMs = 0;
     client = new SengoClient();
     simulator = new S3BucketSimulator();
-    requests = [];
     collection = client.db('s3').collection<FixtureDocument>('optimizer-fixture');
-    (collection.store as any).s3 = {
-      send: async (command: any) => {
-        requests.push({
-          name: command.constructor.name,
-          prefix: command.input?.Prefix,
-        });
-        activeRequests++;
-        try {
-          if (requestDelayMs > 0) {
-            await new Promise(resolve => setTimeout(resolve, requestDelayMs));
-          }
-          return await simulator.handleCommand(command);
-        } finally {
-          activeRequests--;
-        }
-      },
-    };
+    simulator.attach(collection);
     documents = fixtureDocuments();
     await collection.insertMany(documents);
     await collection.createIndex({ status: 1 });
@@ -146,16 +127,11 @@ describe('query optimizer S3 scenario contract', () => {
 
   function clearRequests(): void {
     simulator.clearLogs();
-    requests = [];
-    requestDelayMs = 0;
-    activeRequests = 0;
+    simulator.setRequestDelay(0);
   }
 
   function metrics(): RequestMetrics {
-    const logs = simulator.getLogs();
-    const listRequests = requests.filter(request =>
-      request.name === 'ListObjectsV2Command'
-    );
+    const listRequests = simulator.getListObjectsLog();
     return {
       documentGets: countDocumentGets(simulator),
       indexReads:
@@ -168,10 +144,8 @@ describe('query optimizer S3 scenario contract', () => {
       collectionHeads: simulator.getDocumentHeads().length,
       indexGets: simulator.getIndexGets().length,
       indexHeads: simulator.getIndexHeads().length,
-      collectionLists: countCollectionListRequests(simulator, listRequests),
-      indexLists: listRequests.filter(request =>
-        request.prefix?.includes('/indices/')
-      ).length,
+      collectionLists: countCollectionListRequests(simulator),
+      indexLists: simulator.getIndexListRequests().length,
     };
   }
 
@@ -205,7 +179,7 @@ describe('query optimizer S3 scenario contract', () => {
   }
 
   function expected(
-    filter: Record<string, any>,
+    filter: QueryFilter,
     options: FindOptions = {},
   ): WithId<FixtureDocument>[] {
     const result = documents.filter(document =>
@@ -483,7 +457,7 @@ describe('query optimizer S3 scenario contract', () => {
     expect(result.executionStats?.documentsLoaded)
       .toBe(actualMetrics.documentGets);
     expect(result.executionStats?.stage).toBe('INDEX_LOOKUP');
-    expect(result.executionStats?.expressionStats.every((expression: any) =>
+    expect(result.executionStats?.expressionStats.every(expression =>
       ['exact', 'narrowing', 'none'].includes(expression.indexEffect?.kind) &&
       typeof expression.postLoadVerification === 'boolean'
     )).toBe(true);
@@ -905,7 +879,7 @@ describe('query optimizer S3 scenario contract', () => {
     await cursor.close();
     const afterClose = metrics();
     await new Promise(resolve => setTimeout(resolve, 10));
-    expect(activeRequests).toBe(0);
+    expect(simulator.getActiveRequests()).toBe(0);
     expect(metrics()).toEqual(afterClose);
   });
 
@@ -1069,7 +1043,7 @@ describe('query optimizer S3 scenario contract', () => {
   });
 
   it('cancels a progressively merged ordered OR without active work', async () => {
-    requestDelayMs = 2;
+    simulator.setRequestDelay(2);
     const cursor = collection.find({
       $or: [
         { region: 'north' },
@@ -1081,7 +1055,7 @@ describe('query optimizer S3 scenario contract', () => {
     await cursor.close();
     const afterClose = metrics();
     await new Promise(resolve => setTimeout(resolve, 10));
-    expect(activeRequests).toBe(0);
+    expect(simulator.getActiveRequests()).toBe(0);
     expect(metrics()).toEqual(afterClose);
   });
 
@@ -1305,7 +1279,7 @@ describe('query optimizer S3 scenario contract', () => {
   });
 
   it('drains active index and document work when an AND cursor closes', async () => {
-    requestDelayMs = 2;
+    simulator.setRequestDelay(2);
     const cursor = collection.find({ status: 'active', region: 'north' });
 
     await expect(cursor.next()).resolves.toMatchObject({
@@ -1316,12 +1290,12 @@ describe('query optimizer S3 scenario contract', () => {
     const afterClose = metrics();
     await new Promise(resolve => setTimeout(resolve, 10));
 
-    expect(activeRequests).toBe(0);
+    expect(simulator.getActiveRequests()).toBe(0);
     expect(metrics()).toEqual(afterClose);
   });
 
   it('drains active index and document work when an OR cursor closes', async () => {
-    requestDelayMs = 2;
+    simulator.setRequestDelay(2);
     const cursor = collection.find({
       $or: [{ status: 'active' }, { region: 'north' }],
     });
@@ -1331,7 +1305,7 @@ describe('query optimizer S3 scenario contract', () => {
     const afterClose = metrics();
     await new Promise(resolve => setTimeout(resolve, 10));
 
-    expect(activeRequests).toBe(0);
+    expect(simulator.getActiveRequests()).toBe(0);
     expect(metrics()).toEqual(afterClose);
   });
 });

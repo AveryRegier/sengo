@@ -4,9 +4,6 @@ import { vi, describe, it, expect, beforeEach } from 'vitest';
 import { S3BucketSimulator } from './S3BucketSimulator';
 import { toCancellableIterable } from '../../../src/util/cancellableIterator';
 import { IteratorDemand, type Skippable } from '../../../src/util/iteratorDemand';
-// S3Client is now a class with a send method (from our vi.mock above)
-// No need for mockImplementation; just use the mock as provided
-
 const opts: S3CollectionStoreOptions = { region: 'us-east-1' };
 const bucket = 'test-bucket';
 const collection = 'animals';
@@ -35,15 +32,13 @@ class MongoNetworkError extends Error {
 
 describe('S3CollectionStore', () => {
   let s3sim: S3BucketSimulator;
-  let s3Client: { send: (cmd: any) => any };
   beforeEach(() => {
     s3sim = new S3BucketSimulator();
-    s3Client = { send: s3sim.handleCommand.bind(s3sim) };
   });
 
   it('should replace (upsert) a document successfully', async () => {
     const store = new S3CollectionStore(collection, bucket, opts);
-    (store as any).s3 = s3Client;
+    s3sim.attach(store);
     const doc = { _id: 'testid', name: 'fuzzy', kind: 'cat' };
     await store.replaceOne({ _id: doc._id }, doc);
     expect(s3sim.getFile(`${collection}/data/testid.json`)).toBe(JSON.stringify(doc));
@@ -53,14 +48,14 @@ describe('S3CollectionStore', () => {
     const doc = { _id: 'abc123', name: 'fuzzy', kind: 'cat' };
     s3sim.putObject(`${collection}/data/abc123.json`, JSON.stringify(doc));
     const store = new S3CollectionStore(collection, bucket, opts);
-    (store as any).s3 = s3Client;
+    s3sim.attach(store);
     const found = await collectCandidates(store, { _id: 'abc123' });
     expect(found).toEqual([doc]);
   });
 
   it('should return [] if document not found by _id', async () => {
     const store = new S3CollectionStore(collection, bucket, opts);
-    (store as any).s3 = s3Client;
+    s3sim.attach(store);
     const found = await collectCandidates(store, { _id: 'notfound' });
     expect(found).toEqual([]);
   });
@@ -357,7 +352,7 @@ describe('S3CollectionStore', () => {
 
   it('can insert and delete a document by _id', async () => {
     const store = new S3CollectionStore(collection, bucket, opts);
-    (store as any).s3 = s3Client;
+    s3sim.attach(store);
     const doc = { _id: 'del1', foo: 123 };
     await store.replaceOne({ _id: doc._id }, doc);
     // Confirm present

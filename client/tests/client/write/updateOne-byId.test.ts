@@ -2,8 +2,7 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { SengoClient } from '../../../src';
 import Chance from 'chance';
 import { S3BucketSimulator } from '../../repository/s3/S3BucketSimulator';
-import { mockClient } from 'aws-sdk-client-mock';
-import { S3Client, PutObjectCommand, GetObjectCommand, ListObjectsV2Command, HeadObjectCommand } from '@aws-sdk/client-s3';
+import { PutObjectCommand } from '@aws-sdk/client-s3';
 
 const chance = new Chance();
 
@@ -23,32 +22,14 @@ describe('SengoClient updateOne API (memory backend)', () => {
 
 describe('SengoClient updateOne API (s3 backend)', () => {
   let bucketSim: S3BucketSimulator;
-  let s3Mock: ReturnType<typeof mockClient>;
   beforeEach(() => {
     bucketSim = new S3BucketSimulator();
-    s3Mock = mockClient(S3Client);
-    s3Mock.reset();
-    // Route mocked S3 commands to the S3BucketSimulator so it handles extraction
-    // of Key/Body/Prefix consistently (the mock library passes the Command
-    // instance, not the raw input object).
-    s3Mock.on(PutObjectCommand).callsFake((cmd) => {
-      return bucketSim.putObject(cmd as any);
-    });
-    s3Mock.on(GetObjectCommand).callsFake((cmd) => {
-      return bucketSim.getObject(cmd as any);
-    });
-    s3Mock.on(ListObjectsV2Command).callsFake((cmd) => {
-      return bucketSim.listObjectsV2(cmd as any);
-    });
-    s3Mock.on(HeadObjectCommand).callsFake((cmd) => {
-      return bucketSim.headObject(cmd as any);
-    });
   });
   it('should update a document by _id', async () => {
     const client = new SengoClient();
     const collection = client.db('s3').collection<{ _id: string; name: string; kind: string }>('animals');
+    bucketSim.attach(collection);
     const animal = { name: chance.first(), kind: chance.animal() };
-    // Use a fixed _id for mock matching
     const { insertedId } = await collection.insertOne({ ...animal, _id: 'mockid' });
     const updateResult = await collection.updateOne({ _id: 'mockid' }, { $set: { name: 'UpdatedName' } });
     expect(updateResult).toHaveProperty('matchedCount', 1);
@@ -59,6 +40,7 @@ describe('SengoClient updateOne API (s3 backend)', () => {
   it("should find a document by an indexed field after update of another field", async () => {
     const client = new SengoClient();
     const collection = client.db('s3').collection<{ _id: string; name: string; kind: string }>('animals');
+    bucketSim.attach(collection);
     await collection.createIndex('name');
     const animal = { name: 'OriginalName', kind: chance.animal() };
     const { insertedId } = await collection.insertOne({ ...animal });
@@ -85,6 +67,7 @@ describe('SengoClient updateOne API (s3 backend)', () => {
       followUpRequired: boolean;
       createdAt: string;
     }>('contacts_regression_memberid_index_update');
+    bucketSim.attach(collection);
 
     await collection.createIndex({ memberId: 1 });
 
@@ -140,6 +123,7 @@ describe('SengoClient updateOne API (s3 backend)', () => {
       followUpRequired: boolean;
       createdAt: string;
     }>('contacts_regression_memberid_conflict_window');
+    bucketSim.attach(collection);
 
     await collection.createIndex({ memberId: 1 });
 
@@ -155,26 +139,19 @@ describe('SengoClient updateOne API (s3 backend)', () => {
       createdAt: '2026-03-01T00:00:00.000Z'
     });
 
-    const originalPutObject = bucketSim.putObject.bind(bucketSim);
     let conflictCount = 0;
-    bucketSim.putObject = ((keyOrCmd: any, body?: string) => {
-      const key = typeof keyOrCmd === 'string' ? keyOrCmd : S3BucketSimulator.extractKey(keyOrCmd);
-      const resolvedBody = body !== undefined
-        ? body
-        : (typeof keyOrCmd === 'string' ? undefined : S3BucketSimulator.extractBody(keyOrCmd));
-
-      const isTargetIndex = !!key && key.includes('/indices/memberId_1/member-target.json');
-      const isAddBackWrite = resolvedBody === '["contact-1"]';
-      if (isTargetIndex && isAddBackWrite && conflictCount < 3) {
+    bucketSim.attach(collection, async command => {
+      if (command instanceof PutObjectCommand &&
+          command.input.Key?.includes('/indices/memberId_1/member-target.json') &&
+          command.input.Body === '["contact-1"]' && conflictCount < 3) {
         conflictCount += 1;
-        const err: any = new Error('ConditionalRequestConflict');
-        err.Code = 'ConditionalRequestConflict';
-        err.$metadata = { httpStatusCode: 409 };
-        throw err;
+        throw Object.assign(new Error('ConditionalRequestConflict'), {
+          Code: 'ConditionalRequestConflict',
+          $metadata: { httpStatusCode: 409 },
+        });
       }
-
-      return originalPutObject(keyOrCmd, body as any);
-    }) as any;
+      return bucketSim.send(command);
+    });
 
     await collection.updateOne(
       { _id: inserted.insertedId },

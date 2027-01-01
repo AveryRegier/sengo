@@ -20,14 +20,13 @@ describe('SengoCollection $in operator support', () => {
   let collection: SengoCollection<TestDoc>;
   let docs: WithId<TestDoc>[];
   let s3sim: S3BucketSimulator;
-  let s3Client: { send: (cmd: any) => any };
 
   beforeEach(async () => {
     s3sim = new S3BucketSimulator();
-    s3Client = { send: s3sim.handleCommand.bind(s3sim) };
+
     client = new SengoClient();
     collection = client.db('s3').collection<TestDoc>('people');
-    (collection.store as any).s3 = s3Client;
+    s3sim.attach(collection);
       // Mock S3 send method to simulate S3 behavior
     // Insert random documents
     docs = [];
@@ -140,7 +139,7 @@ describe('SengoCollection $in operator support', () => {
       name: string;
       eventDate: string;
     }>('events');
-    (events.store as any).s3 = s3Client;
+    s3sim.attach(events);
 
     await events.insertOne({ _id: '1', name: 'Past Event', eventDate: '2026-01-15' });
     await events.insertOne({ _id: '2', name: 'Today Event', eventDate: '2026-07-12' });
