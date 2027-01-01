@@ -334,8 +334,6 @@ describe('dotted and array projection compatibility', () => {
       details: { aliases: ['memo'] },
       stock: [{ warehouse: 'west', quantity: 12 }],
     }]);
-    expect(s3sim.getLogs().filter(log =>
-      log.command === 'getObject' && log.key.includes('/data/'),
-    )).toHaveLength(1);
+    expect(s3sim.getDocumentGets()).toHaveLength(1);
   });
 });

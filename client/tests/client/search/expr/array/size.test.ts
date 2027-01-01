@@ -97,8 +97,6 @@ describe('$size query expression', () => {
         appliedAt: 'postLoad',
       }),
     ]));
-    expect(s3sim.getLogs().filter(log =>
-      log.command === 'getObject' && log.key.includes('/data/'),
-    )).toHaveLength(1);
+    expect(s3sim.getDocumentGets()).toHaveLength(1);
   });
 });

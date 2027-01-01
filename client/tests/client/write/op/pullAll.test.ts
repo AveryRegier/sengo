@@ -142,9 +142,7 @@ for (const backend of ['memory', 's3'] as const) {
       expect(await collection.find({ labels: 'quick' }).toArray()).toHaveLength(1);
       expect(await collection.find({ labels: 'fresh' }).toArray()).toHaveLength(1);
       if (backend === 's3') {
-        expect(simulator.getLogs().some(
-          log => log.command === 'putObject' && log.key.includes('/indices/labels_1/'),
-        )).toBe(true);
+        expect(simulator.getIndexPuts('/indices/labels_1/').length).toBeGreaterThan(0);
       }
     });
   });

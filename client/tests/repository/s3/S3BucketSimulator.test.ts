@@ -57,10 +57,17 @@ describe('S3BucketSimulator conditional operations', () => {
 
     sim.getObject('ranked-plans/data/a.json');
     sim.getObject('ranked-plans/indices/kind_1/a.json');
+    sim.headObject('ranked-plans/data/a.json');
+    sim.deleteObject('ranked-plans/data/unused.json');
     sim.listObjectsV2('ranked-plans/data/');
 
     expect(sim.getDocumentGets()).toHaveLength(1);
+    expect(sim.getDocumentHeads()).toHaveLength(1);
+    expect(sim.getDocumentPuts()).toHaveLength(2);
+    expect(sim.getDocumentDeletes()).toHaveLength(1);
     expect(sim.getIndexEntryGets()).toHaveLength(1);
+    expect(sim.getIndexGets('/indices/kind_1/')).toHaveLength(1);
+    expect(sim.getIndexPuts('/indices/kind_1/')).toHaveLength(1);
     expect(sim.getCollectionListRequests('ranked-plans')).toHaveLength(1);
     expect(sim.getCollectionListRequests('other')).toHaveLength(0);
   });

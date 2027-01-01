@@ -132,8 +132,6 @@ describe('$ projection evaluator', () => {
     }).toArray();
 
     expect(found).toEqual([{ _id: 'stew', ratings: [91] }]);
-    expect(s3sim.getLogs().filter(log =>
-      log.command === 'getObject' && log.key.includes('/data/'),
-    )).toHaveLength(1);
+    expect(s3sim.getDocumentGets()).toHaveLength(1);
   });
 });

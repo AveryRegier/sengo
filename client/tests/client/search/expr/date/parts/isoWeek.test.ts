@@ -66,8 +66,6 @@ describe('$isoWeek query expression', () => {
 
     expect(explain.result?.map(release => release._id)).toEqual(['release-leap']);
     expect(explain.executionStats?.documentsLoaded).toBe(1);
-    expect(fixture.s3sim.getLogs().filter(log =>
-      log.command === 'getObject' && log.key.includes('/data/'),
-    )).toHaveLength(1);
+    expect(fixture.s3sim.getDocumentGets()).toHaveLength(1);
   });
 });

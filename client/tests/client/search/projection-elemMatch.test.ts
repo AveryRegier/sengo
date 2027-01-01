@@ -127,8 +127,6 @@ describe('$elemMatch projection evaluator', () => {
       cuisine: 'comfort',
       stations: [{ name: 'south', load: 20, fragile: false }],
     }]);
-    expect(s3sim.getLogs().filter(log =>
-      log.command === 'getObject' && log.key.includes('/data/'),
-    )).toHaveLength(1);
+    expect(s3sim.getDocumentGets()).toHaveLength(1);
   });
 });

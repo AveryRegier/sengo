@@ -183,8 +183,6 @@ describe('$slice projection evaluator', () => {
       cuisine: 'comfort',
       details: { aliases: ['broth'] },
     }]);
-    expect(s3sim.getLogs().filter(log =>
-      log.command === 'getObject' && log.key.includes('/data/'),
-    )).toHaveLength(1);
+    expect(s3sim.getDocumentGets()).toHaveLength(1);
   });
 });

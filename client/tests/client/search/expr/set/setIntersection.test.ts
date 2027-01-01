@@ -44,9 +44,7 @@ describe('$setIntersection query expression', () => {
     }, { sort: { rank: -1 }, limit: 1, explain: 'executionStats' });
     expect(explain.result?.map(doc => doc._id)).toEqual(['a']);
     expect(explain.executionStats?.documentsLoaded).toBe(1);
-    expect(fixture.s3sim.getLogs().filter(log =>
-      log.command === 'getObject' && log.key.includes('/data/'),
-    )).toHaveLength(1);
+    expect(fixture.s3sim.getDocumentGets()).toHaveLength(1);
   });
 
   it('rejects non-array operands', async () => {

@@ -84,9 +84,7 @@ describe('SengoCollection.deleteOne S3 integration', () => {
     const expected: DeleteResult = { acknowledged: true, deletedCount: 1 };
     expect(explain.result).toEqual(expected);
     expect(explain.writeStats).toMatchObject({ documentWrites: 1 });
-    expect(simulator.getLogs().filter(log =>
-      log.command === 'getObject' && log.key.includes('/data/'),
-    )).toHaveLength(1);
+    expect(simulator.getDocumentGets()).toHaveLength(1);
     expect(await collection.countDocuments({ state: 'archived' })).toBe(1);
   });
 });

@@ -133,11 +133,12 @@ describe('countDocuments S3 optimization', () => {
     // Assert
     expect(count).toBe(2);
 
-    const logs = s3sim.getLogs();
-    const dataFileReads = logs.filter(log => log.key.includes('/data/'));
-    expect(dataFileReads.length).toBe(0);
+    expect(s3sim.getDocumentAccesses()).toHaveLength(0);
 
-    const indexReads = logs.filter(log => log.key.includes('/indices/status_1/active.json'));
+    const indexReads = s3sim.getIndexAccesses(
+      undefined,
+      '/indices/status_1/active.json',
+    );
     expect(indexReads.length).toBeGreaterThan(0);
 
     const dataPrefixLists = sendMock.mock.calls.filter(([cmd]: any[]) => {
@@ -172,9 +173,7 @@ describe('countDocuments S3 optimization', () => {
     // Assert
     expect(count).toBe(1);
 
-    const logs = s3sim.getLogs();
-    const dataFileReads = logs.filter(log => log.key.includes('/data/'));
-    expect(dataFileReads.length).toBeGreaterThan(0);
+    expect(s3sim.getDocumentAccesses().length).toBeGreaterThan(0);
   });
 
   it('counts $in candidates from a non-unique index without loading documents', async () => {

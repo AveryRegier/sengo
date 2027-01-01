@@ -60,12 +60,9 @@ describe('positional array update performance', () => {
     );
 
     const logs = simulator.getLogs();
-    const indexGets = logs.filter(log =>
-      log.command === 'getObject' && log.key.includes('/indices/'));
-    const indexPuts = logs.filter(log =>
-      log.command === 'putObject' && log.key.includes('/indices/'));
-    const documentGets = logs.filter(log =>
-      log.command === 'getObject' && log.key.includes('/data/'));
+    const indexGets = simulator.getIndexGets();
+    const indexPuts = simulator.getIndexPuts();
+    const documentGets = simulator.getDocumentGets();
     expect(documentGets).toHaveLength(1);
     expect(indexGets).toHaveLength(1);
     expect(indexPuts.map(log => log.key)).toEqual([
@@ -125,9 +122,7 @@ describe('positional array update performance', () => {
       { arrayFilters: [{ rating: 7 }] },
     );
 
-    const indexPuts = simulator.getLogs().filter(log =>
-      log.command === 'putObject' &&
-      log.key.includes('/indices/cuisine_1_ratings_1/'));
+    const indexPuts = simulator.getIndexPuts('/indices/cuisine_1_ratings_1/');
     expect(indexPuts.map(log => log.key)).toEqual([
       'recipes/indices/cuisine_1_ratings_1/Italian.json',
     ]);
@@ -149,8 +144,7 @@ describe('positional array update performance', () => {
     );
 
     const logs = simulator.getLogs();
-    const documentGets = logs.filter(log =>
-      log.command === 'getObject' && log.key.includes('/data/'));
+    const documentGets = simulator.getDocumentGets();
     expect(result).toMatchObject({ matchedCount: 1, modifiedCount: 1 });
     expect(documentGets).toHaveLength(1);
   });
@@ -171,8 +165,7 @@ describe('positional array update performance', () => {
       { arrayFilters: [{ rating: { $gte: 10 } }] },
     );
 
-    const documentGets = simulator.getLogs().filter(log =>
-      log.command === 'getObject' && log.key.includes('/data/'));
+    const documentGets = simulator.getDocumentGets();
     expect(result).toMatchObject({ matchedCount: 12, modifiedCount: 2 });
     expect(documentGets).toHaveLength(2);
   });
@@ -193,8 +186,7 @@ describe('positional array update performance', () => {
       { arrayFilters: [{ rating: { $gte: 100 } }] },
     );
 
-    const documentGets = simulator.getLogs().filter(log =>
-      log.command === 'getObject' && log.key.includes('/data/'));
+    const documentGets = simulator.getDocumentGets();
     expect(result).toMatchObject({ matchedCount: 12, modifiedCount: 0 });
     expect(documentGets).toHaveLength(0);
   });
@@ -216,8 +208,7 @@ describe('positional array update performance', () => {
       { arrayFilters: [{ rating: { $gte: 10 } }] },
     );
 
-    const documentGets = simulator.getLogs().filter(log =>
-      log.command === 'getObject' && log.key.includes('/data/'));
+    const documentGets = simulator.getDocumentGets();
     expect(result).toMatchObject({ matchedCount: 12, modifiedCount: 2 });
     expect(documentGets).toHaveLength(12);
   });
@@ -238,8 +229,7 @@ describe('positional array update performance', () => {
       { arrayFilters: [{ rating: { $gte: 10 } }] },
     );
 
-    const documentGets = simulator.getLogs().filter(log =>
-      log.command === 'getObject' && log.key.includes('/data/'));
+    const documentGets = simulator.getDocumentGets();
     expect(result).toMatchObject({ matchedCount: 12, modifiedCount: 2 });
     expect(documentGets).toHaveLength(12);
   });

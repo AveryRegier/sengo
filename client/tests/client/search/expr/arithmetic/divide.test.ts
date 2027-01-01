@@ -64,9 +64,7 @@ describe('$divide query expression', () => {
         appliedAt: 'postLoad',
       }),
     ]));
-    expect(fixture.s3sim.getLogs().filter(log =>
-      log.command === 'getObject' && log.key.includes('/data/'),
-    )).toHaveLength(1);
+    expect(fixture.s3sim.getDocumentGets()).toHaveLength(1);
   });
 
   it.each([

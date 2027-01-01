@@ -139,9 +139,7 @@ for (const backend of ['memory', 's3'] as const) {
         writeStats: { documentWrites: 2 },
       });
       if (backend === 's3') {
-        expect(simulator.getLogs().some(
-          log => log.command === 'putObject' && log.key.includes('/indices/jobs_1/'),
-        )).toBe(true);
+        expect(simulator.getIndexPuts('/indices/jobs_1/').length).toBeGreaterThan(0);
       }
       expect(await collection.find({ jobs: 'first' }).toArray()).toHaveLength(2);
     });

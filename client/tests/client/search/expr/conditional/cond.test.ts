@@ -154,8 +154,6 @@ describe('$cond query expression', () => {
     }).toArray();
 
     expect(found.map(order => order._id)).toEqual(['b']);
-    expect(fixture.s3sim.getLogs().filter(log =>
-      log.command === 'getObject' && log.key.includes('/data/'),
-    )).toHaveLength(2);
+    expect(fixture.s3sim.getDocumentGets()).toHaveLength(2);
   });
 });

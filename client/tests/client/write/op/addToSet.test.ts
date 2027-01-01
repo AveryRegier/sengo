@@ -174,9 +174,7 @@ for (const backend of ['memory', 's3'] as const) {
       expect(await collection.find({ tags: 'seasonal' }).toArray()).toHaveLength(2);
 
       if (backend === 's3') {
-        const indexWrites = simulator.getLogs().filter(
-          log => log.command === 'putObject' && log.key.includes('/indices/tags_1/'),
-        );
+        const indexWrites = simulator.getIndexPuts('/indices/tags_1/');
         expect(indexWrites.length).toBeGreaterThan(0);
       }
     });

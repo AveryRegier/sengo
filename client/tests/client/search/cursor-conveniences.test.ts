@@ -28,8 +28,7 @@ describe('Cursor conveniences', () => {
   let collection: SengoCollection<Recipe>;
 
   const names = (docs: WithId<Recipe>[]) => docs.map(doc => doc.name);
-  const documentFetches = (logs: any[]) =>
-    logs.filter(log => log.command === 'getObject' && log.key.includes('/data/'));
+  const documentFetches = () => s3sim.getDocumentGets();
 
   beforeEach(async () => {
     s3sim = new S3BucketSimulator();
@@ -66,7 +65,7 @@ describe('Cursor conveniences', () => {
       expect(s3sim.getLogs()).toEqual([]);
       expect(names(await cloned.toArray())).toEqual(['Ramen', 'Risotto']);
       expect(names(await source.toArray())).toEqual(['Ramen', 'Risotto']);
-      expect(documentFetches(s3sim.getLogs())).toHaveLength(4);
+      expect(documentFetches()).toHaveLength(4);
     });
 
     it('does not copy the source position or buffered documents', async () => {
@@ -101,7 +100,7 @@ describe('Cursor conveniences', () => {
       expect(cursor.rewind()).toBeUndefined();
       expect(cursor.bufferedCount()).toBe(0);
       expect(names(await cursor.toArray())).toEqual(['Gyoza', 'Ramen']);
-      expect(documentFetches(s3sim.getLogs())).toHaveLength(4);
+      expect(documentFetches()).toHaveLength(4);
     });
 
     it('restarts exhausted and explicitly closed cursors', async () => {
@@ -172,7 +171,7 @@ describe('Cursor conveniences', () => {
         streamed.push(doc.name);
       }
       expect(streamed).toEqual(['Gyoza', 'Ramen']);
-      expect(documentFetches(s3sim.getLogs())).toHaveLength(2);
+      expect(documentFetches()).toHaveLength(2);
     });
   });
 
@@ -248,7 +247,7 @@ describe('Cursor conveniences', () => {
         .toArray();
 
       expect(names(result)).toEqual(['Gyoza', 'Ramen']);
-      expect(documentFetches(s3sim.getLogs())).toHaveLength(2);
+      expect(documentFetches()).toHaveLength(2);
     });
   });
 
@@ -304,7 +303,7 @@ describe('Cursor conveniences', () => {
       expect(explanation.executionStats?.documentsLoaded).toBe(2);
       expect(cursor.bufferedCount()).toBe(0);
       expect(names(await cursor.toArray())).toEqual(['Gyoza', 'Ramen']);
-      expect(documentFetches(s3sim.getLogs())).toHaveLength(4);
+      expect(documentFetches()).toHaveLength(4);
     });
 
     it('supports each explicit verbosity while preserving cursor position', async () => {

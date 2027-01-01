@@ -123,8 +123,6 @@ describe('$mergeObjects query expression', () => {
 
     expect(explain.result?.map(profile => profile._id)).toEqual(['a']);
     expect(explain.executionStats?.documentsLoaded).toBe(1);
-    expect(s3sim.getLogs().filter(log =>
-      log.command === 'getObject' && log.key.includes('/data/'),
-    )).toHaveLength(1);
+    expect(s3sim.getDocumentGets()).toHaveLength(1);
   });
 });

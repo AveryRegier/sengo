@@ -254,9 +254,7 @@ describe('$regex query operator', () => {
         appliedAt: 'postLoad',
       }),
     ]));
-    const documentGets = s3sim.getLogs().filter(log =>
-      log.command === 'getObject' && log.key.includes('/data/'),
-    );
+    const documentGets = s3sim.getDocumentGets();
     expect(documentGets.length).toBeGreaterThan(0);
     expect(documentGets.length).toBeLessThanOrEqual(3);
   });
@@ -312,9 +310,7 @@ describe('$regex query operator', () => {
         appliedAt: 'index',
       }),
     ]));
-    const documentGets = s3sim.getLogs().filter(log =>
-      log.command === 'getObject' && log.key.includes('/data/'),
-    );
+    const documentGets = s3sim.getDocumentGets();
     expect(documentGets).toHaveLength(2);
   });
 
@@ -340,9 +336,7 @@ describe('$regex query operator', () => {
         appliedAt: 'index',
       }),
     ]));
-    const documentGets = s3sim.getLogs().filter(log =>
-      log.command === 'getObject' && log.key.includes('/data/'),
-    );
+    const documentGets = s3sim.getDocumentGets();
     expect(documentGets).toHaveLength(1);
   });
 
@@ -353,9 +347,7 @@ describe('$regex query operator', () => {
     const count = await collection.countDocuments({ sku: /^abc/i });
 
     expect(count).toBe(4);
-    const documentGets = s3sim.getLogs().filter(log =>
-      log.command === 'getObject' && log.key.includes('/data/'),
-    );
+    const documentGets = s3sim.getDocumentGets();
     expect(documentGets).toHaveLength(4);
   });
 
@@ -372,9 +364,7 @@ describe('$regex query operator', () => {
     ).toArray();
 
     expect(result.map(recipe => recipe._id)).toEqual(['foxtrot', 'golf', 'hotel']);
-    const documentGets = s3sim.getLogs().filter(log =>
-      log.command === 'getObject' && log.key.includes('/data/'),
-    );
+    const documentGets = s3sim.getDocumentGets();
     expect(documentGets).toHaveLength(3);
 
     s3sim.clearLogs();
@@ -383,9 +373,7 @@ describe('$regex query operator', () => {
       title: { $regex: '^[amn]', $options: 'i' },
     });
     expect(count).toBe(3);
-    expect(s3sim.getLogs().filter(log =>
-      log.command === 'getObject' && log.key.includes('/data/'),
-    )).toHaveLength(0);
+    expect(s3sim.getDocumentGets()).toHaveLength(0);
   });
 
   it('uses regular expression indexes on memory collections', async () => {
@@ -432,9 +420,7 @@ describe('$regex query operator', () => {
       }),
     ]));
     expect(count).toBe(2);
-    const documentGets = s3sim.getLogs().filter(log =>
-      log.command === 'getObject' && log.key.includes('/data/'),
-    );
+    const documentGets = s3sim.getDocumentGets();
     expect(documentGets).toHaveLength(4);
   });
 });

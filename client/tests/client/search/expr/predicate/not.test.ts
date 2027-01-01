@@ -68,8 +68,6 @@ describe('$not query operator', () => {
     }, { sort: { weight: 1 }, limit: 1 }).toArray();
 
     expect(shipments.map(shipment => shipment._id)).toEqual(['n5']);
-    expect(fixture.s3sim.getLogs().filter(log =>
-      log.command === 'getObject' && log.key.includes('/data/'),
-    )).toHaveLength(2);
+    expect(fixture.s3sim.getDocumentGets()).toHaveLength(2);
   });
 });

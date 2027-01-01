@@ -52,9 +52,7 @@ describe('SengoCollection $all operator support', () => {
     expect(found.map(d => d._id.toString()).sort()).toEqual(['r1', 'r2']);
 
     const logs = s3sim.getLogs();
-    const documentFetches = logs.filter(log =>
-      log.command === 'getObject' && log.key.includes('/data/')
-    );
+    const documentFetches = s3sim.getDocumentGets();
     expect(documentFetches.length).toBeLessThanOrEqual(4);
   });
 
@@ -225,9 +223,7 @@ describe('SengoCollection $all operator support', () => {
     expect(found[0].name).toBe('Panzanella');
 
     const logs = s3sim.getLogs();
-    const documentFetches = logs.filter(log =>
-      log.command === 'getObject' && log.key.includes('/data/')
-    );
+    const documentFetches = s3sim.getDocumentGets();
     expect(documentFetches.length).toBeLessThanOrEqual(4);
   });
 
@@ -276,8 +272,6 @@ describe('SengoCollection $all operator support', () => {
         appliedAt: 'postLoad',
       }),
     ]));
-    expect(s3sim.getLogs().filter(log =>
-      log.command === 'getObject' && log.key.includes('/data/'),
-    )).toHaveLength(2);
+    expect(s3sim.getDocumentGets()).toHaveLength(2);
   });
 });

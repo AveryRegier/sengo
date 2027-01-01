@@ -80,8 +80,7 @@ describe('S3 collection listing pagination', () => {
       done: false,
       value: { _id: 'a' },
     });
-    const dataGets = simulator.getLogs().filter(log =>
-      log.command === 'getObject' && log.key.includes('/data/'));
+    const dataGets = simulator.getDocumentGets();
     expect(dataGets).toHaveLength(1);
     await candidates.cancel();
   });
@@ -108,10 +107,10 @@ describe('S3 collection listing pagination', () => {
     await candidates[Symbol.asyncIterator]().next();
     await candidates.cancel();
 
-    const indexGets = simulator.getLogs().filter(log =>
-      (log.command === 'getObject' || log.command === 'headObject') &&
-      log.key.includes('/indices/status_1/'));
-    expect(indexGets).toHaveLength(1);
+    expect(
+      simulator.getIndexGets('/indices/status_1/').length +
+      simulator.getIndexHeads('/indices/status_1/').length,
+    ).toBe(1);
   });
 
   it('streams single-key $in entries in requested sort order', async () => {
@@ -140,11 +139,11 @@ describe('S3 collection listing pagination', () => {
     });
     await candidates.cancel();
 
-    const indexAccesses = simulator.getLogs().filter(log =>
-      (log.command === 'getObject' || log.command === 'headObject') &&
-      log.key.includes('/indices/status_1/'));
-    const dataAccesses = simulator.getLogs().filter(log =>
-      log.command === 'getObject' && log.key.includes('/data/'));
+    const indexAccesses = [
+      ...simulator.getIndexGets('/indices/status_1/'),
+      ...simulator.getIndexHeads('/indices/status_1/'),
+    ];
+    const dataAccesses = simulator.getDocumentGets();
     expect(indexAccesses).toHaveLength(1);
     expect(indexAccesses[0].key).toContain('/alpha.json');
     expect(dataAccesses).toHaveLength(1);
@@ -160,13 +159,11 @@ describe('S3 collection listing pagination', () => {
       value: { _id: 'high', status: 'zulu' },
     });
     await descending.cancel();
-    expect(simulator.getLogs().filter(log =>
-      (log.command === 'getObject' || log.command === 'headObject') &&
-      log.key.includes('/indices/status_1/')
-    )).toHaveLength(1);
-    expect(simulator.getLogs().filter(log =>
-      log.command === 'getObject' && log.key.includes('/data/')
-    )).toHaveLength(1);
+    expect(
+      simulator.getIndexGets('/indices/status_1/').length +
+      simulator.getIndexHeads('/indices/status_1/').length,
+    ).toBe(1);
+    expect(simulator.getDocumentGets()).toHaveLength(1);
   });
 
   it('stops paginated key loading when a scan limit is satisfied', async () => {

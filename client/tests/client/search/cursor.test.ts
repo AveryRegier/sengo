@@ -23,8 +23,7 @@ describe('Cursor contract', () => {
   let collection: SengoCollection<Recipe>;
 
   const names = (docs: WithId<Recipe>[]) => docs.map(doc => doc.name);
-  const documentFetches = (logs: any[]) =>
-    logs.filter(log => log.command === 'getObject' && log.key.includes('/data/'));
+  const documentFetches = () => s3sim.getDocumentGets();
 
   beforeEach(async () => {
     s3sim = new S3BucketSimulator();
@@ -203,7 +202,7 @@ describe('Cursor contract', () => {
         .toArray();
 
       expect(result).toEqual([{ name: 'Gyoza' }, { name: 'Ramen' }]);
-      expect(documentFetches(s3sim.getLogs())).toHaveLength(2);
+      expect(documentFetches()).toHaveLength(2);
     });
 
     it('excludes requested fields while retaining the other fields', async () => {
@@ -229,7 +228,7 @@ describe('Cursor contract', () => {
         .project<Pick<Recipe, 'name'>>(specification);
       expect(s3sim.getLogs()).toEqual([]);
       const methodResult = await methodCursor.toArray();
-      const methodDocumentFetches = documentFetches(s3sim.getLogs()).length;
+      const methodDocumentFetches = documentFetches().length;
 
       s3sim.clearLogs();
       const optionCursor = collection.find({}, {
@@ -239,7 +238,7 @@ describe('Cursor contract', () => {
       });
       expect(s3sim.getLogs()).toEqual([]);
       const optionResult = await optionCursor.toArray();
-      const optionDocumentFetches = documentFetches(s3sim.getLogs()).length;
+      const optionDocumentFetches = documentFetches().length;
 
       expect(optionResult).toEqual(methodResult);
       expect(optionDocumentFetches).toBe(methodDocumentFetches);
@@ -486,7 +485,7 @@ describe('Cursor contract', () => {
         .limit(2);
       expect(s3sim.getLogs()).toEqual([]);
       const methodResult = await methodCursor.toArray();
-      const methodDocumentFetches = documentFetches(s3sim.getLogs()).length;
+      const methodDocumentFetches = documentFetches().length;
 
       s3sim.clearLogs();
       const optionCursor = collection.find({}, {
@@ -496,7 +495,7 @@ describe('Cursor contract', () => {
       });
       expect(s3sim.getLogs()).toEqual([]);
       const optionResult = await optionCursor.toArray();
-      const optionDocumentFetches = documentFetches(s3sim.getLogs()).length;
+      const optionDocumentFetches = documentFetches().length;
 
       expect(optionResult).toEqual(methodResult);
       expect(optionDocumentFetches).toBe(methodDocumentFetches);
@@ -560,7 +559,7 @@ describe('Cursor contract', () => {
       const rest = await cursor.toArray();
 
       expect([...seen, ...names(rest)]).toEqual(NATURAL_NAMES);
-      const docGets = documentFetches(s3sim.getLogs());
+      const docGets = documentFetches();
       expect(docGets.length).toBe(5);
     });
 
@@ -569,7 +568,7 @@ describe('Cursor contract', () => {
       const mapped = cursor.map(doc => doc.name);
       expect(await mapped.toArray()).toEqual(NATURAL_NAMES);
 
-      const docGets = documentFetches(s3sim.getLogs());
+      const docGets = documentFetches();
       expect(docGets.length).toBe(5);
     });
   });

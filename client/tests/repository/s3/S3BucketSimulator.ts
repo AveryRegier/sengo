@@ -281,10 +281,33 @@ export class S3BucketSimulator {
     );
   }
 
-  getIndexAccesses(command?: string) {
+  getIndexAccesses(command?: string, keySegment?: string) {
     return this.indexAccessLog.filter(entry =>
+      (!command || entry.command === command) &&
+      (!keySegment || entry.key.includes(keySegment))
+    );
+  }
+
+  getAccesses(command?: string) {
+    return [...this.indexAccessLog, ...this.documentAccessLog].filter(entry =>
       !command || entry.command === command
     );
+  }
+
+  getGets() {
+    return this.getAccesses('getObject');
+  }
+
+  getPuts() {
+    return this.getAccesses('putObject');
+  }
+
+  getHeads() {
+    return this.getAccesses('headObject');
+  }
+
+  getDeletes() {
+    return this.getAccesses('deleteObject');
   }
 
   getDocumentGets() {
@@ -295,12 +318,28 @@ export class S3BucketSimulator {
     return this.getDocumentAccesses('headObject');
   }
 
-  getIndexGets() {
-    return this.getIndexAccesses('getObject');
+  getDocumentPuts() {
+    return this.getDocumentAccesses('putObject');
   }
 
-  getIndexHeads() {
-    return this.getIndexAccesses('headObject');
+  getDocumentDeletes() {
+    return this.getDocumentAccesses('deleteObject');
+  }
+
+  getIndexGets(keySegment?: string) {
+    return this.getIndexAccesses('getObject', keySegment);
+  }
+
+  getIndexHeads(keySegment?: string) {
+    return this.getIndexAccesses('headObject', keySegment);
+  }
+
+  getIndexPuts(keySegment?: string) {
+    return this.getIndexAccesses('putObject', keySegment);
+  }
+
+  getIndexDeletes() {
+    return this.getIndexAccesses('deleteObject');
   }
 
   getIndexEntryGets() {

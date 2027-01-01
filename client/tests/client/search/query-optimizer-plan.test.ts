@@ -162,8 +162,8 @@ describe('query optimizer S3 scenario contract', () => {
         simulator.getIndexGets().length +
         simulator.getIndexHeads().length,
       listReads: listRequests.length,
-      getObjects: logs.filter(log => log.command === 'getObject').length,
-      headObjects: logs.filter(log => log.command === 'headObject').length,
+      getObjects: simulator.getGets().length,
+      headObjects: simulator.getHeads().length,
       collectionGets: simulator.getDocumentGets().length,
       collectionHeads: simulator.getDocumentHeads().length,
       indexGets: simulator.getIndexGets().length,

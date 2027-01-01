@@ -138,7 +138,7 @@ for (const backend of ['memory', 's3'] as const) {
       expect(explain).toMatchObject({ result: { matchedCount: 2, modifiedCount: 2 }, writeStats: { documentWrites: 2 } });
       expect(await collection.find({ count: 2 }).toArray()).toHaveLength(2);
       if (backend === 's3') {
-        expect(simulator.getLogs().some(log => log.command === 'putObject' && log.key.includes('/indices/'))).toBe(true);
+        expect(simulator.getIndexPuts().length).toBeGreaterThan(0);
       }
     });
 

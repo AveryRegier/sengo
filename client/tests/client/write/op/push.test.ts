@@ -105,9 +105,7 @@ for (const backend of ['memory', 's3'] as const) {
       });
       expect(await collection.find({ tags: 'fresh' }).toArray()).toHaveLength(2);
       if (backend === 's3') {
-        expect(simulator.getLogs().some(
-          log => log.command === 'putObject' && log.key.includes('/indices/tags_1/'),
-        )).toBe(true);
+        expect(simulator.getIndexPuts('/indices/tags_1/').length).toBeGreaterThan(0);
       }
     });
   });

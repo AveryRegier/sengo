@@ -52,8 +52,8 @@ describe('SengoCollection with compound index', () => {
 
     // Validate only necessary documents were loaded
     const logs = s3sim.getLogs();
-    const indexAccesses = logs.filter(log => log.command === 'headObject' && log.key.includes('/indices/'));
-    const documentGets = logs.filter(log => log.command === 'getObject' && log.key.includes('/data/'));
+    const indexAccesses = s3sim.getIndexHeads();
+    const documentGets = s3sim.getDocumentGets();
 
     // Should use the compound index
     expect(indexAccesses.length).toBeGreaterThan(0);
@@ -74,7 +74,7 @@ describe('SengoCollection with compound index', () => {
 
     // Validate only necessary documents were loaded
     const logs = s3sim.getLogs();
-    const documentGets = logs.filter(log => log.command === 'getObject' && log.key.includes('/data/'));
+    const documentGets = s3sim.getDocumentGets();
 
     // Should only load 3 documents from S3 (the matching ones)
     expect(documentGets.length).toBe(3);
@@ -92,8 +92,8 @@ describe('SengoCollection with compound index', () => {
 
     // Validate only one document was loaded
     const logs = s3sim.getLogs();
-    const indexAccesses = logs.filter(log => log.command === 'headObject' && log.key.includes('/indices/'));
-    const documentGets = logs.filter(log => log.command === 'getObject' && log.key.includes('/data/'));
+    const indexAccesses = s3sim.getIndexHeads();
+    const documentGets = s3sim.getDocumentGets();
 
     // Should use the compound index
     expect(indexAccesses.length).toBeGreaterThan(0);
@@ -112,7 +112,7 @@ describe('SengoCollection with compound index', () => {
 
     // Validate no documents were loaded (only index was checked)
     const logs = s3sim.getLogs();
-    const documentGets = logs.filter(log => log.command === 'getObject' && log.key.includes('/data/'));
+    const documentGets = s3sim.getDocumentGets();
 
     // Should not load any documents from S3
     expect(documentGets.length).toBe(0);
@@ -129,7 +129,7 @@ describe('SengoCollection with compound index', () => {
 
     // Validate only necessary documents were loaded
     const logs = s3sim.getLogs();
-    const documentGets = logs.filter(log => log.command === 'getObject' && log.key.includes('/data/'));
+    const documentGets = s3sim.getDocumentGets();
 
     // Should only load 2 documents from S3
     expect(documentGets.length).toBe(2);
@@ -147,7 +147,7 @@ describe('SengoCollection with compound index', () => {
 
     // Validate only one document was loaded
     const logs = s3sim.getLogs();
-    const documentGets = logs.filter(log => log.command === 'getObject' && log.key.includes('/data/'));
+    const documentGets = s3sim.getDocumentGets();
 
     // Should only load 1 document from S3
     expect(documentGets.length).toBe(1);
@@ -182,7 +182,7 @@ describe('SengoCollection with compound index', () => {
     expect(indexAccesses.some(log => log.key.includes('category_1_priority_1'))).toBe(true);
 
     // Should only load 3 documents from S3
-    const documentGets = logs.filter(log => log.command === 'getObject' && log.key.includes('/data/'));
+    const documentGets = s3sim.getDocumentGets();
     expect(documentGets.length).toBe(3);
   });
 });

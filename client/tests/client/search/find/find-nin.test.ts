@@ -126,8 +126,6 @@ describe('$nin S3 index integration', () => {
     ).toArray();
 
     expect(result.map(doc => doc._id)).toEqual(['missing', 'low']);
-    expect(s3sim.getLogs().filter(log =>
-      log.command === 'getObject' && log.key.includes('/data/'),
-    )).toHaveLength(2);
+    expect(s3sim.getDocumentGets()).toHaveLength(2);
   });
 });

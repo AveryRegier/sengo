@@ -203,9 +203,7 @@ for (const backend of ['memory', 's3'] as const) {
         writeStats: { documentWrites: 2 },
       });
       if (backend === 's3') {
-        expect(simulator.getLogs().some(
-          log => log.command === 'putObject' && log.key.includes('/indices/entries_1/'),
-        )).toBe(true);
+        expect(simulator.getIndexPuts('/indices/entries_1/').length).toBeGreaterThan(0);
       }
       expect(await collection.find({ entries: 0 }).toArray()).toHaveLength(2);
     });

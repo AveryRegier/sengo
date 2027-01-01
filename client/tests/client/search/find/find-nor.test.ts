@@ -87,12 +87,12 @@ describe('$nor query operator', () => {
       { sort: { rating: 1 }, limit: 1 },
     ).toArray();
     expect(found.map(doc => doc._id)).toEqual(['soup']);
-    expect(s3sim.getLogs().filter(log => log.command === 'getObject' && log.key.includes('/data/'))).toHaveLength(1);
-    expect(s3sim.getLogs().filter(log => log.command === 'headObject' && log.key.includes('/indices/'))).toHaveLength(2);
+    expect(s3sim.getDocumentGets()).toHaveLength(1);
+    expect(s3sim.getIndexHeads()).toHaveLength(2);
     s3sim.clearLogs();
     expect(await collection.countDocuments({ cuisine: 'Italian' })).toBe(3);
-    expect(s3sim.getLogs().filter(log => log.command === 'getObject' && log.key.includes('/data/'))).toHaveLength(0);
-    expect(s3sim.getLogs().filter(log => log.command === 'headObject' && log.key.includes('/indices/'))).toHaveLength(1);
+    expect(s3sim.getDocumentGets()).toHaveLength(0);
+    expect(s3sim.getIndexHeads()).toHaveLength(1);
   });
 
   it('scans negated inequality and applies remaining clauses before limiting', async () => {
@@ -110,12 +110,12 @@ describe('$nor query operator', () => {
       }),
       expect.objectContaining({ field: 'cuisine', operator: '$ne', appliedAt: 'postLoad' }),
     ]));
-    expect(s3sim.getLogs().filter(log => log.command === 'getObject' && log.key.includes('/data/'))).toHaveLength(5);
-    expect(s3sim.getLogs().filter(log => log.command === 'headObject' && log.key.includes('/indices/'))).toHaveLength(0);
+    expect(s3sim.getDocumentGets()).toHaveLength(5);
+    expect(s3sim.getIndexHeads()).toHaveLength(0);
 
     s3sim.clearLogs();
     expect(await collection.countDocuments(query)).toBe(2);
-    expect(s3sim.getLogs().filter(log => log.command === 'getObject' && log.key.includes('/data/'))).toHaveLength(5);
+    expect(s3sim.getDocumentGets()).toHaveLength(5);
 
     const reopened = new SengoClient().db('s3').collection<Recipe>('recipes');
     (reopened.store as any).s3 = { send: s3sim.handleCommand.bind(s3sim) };
@@ -123,8 +123,8 @@ describe('$nor query operator', () => {
     s3sim.clearLogs();
     const cold = await reopened.find(query, { sort: { rating: 1 }, limit: 1 }).toArray();
     expect(cold.map(doc => doc._id)).toEqual(['soup']);
-    expect(s3sim.getLogs().filter(log => log.command === 'getObject' && log.key.includes('/indices/'))).toHaveLength(0);
-    expect(s3sim.getLogs().filter(log => log.command === 'getObject' && log.key.includes('/data/'))).toHaveLength(5);
+    expect(s3sim.getIndexGets()).toHaveLength(0);
+    expect(s3sim.getDocumentGets()).toHaveLength(5);
   });
 
   it('retains the original filter for equality index collisions and does not narrow complex clauses', async () => {
@@ -168,7 +168,7 @@ describe('$nor query operator', () => {
     expect(result.result?.map(doc => doc._id)).toEqual(['pasta']);
     expect(result.executionStats?.stage).toBe('ID_LOOKUP');
     expect(result.executionStats?.documentsLoaded).toBe(1);
-    expect(s3sim.getLogs().filter(log => log.command === 'getObject' && log.key.includes('/data/'))).toHaveLength(1);
+    expect(s3sim.getDocumentGets()).toHaveLength(1);
   });
 
   it('works on memory collections and does not optimize empty equality keys', async () => {

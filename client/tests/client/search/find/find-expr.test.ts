@@ -89,9 +89,7 @@ describe('SengoCollection $expr query operator', () => {
       .toArray();
 
     expect(found.map(recipe => recipe._id)).toEqual(['r1', 'r5']);
-    expect(s3sim.getLogs().filter(log =>
-      log.command === 'getObject' && log.key.includes('/data/'),
-    )).toHaveLength(5);
+    expect(s3sim.getDocumentGets()).toHaveLength(5);
   });
 
   it('evaluates conditional arithmetic expressions with sort and limit', async () => {
@@ -167,9 +165,7 @@ describe('SengoCollection $expr query operator', () => {
         appliedAt: 'postLoad',
       }),
     ]));
-    expect(s3sim.getLogs().filter(log =>
-      log.command === 'getObject' && log.key.includes('/data/'),
-    )).toHaveLength(1);
+    expect(s3sim.getDocumentGets()).toHaveLength(1);
   });
 
   it.each([

@@ -47,9 +47,7 @@ describe('$multiply query expression', () => {
 
     expect(explain.result?.map(batch => batch._id)).toEqual(['batch-b']);
     expect(explain.executionStats?.documentsLoaded).toBe(1);
-    expect(fixture.s3sim.getLogs().filter(log =>
-      log.command === 'getObject' && log.key.includes('/data/'),
-    )).toHaveLength(1);
+    expect(fixture.s3sim.getDocumentGets()).toHaveLength(1);
   });
 
   it('uses one as the identity and rejects non-numeric operands', async () => {

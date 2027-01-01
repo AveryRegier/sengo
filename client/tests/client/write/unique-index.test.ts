@@ -301,8 +301,8 @@ describe('unique indexes', () => {
 
     const firstWriteCommands = send.mock.calls.map(([command]) => command.constructor.name);
     expect(firstWriteCommands).not.toContain('ListObjectsV2Command');
-    expect(simulator.getLogs().some(log => log.key.includes('/data/') && log.command === 'getObject')).toBe(false);
-    expect(simulator.getLogs().some(log => log.key.startsWith(indexEntryPrefix))).toBe(true);
+    expect(simulator.getDocumentGets()).toHaveLength(0);
+    expect(simulator.getIndexAccesses(undefined, indexEntryPrefix).length).toBeGreaterThan(0);
 
     send.mockClear();
     simulator.clearLogs();
@@ -385,11 +385,10 @@ describe('unique indexes', () => {
     const commands = send.mock.calls.map(([command]) => command.constructor.name);
     expect(commands).not.toContain('ListObjectsV2Command');
     expect(simulator.getLogs().some(log => log.command === 'listObjectsV2')).toBe(false);
-    expect(simulator.getLogs().filter(log =>
-      log.command === 'getObject' && log.key.includes('/data/'),
-    )).toHaveLength(1);
-    expect(simulator.getLogs().filter(log =>
-      log.key.startsWith('unique-sort-limit-accounts/indices/tenant_1_handle_1/'),
+    expect(simulator.getDocumentGets()).toHaveLength(1);
+    expect(simulator.getIndexAccesses(
+      undefined,
+      'unique-sort-limit-accounts/indices/tenant_1_handle_1/',
     )).toHaveLength(1);
   });
 

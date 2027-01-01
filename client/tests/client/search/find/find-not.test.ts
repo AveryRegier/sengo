@@ -56,12 +56,12 @@ describe('$not query operator', () => {
 
     const baseline = await indexed.find({ code: { $eq: 7 } }, { explain: 'executionStats' });
     expect(baseline.executionStats?.stage).toBe('INDEX_LOOKUP');
-    expect(s3sim.getLogs().filter(log => log.command === 'getObject' && log.key.includes('/data/'))).toHaveLength(3);
-    expect(s3sim.getLogs().filter(log => log.command === 'headObject' && log.key.includes('/indices/code_1/'))).toHaveLength(1);
+    expect(s3sim.getDocumentGets()).toHaveLength(3);
+    expect(s3sim.getIndexHeads('/indices/code_1/')).toHaveLength(1);
 
     s3sim.clearLogs();
     expect(await indexed.countDocuments({ code: { $eq: 7 } })).toBe(2);
-    expect(s3sim.getLogs().filter(log => log.command === 'getObject' && log.key.includes('/data/'))).toHaveLength(3);
+    expect(s3sim.getDocumentGets()).toHaveLength(3);
 
     s3sim.clearLogs();
     const explain = await indexed.find(
@@ -77,12 +77,12 @@ describe('$not query operator', () => {
         note: 'field filtered after load',
       }),
     ]));
-    expect(s3sim.getLogs().filter(log => log.command === 'getObject' && log.key.includes('/data/'))).toHaveLength(5);
-    expect(s3sim.getLogs().filter(log => log.command === 'headObject' && log.key.includes('/indices/code_1/'))).toHaveLength(0);
+    expect(s3sim.getDocumentGets()).toHaveLength(5);
+    expect(s3sim.getIndexHeads('/indices/code_1/')).toHaveLength(0);
 
     s3sim.clearLogs();
     expect(await indexed.countDocuments({ code: { $not: { $ne: 7 } } })).toBe(2);
-    expect(s3sim.getLogs().filter(log => log.command === 'getObject' && log.key.includes('/data/'))).toHaveLength(5);
+    expect(s3sim.getDocumentGets()).toHaveLength(5);
 
     const reopened = new SengoClient().db('s3').collection<{ code?: unknown }>('not-lookup');
     (reopened.store as any).s3 = { send: s3sim.handleCommand.bind(s3sim) };
@@ -90,8 +90,8 @@ describe('$not query operator', () => {
     s3sim.clearLogs();
     const cold = await reopened.find({ code: { $not: { $ne: 7 } } }).toArray();
     expect(cold.map(doc => doc._id).sort()).toEqual(['array', 'number']);
-    expect(s3sim.getLogs().filter(log => log.command === 'getObject' && log.key.includes('/indices/code_1/'))).toHaveLength(0);
-    expect(s3sim.getLogs().filter(log => log.command === 'getObject' && log.key.includes('/data/'))).toHaveLength(5);
+    expect(s3sim.getIndexGets('/indices/code_1/')).toHaveLength(0);
+    expect(s3sim.getDocumentGets()).toHaveLength(5);
   });
 
   it('preserves other predicates when a negation is eliminated', async () => {
@@ -123,7 +123,7 @@ describe('$not query operator', () => {
     expect(result.result?.map(doc => doc._id)).toEqual(['a']);
     expect(result.executionStats?.stage).toBe('COLLECTION_SCAN');
     expect(result.executionStats?.documentsLoaded).toBe(3);
-    expect(s3sim.getLogs().filter(log => log.command === 'getObject' && log.key.includes('/data/'))).toHaveLength(3);
+    expect(s3sim.getDocumentGets()).toHaveLength(3);
 
     s3sim.clearLogs();
     const finalField = await indexed.find(
@@ -132,7 +132,7 @@ describe('$not query operator', () => {
     );
     expect(finalField.result?.map(doc => doc._id)).toEqual(['b']);
     expect(finalField.executionStats?.documentsLoaded).toBe(2);
-    expect(s3sim.getLogs().filter(log => log.command === 'getObject' && log.key.includes('/data/'))).toHaveLength(2);
+    expect(s3sim.getDocumentGets()).toHaveLength(2);
   });
 
   it('optimizes a negated _id inequality and scans for other _id negations', async () => {
@@ -146,7 +146,7 @@ describe('$not query operator', () => {
     const exact = await indexed.find({ _id: { $not: { $ne: 'a' } } }, { explain: 'executionStats' });
     expect(exact.result?.map(doc => doc._id)).toEqual(['a']);
     expect(exact.executionStats?.stage).toBe('ID_LOOKUP');
-    expect(s3sim.getLogs().filter(log => log.command === 'getObject' && log.key.includes('/data/'))).toHaveLength(1);
+    expect(s3sim.getDocumentGets()).toHaveLength(1);
 
     const rest = await indexed.find({ _id: { $not: { $eq: 'a' } } }).toArray();
     expect(rest.map(doc => doc._id)).toEqual(['b']);
@@ -229,7 +229,7 @@ describe('$not query operator', () => {
         appliedAt: 'postLoad',
       }),
     ]));
-    expect(s3sim.getLogs().filter(log => log.command === 'getObject' && log.key.includes('/data/'))).toHaveLength(5);
+    expect(s3sim.getDocumentGets()).toHaveLength(5);
 
     s3sim.clearLogs();
     const indexedResult = await s3Collection.find(
@@ -248,6 +248,6 @@ describe('$not query operator', () => {
         appliedAt: 'postLoad',
       }),
     ]));
-    expect(s3sim.getLogs().filter(log => log.command === 'getObject' && log.key.includes('/data/'))).toHaveLength(2);
+    expect(s3sim.getDocumentGets()).toHaveLength(2);
   });
 });

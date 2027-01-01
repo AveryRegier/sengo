@@ -292,10 +292,10 @@ describe('persisted statistics plan selection', () => {
     });
     expect(documentGets()).toBe(1);
     expect(collectionLists()).toBe(0);
-    expect(simulator.getLogs().filter(log =>
-      (log.command === 'getObject' || log.command === 'headObject') &&
-      log.key.includes('/indices/')
-    ).length).toBeLessThanOrEqual(5);
+    expect(
+      simulator.getIndexGets().length +
+      simulator.getIndexHeads().length,
+    ).toBeLessThanOrEqual(5);
   });
 
   it('does not let stale estimates remove true matches', async () => {

@@ -39,9 +39,7 @@ describe('SengoCollection.insertMany', () => {
     ]);
 
     expect(result.insertedCount).toBe(2);
-    expect(s3sim.getLogs().some(log =>
-      log.command === 'putObject' && log.key.includes('/indices/memberId_1/'),
-    )).toBe(true);
+    expect(s3sim.getIndexPuts('/indices/memberId_1/').length).toBeGreaterThan(0);
     expect(await signups.find({ memberId: { $in: ['m1', 'm2'] } }).toArray()).toHaveLength(2);
   });
 

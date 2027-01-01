@@ -89,10 +89,7 @@ describe('SengoCollection with limit', () => {
 
     expect(found).toHaveLength(2);
     expect(found.map(doc => doc.name)).toEqual(['Task 3', 'Task 4']);
-    const documentGets = s3sim.getLogs().filter(log =>
-      log.command === 'getObject' &&
-      log.key.includes('/data/')
-    );
+    const documentGets = s3sim.getDocumentGets();
     expect(documentGets).toHaveLength(2);
   });
 
@@ -111,10 +108,7 @@ describe('SengoCollection with limit', () => {
     ).toArray();
 
     expect(found.map(doc => doc.name)).toEqual(expected);
-    const documentGets = s3sim.getLogs().filter(log =>
-      log.command === 'getObject' &&
-      log.key.includes('/data/')
-    );
+    const documentGets = s3sim.getDocumentGets();
     expect(documentGets).toHaveLength(2);
   });
 
@@ -130,10 +124,7 @@ describe('SengoCollection with limit', () => {
       .map(doc => doc.name);
 
     expect(found.map(doc => doc.name)).toEqual(expected);
-    const documentGets = s3sim.getLogs().filter(log =>
-      log.command === 'getObject' &&
-      log.key.includes('/data/')
-    );
+    const documentGets = s3sim.getDocumentGets();
     expect(documentGets).toHaveLength(5);
   });
 
@@ -167,10 +158,7 @@ describe('SengoCollection with limit', () => {
     ).toArray();
 
     expect(found.map(doc => doc.name)).toEqual(['Skipped', 'Last']);
-    const documentGets = s3sim.getLogs().filter(log =>
-      log.command === 'getObject' &&
-      log.key.includes('/data/')
-    );
+    const documentGets = s3sim.getDocumentGets();
     expect(documentGets).toHaveLength(4);
   });
 
@@ -188,10 +176,7 @@ describe('SengoCollection with limit', () => {
     const logs = s3sim.getLogs();
     
     // Should only load the 2 documents that match
-    const documentGets = logs.filter(log => 
-      log.command === 'getObject' && 
-      log.key.includes('/data/')
-    );
+    const documentGets = s3sim.getDocumentGets();
     expect(documentGets.length).toBe(2);
   });
 
@@ -209,10 +194,7 @@ describe('SengoCollection with limit', () => {
     const logs = s3sim.getLogs();
     
     // Should only load 1 document
-    const documentGets = logs.filter(log => 
-      log.command === 'getObject' && 
-      log.key.includes('/data/')
-    );
+    const documentGets = s3sim.getDocumentGets();
     expect(documentGets.length).toBe(1);
   });
 
@@ -236,10 +218,7 @@ describe('SengoCollection with limit', () => {
     expect(indexAccess.length).toBeGreaterThan(0);
     
     // Verify only 2 documents were loaded, not all 5
-    const documentGets = logs.filter(log => 
-      log.command === 'getObject' && 
-      log.key.includes('/data/')
-    );
+    const documentGets = s3sim.getDocumentGets();
     expect(documentGets.length).toBe(limit);
   });
 });

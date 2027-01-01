@@ -141,7 +141,7 @@ describe('Index optimization: limit and comparison operators (S3)', () => {
       
       // Verify only 2 documents were fetched (plus 1 index access)
       const logs = s3sim.getLogs();
-      const documentGets = logs.filter(log => log.command === 'getObject' && log.key.includes('/data/'));
+      const documentGets = s3sim.getDocumentGets();
       expect(documentGets.length).toBe(2); // Only loaded 2 documents
     });
 
@@ -173,7 +173,7 @@ describe('Index optimization: limit and comparison operators (S3)', () => {
       expect(found[1].priority).toBe(40);
       
       const logs = s3sim.getLogs();
-      const documentGets = logs.filter(log => log.command === 'getObject' && log.key.includes('/data/'));
+      const documentGets = s3sim.getDocumentGets();
       expect(documentGets.length).toBe(2);
     });
 
@@ -205,7 +205,7 @@ describe('Index optimization: limit and comparison operators (S3)', () => {
       expect(found[1].priority).toBe(20);
       
       const logs = s3sim.getLogs();
-      const documentGets = logs.filter(log => log.command === 'getObject' && log.key.includes('/data/'));
+      const documentGets = s3sim.getDocumentGets();
       expect(documentGets.length).toBe(2);
     });
 
@@ -237,7 +237,7 @@ describe('Index optimization: limit and comparison operators (S3)', () => {
       expect(found[1].priority).toBe(20);
       
       const logs = s3sim.getLogs();
-      const documentGets = logs.filter(log => log.command === 'getObject' && log.key.includes('/data/'));
+      const documentGets = s3sim.getDocumentGets();
       expect(documentGets.length).toBe(2);
     });
 
@@ -272,7 +272,7 @@ describe('Index optimization: limit and comparison operators (S3)', () => {
       
       // Should load only 1 document due to limit
       const logs = s3sim.getLogs();
-      const documentGets = logs.filter(log => log.command === 'getObject' && log.key.includes('/data/'));
+      const documentGets = s3sim.getDocumentGets();
       expect(documentGets.length).toBe(1);
     });
   });
@@ -294,7 +294,7 @@ describe('Index optimization: limit and comparison operators (S3)', () => {
       expect(found[1].priority).toBe(30);
       
       const logs = s3sim.getLogs();
-      const documentGets = logs.filter(log => log.command === 'getObject' && log.key.includes('/data/'));
+      const documentGets = s3sim.getDocumentGets();
       expect(documentGets.length).toBe(3);
     });
   });
@@ -315,7 +315,7 @@ describe('Index optimization: limit and comparison operators (S3)', () => {
       expect(found[0].priority).toBe(20);
       
       const logs = s3sim.getLogs();
-      const documentGets = logs.filter(log => log.command === 'getObject' && log.key.includes('/data/'));
+      const documentGets = s3sim.getDocumentGets();
       expect(documentGets.length).toBe(1);
     });
 
@@ -347,7 +347,7 @@ describe('Index optimization: limit and comparison operators (S3)', () => {
       expect(found[1].priority).toBe(40);
       
       const logs = s3sim.getLogs();
-      const documentGets = logs.filter(log => log.command === 'getObject' && log.key.includes('/data/'));
+      const documentGets = s3sim.getDocumentGets();
       expect(documentGets.length).toBe(2);
     });
   });
@@ -369,7 +369,7 @@ describe('Index optimization: limit and comparison operators (S3)', () => {
       expect(found[1].priority).toBe(30);
       
       const logs = s3sim.getLogs();
-      const documentGets = logs.filter(log => log.command === 'getObject' && log.key.includes('/data/'));
+      const documentGets = s3sim.getDocumentGets();
       expect(documentGets.length).toBe(2);
     });
 
@@ -389,7 +389,7 @@ describe('Index optimization: limit and comparison operators (S3)', () => {
       expect(found[1].priority).toBe(40);
       
       const logs = s3sim.getLogs();
-      const documentGets = logs.filter(log => log.command === 'getObject' && log.key.includes('/data/'));
+      const documentGets = s3sim.getDocumentGets();
       expect(documentGets.length).toBe(2);
     });
   });
@@ -413,7 +413,7 @@ describe('Index optimization: limit and comparison operators (S3)', () => {
       expect(found[1].name).toBe('Task 8');
       
       const logs = s3sim.getLogs();
-      const documentGets = logs.filter(log => log.command === 'getObject' && log.key.includes('/data/'));
+      const documentGets = s3sim.getDocumentGets();
       expect(documentGets.length).toBe(2);
     });
   });
@@ -434,7 +434,7 @@ describe('Index optimization: limit and comparison operators (S3)', () => {
       expect(found[0]._id.toString() < found[1]._id.toString()).toBe(true);
       
       const logs = s3sim.getLogs();
-      const documentGets = logs.filter(log => log.command === 'getObject' && log.key.includes('/data/'));
+      const documentGets = s3sim.getDocumentGets();
       expect(documentGets.length).toBe(2);
     });
 
@@ -453,7 +453,7 @@ describe('Index optimization: limit and comparison operators (S3)', () => {
       expect(found[0]._id.toString() > found[1]._id.toString()).toBe(true);
       
       const logs = s3sim.getLogs();
-      const documentGets = logs.filter(log => log.command === 'getObject' && log.key.includes('/data/'));
+      const documentGets = s3sim.getDocumentGets();
       expect(documentGets.length).toBe(2);
     });
   });
@@ -544,9 +544,7 @@ describe('Most recent entry optimization (standalone)', () => {
 
     // Verify only 1 document was fetched from S3
     const logs = s3sim.getLogs();
-    const documentFetches = logs.filter(log => 
-      log.command === 'getObject' && log.key.includes('/data/')
-    );
+    const documentFetches = s3sim.getDocumentGets();
     
     expect(documentFetches.length).toBe(1);
   });
@@ -590,9 +588,7 @@ describe('Most recent entry optimization (standalone)', () => {
 
     // Verify only 3 documents were fetched from S3 (not all 7)
     const logs = s3sim.getLogs();
-    const documentFetches = logs.filter(log => 
-      log.command === 'getObject' && log.key.includes('/data/')
-    );
+    const documentFetches = s3sim.getDocumentGets();
     
     expect(documentFetches.length).toBe(3);
   });

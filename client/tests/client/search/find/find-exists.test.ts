@@ -84,9 +84,7 @@ describe('$exists query operator (S3)', () => {
       'steps-none',
     ]);
 
-    const documentGets = s3sim
-      .getLogs()
-      .filter(log => log.command === 'getObject' && log.key.includes('/data/'));
+    const documentGets = s3sim.getDocumentGets();
     expect(documentGets).toHaveLength(26);
   });
 
@@ -155,9 +153,7 @@ describe('$exists query operator (S3)', () => {
     ).toArray();
 
     expect(recipes).toMatchObject([{ _id: 'zero', rating: 0, score: 10 }]);
-    const documentGets = s3sim
-      .getLogs()
-      .filter(log => log.command === 'getObject' && log.key.includes('/data/'));
+    const documentGets = s3sim.getDocumentGets();
     expect(documentGets).toHaveLength(4);
   });
 

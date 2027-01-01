@@ -110,9 +110,7 @@ describe('SengoCollection $and operator support', () => {
     }, { sort: { rating: 1 }, limit: 1 }).toArray();
 
     expect(results.map(recipe => recipe.name)).toEqual(['Pasta']);
-    const documentFetches = s3sim.getLogs().filter(log =>
-      log.command === 'getObject' && log.key.includes('/data/'),
-    );
+    const documentFetches = s3sim.getDocumentGets();
     expect(documentFetches).toHaveLength(1);
   });
 
@@ -126,9 +124,7 @@ describe('SengoCollection $and operator support', () => {
     }, { sort: { rating: 1 }, limit: 1 }).toArray();
 
     expect(results.map(recipe => recipe.name)).toEqual(['Pasta']);
-    expect(s3sim.getLogs().filter(log =>
-      log.command === 'getObject' && log.key.includes('/data/'),
-    )).toHaveLength(1);
+    expect(s3sim.getDocumentGets()).toHaveLength(1);
   });
 
   it('limits an indexed conjunction with a matching sort before loading documents', async () => {
@@ -143,9 +139,7 @@ describe('SengoCollection $and operator support', () => {
     }, { sort: { rating: 1 }, limit: 1 }).toArray();
 
     expect(results.map(recipe => recipe.name)).toEqual(['Pasta']);
-    expect(s3sim.getLogs().filter(log =>
-      log.command === 'getObject' && log.key.includes('/data/'),
-    )).toHaveLength(1);
+    expect(s3sim.getDocumentGets()).toHaveLength(1);
   });
 
   it('combines nested AND bounds on the indexed sort field before limiting', async () => {
@@ -161,9 +155,7 @@ describe('SengoCollection $and operator support', () => {
     }, { sort: { rating: -1 }, limit: 1 }).toArray();
 
     expect(results.map(recipe => recipe.name)).toEqual(['Pasta']);
-    expect(s3sim.getLogs().filter(log =>
-      log.command === 'getObject' && log.key.includes('/data/'),
-    )).toHaveLength(1);
+    expect(s3sim.getDocumentGets()).toHaveLength(1);
   });
 
   it('loads sorted candidates until a residual AND clause matches', async () => {
@@ -179,9 +171,7 @@ describe('SengoCollection $and operator support', () => {
     }, { sort: { rating: 1 }, limit: 1 }).toArray();
 
     expect(results.map(recipe => recipe.name)).toEqual(['Pasta']);
-    expect(s3sim.getLogs().filter(log =>
-      log.command === 'getObject' && log.key.includes('/data/'),
-    )).toHaveLength(2);
+    expect(s3sim.getDocumentGets()).toHaveLength(2);
   });
 
   it('uses an indexed regex branch when another AND clause is negated', async () => {
@@ -201,9 +191,7 @@ describe('SengoCollection $and operator support', () => {
       expect.objectContaining({ field: 'name', operator: '$regex', appliedAt: 'index' }),
       expect.objectContaining({ field: 'cuisine', operator: '$not', appliedAt: 'postLoad' }),
     ]));
-    expect(s3sim.getLogs().filter(log =>
-      log.command === 'getObject' && log.key.includes('/data/'),
-    )).toHaveLength(2);
+    expect(s3sim.getDocumentGets()).toHaveLength(2);
   });
 
   it('keeps an AND inside OR as a residual while traversing index order', async () => {
@@ -219,9 +207,7 @@ describe('SengoCollection $and operator support', () => {
     }, { sort: { rating: 1 }, limit: 1 }).toArray();
 
     expect(results.map(recipe => recipe.name)).toEqual(['Pasta']);
-    expect(s3sim.getLogs().filter(log =>
-      log.command === 'getObject' && log.key.includes('/data/'),
-    )).toHaveLength(2);
+    expect(s3sim.getDocumentGets()).toHaveLength(2);
   });
 
   it('does not narrow a mandatory field using an optional OR branch', async () => {

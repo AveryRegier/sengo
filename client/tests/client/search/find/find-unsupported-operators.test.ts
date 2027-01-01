@@ -105,9 +105,7 @@ describe('unsupported MongoDB query operators', () => {
 
       await expect(operation).rejects.toBeInstanceOf(MongoNotImplementedError);
       await expect(operation).rejects.toThrow(operator);
-      expect(s3sim.getLogs().filter(log =>
-        log.command === 'getObject' && log.key.includes('/data/'),
-      )).toHaveLength(0);
+      expect(s3sim.getDocumentGets()).toHaveLength(0);
     },
   );
 
@@ -172,7 +170,7 @@ describe('unsupported MongoDB query operators', () => {
     for (const operation of operations) {
       await expect(operation()).rejects.toBeInstanceOf(MongoNotImplementedError);
     }
-    expect(s3sim.getLogs().filter(log => log.command === 'putObject')).toHaveLength(0);
+    expect(s3sim.getPuts()).toHaveLength(0);
   });
 
   it.each(unsupportedQueries)(

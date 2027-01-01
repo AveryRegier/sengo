@@ -76,7 +76,7 @@ describe('bypassDocumentValidation write option', () => {
       await expect(result).rejects.toThrow('bypassDocumentValidation');
     }
 
-    expect(s3sim.getLogs().filter(log => log.command === 'putObject')).toHaveLength(0);
+    expect(s3sim.getPuts()).toHaveLength(0);
   });
 
   it('rejects bypassDocumentValidation: false because validation is unsupported', async () => {

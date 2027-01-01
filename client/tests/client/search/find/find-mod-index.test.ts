@@ -55,9 +55,7 @@ describe('$mod compound final-field index optimization', () => {
         appliedAt: 'index',
       }),
     ]));
-    expect(s3sim.getLogs().filter(log =>
-      log.command === 'getObject' && log.key.includes('/data/'),
-    )).toHaveLength(3);
+    expect(s3sim.getDocumentGets()).toHaveLength(3);
   });
 
   it('does not use an index unless $mod targets a compound final field', async () => {
@@ -76,8 +74,6 @@ describe('$mod compound final-field index optimization', () => {
         appliedAt: 'postLoad',
       }),
     ]));
-    expect(s3sim.getLogs().filter(log =>
-      log.command === 'getObject' && log.key.includes('/data/'),
-    )).toHaveLength(6);
+    expect(s3sim.getDocumentGets()).toHaveLength(6);
   });
 });
