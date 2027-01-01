@@ -108,7 +108,10 @@ Use this to make count queries fast and low-cost on S3:
 - Keep count filters focused on indexed fields when possible.
 - Prefer equality and `$in` filters on indexed fields for best count performance.
 - `$regex` filters and direct `RegExp` values enumerate matching index entries, then verify candidates when non-unique keys lose their original value types. Unique and type-preserving final-field regex predicates can avoid document loads.
-- Non-unique index keys do not preserve value types. Index-only counts assume indexed values and query operands use consistent types; for example, mixing `1` and `'1'` can produce incorrect counts.
+- Non-unique index keys may lose value types. Such lookups remain narrowing and
+  load candidate documents for verification instead of claiming an exact
+  key-only result. ObjectId and its 24-hex string are an intentional Sengo
+  identity exception.
 - If your count filter includes non-indexed fields, Sengo may need to load candidate documents to finish filtering.
 
 Recommended patterns:
@@ -147,6 +150,45 @@ How to verify optimization:
   - comparison dispatch in toArray: [client/src/repository/collectionIndex.ts](../client/src/repository/collectionIndex.ts#L224)
   - comparison function source: [client/src/client/search/expression.ts](../client/src/client/search/expression.ts#L39)
   - operator behavior tests: [client/tests/repository/indexEntry-optimization.test.ts](../client/tests/repository/indexEntry-optimization.test.ts#L77)
+
+## Multi-index Candidate Plans
+
+- AND intersects safe candidate IDs from all contributing indexes before
+  document GETs and deduplicates multikey overlap.
+- OR unions every safe indexed branch before document GETs. If a branch has no
+  safe source, the OR is unrestricted unless another common predicate safely
+  narrows it.
+- Nested AND/OR keeps full post-load query verification.
+- `limit` and `findOne` propagate remaining demand into logical plans; candidate
+  work stops after the required verified results.
+- Exact ordered sources can stream the proven next result. Ordered branch merge
+  deduplicates IDs and refills only the consumed/rejected source.
+- Skip applies before document verification only with exact full filtering and
+  exact global order.
+
+Index effects are `exact`, `narrowing`, or `none` for each selected expression.
+`narrowing` is still an S3 optimization: it fetches only entry candidates, then
+verifies documents.
+
+## Plan Selection, Statistics, and Hints
+
+- Build-time index metadata may contain optional `stats`.
+- Statistics rank only already-safe plans. Missing or stale stats never remove a
+  candidate, force a scan, or prove exactness.
+- Deterministic tie-breaking uses exact window safety, hinted safe source,
+  estimated document GETs, entry reads, bytes, then index name.
+- Named/key-pattern hints are soft source anchors composed with safe AND/OR
+  companions.
+- `$natural: 1` and `$natural: -1` force forward/reverse collection scans.
+- `null` and `{}` hints are inert; invalid or missing named indexes fail
+  explicitly.
+- The default `_id` index and direct `_id` lookup remain available to hints.
+
+Tests:
+
+- [client/tests/client/search/plan-selection.test.ts](../client/tests/client/search/plan-selection.test.ts)
+- [client/tests/client/search/index-hint.test.ts](../client/tests/client/search/index-hint.test.ts)
+- [client/tests/client/search/query-optimizer-plan.test.ts](../client/tests/client/search/query-optimizer-plan.test.ts)
 
 ## Practical Index Recommendation Rules (Safe)
 

@@ -73,3 +73,64 @@ performance cost for Sengo's default mode.
 - Non-unique indexes retain their current stringified format, with 24-hex
   casing normalized during writes and lookups. ObjectId/hex collisions can then
   be exact; unrelated lossy collisions remain narrowing.
+
+## Query optimizer correctness
+
+The optimizer's first job is correctness. Its candidate-set invariant is:
+
+```text
+true matches ⊆ returned candidate IDs
+```
+
+False positives are acceptable because document loading verifies the complete
+query. False negatives are not. For a selected index, an expression contributes:
+
+- `exact`: no false positives for that expression;
+- `narrowing`: a safe superset that still needs document verification;
+- `none`: no candidate restriction.
+
+The effect belongs to the complete expression/index context, not permanently
+to an operator. Field position, multikey behavior, logical parent, selected
+sort, and metadata completeness can change the result. `postLoad` describes
+where verification occurs; it does not imply an index was useless.
+
+AND intersects safe candidate sets and OR unions them. Every OR branch must
+contribute a safe source or an explicit unrestricted source. IDs are deduplicated
+before document loads. Candidate operations occur before document GETs whenever
+index entries contain enough information.
+
+Exact expression coverage does not automatically prove the complete filter,
+global order, skip, or projection. Key-only `countDocuments` and `distinct`
+therefore require an exact proof for the whole result. Skip may move before
+document verification only when filtering and global order are exact and no
+residual predicate can remove candidates. Otherwise skip applies after
+verification.
+
+Build-time index statistics rank already-safe candidate plans. They never prove
+candidate coverage. Missing or stale statistics may choose a slower plan, but
+must not remove candidates, claim exactness, replace a viable index with a
+scan, or change skip correctness.
+
+## Query optimizer cost policy
+
+S3 request cost dominates planner estimates in this order:
+
+1. document GETs;
+2. index entry GET/HEADs;
+3. list operations;
+4. transferred index bytes.
+
+The planner reuses a named or key-pattern index hint as a soft source anchor:
+it retains the hinted safe source while composing all required AND/OR
+restrictions. Exact window safety precedes a hint. An unusable existing hint
+does not disable safe companion indexes. `$natural: 1` and `$natural: -1` are
+the exceptions: they force forward and reverse collection scans.
+
+This is deliberate Sengo policy. A forced MongoDB-style hint that discarded a
+safe companion source could increase real S3 document reads, so hints do not
+replace the complete safe candidate plan.
+
+Limited logical plans stream candidates and honor remaining demand. Exact
+ordered sources can release a verified result as soon as the next document is
+globally proven; unordered full sort and bounded top-K inputs must wait until
+their required input boundary is reached. Cancellation propagates upstream.

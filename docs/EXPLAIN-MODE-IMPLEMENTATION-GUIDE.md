@@ -32,6 +32,26 @@ It provides:
 
 This is a strong match for the intended architecture: runtime code emits direct sink calls rather than branching explain-only logic.
 
+### Query optimizer detail
+
+Current explain output preserves these distinct facts:
+
+- winning stage, source indexes, and rejected candidate plans;
+- build-time `stats` attached to index metadata;
+- estimated candidate IDs, document GETs, entry reads, and index bytes;
+- actual loaded IDs, entry reads, and document GETs;
+- per-index entry and candidate counts;
+- AND intersection, OR union, deduplication, and unrestricted-branch
+  composition with input and output candidate counts;
+- hinted index, whether it contributed, and the reason when it did not;
+- expression `indexEffect` as `exact`, `narrowing`, or `none`;
+- expression evaluation location and mandatory post-load verification;
+- global/local order and sort/limit behavior.
+
+Estimated and actual values intentionally remain separate. Statistics rank
+already-safe plans and are not candidate proof. Missing or stale stats may
+leave an estimate undefined without changing result correctness.
+
 ### Partially achieved
 
 The current implementation is solid for basic read-query explain output, but it still does not fully satisfy all original goals in a Mongo-like, deep-inspection sense.
@@ -48,8 +68,6 @@ Achieved in a basic form:
 
 Still incomplete:
 
-- There is no explicit per-index breakdown showing how many documents each index loaded in the final aggregated output.
-- The current result is aggregate-only rather than a full per-index cost report.
 - The final `executionStats` does not include a rich “how much the limit/sort optimized the load” narrative beyond a boolean/reason pair.
 
 #### 2) When there is a scan
@@ -63,29 +81,33 @@ This satisfies the basic requirement.
 
 #### 3) Why an index was skipped or chosen
 
-Partially implemented:
+Implemented for supported query plans:
 
 - `onPlanCandidate` records rejected candidate plans with a reason when the index cannot satisfy the query
 - `scoreForQuery` emits a positive candidate record
+- `candidatePlans` report accepted/rejected status, estimate, and actual loaded ID
+  and entry-read counts after execution
+- winning plans record source indexes, AND/OR composition, hint contribution,
+  and estimated-versus-actual counters
 
 Missing or weak areas:
 
 - Rejection reasons are not yet exhaustive across all operator patterns
-- There is no thorough “why this candidate lost” ranking explanation for multi-index queries
 - The design supports reason codes, but several code paths still do not emit them consistently
 
 #### 4) Expressions skipped because they are not implemented
 
-Partially implemented:
+Implemented:
 
-- `onExprStat` exists and is emitted in query paths
-- The result includes `expressionStats` in `executionStats`
+- `describeQueryExpressions` identifies supported and unsupported operators,
+  including recursive supported AND/OR children
+- `onExprStat` is emitted in query paths
+- the result includes `expressionStats` in `executionStats`
 
 Missing or weak areas:
 
-- Unsupported operators are not yet surfaced in a precise, exhaustive, per-operator report
-- The current implementation mostly records a generic truthy `implemented` signal in the query loop, rather than deeper unsupported-op detection from the expression engine
-- There is no dedicated unsupported-operator collector for all query operators in the same way the plan describes
+- Some deeply nested or unsupported expression combinations may still warrant
+  richer explanatory notes beyond the per-operator fields.
 
 #### 5) Expression executed in index vs after load
 
@@ -96,8 +118,12 @@ Implemented at a high level:
 
 Missing or weak areas:
 
-- This is a coarse approximation, not a full expression-by-expression execution trace
-- The implementation does not yet walk the full expression tree and attribute each subexpression to index or post-load evaluation with the same granularity the plan implies
+- Explain reports an index effect for selected expressions and recursively
+  attributes supported AND/OR child expressions.
+- `postLoadVerification` remains explicit even when an index contribution was
+  `exact`.
+- Further work is limited to richer nested-expression presentation; it must not
+  replace candidate correctness facts with a single `appliedAt` label.
 
 #### 6) Write cost, including index files updated
 

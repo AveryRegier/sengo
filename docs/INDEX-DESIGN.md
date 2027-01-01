@@ -34,9 +34,31 @@ Example:
   "keys": [
     { "field": "category", "order": 1 },
     { "field": "priority", "order": 1 }
-  ]
+  ],
+  "stats": {
+    "version": 1,
+    "collectionDocumentCount": 240,
+    "indexedDocumentCount": 238,
+    "membershipCount": 240,
+    "entryCount": 3,
+    "totalEntryBytes": 1842
+  }
 }
 ```
+
+`stats` is optional so older index metadata remains readable. It is gathered
+during the existing index build:
+
+- `collectionDocumentCount`: documents read by the build scan;
+- `indexedDocumentCount`: distinct IDs represented in at least one entry;
+- `membershipCount`: sum of memberships across entries;
+- `entryCount`: persisted entry files;
+- `totalEntryBytes`: sum of serialized entry-body UTF-8 bytes.
+
+Statistics are build-time observations and may become stale after writes.
+They rank safe plans but never prove completeness, exactness, order, or
+membership. A caller can refresh all collection indexes through the shell
+maintenance command `rebuildIndex --all`.
 
 ### Index entry objects
 
@@ -114,6 +136,12 @@ Both entries share `category: "work"` but have distinct complete keys. A second 
 
 For a unique single-field index, the indexed value identifies the entry, and at most one document ID may own that value.
 
+A unique index's complete-document-coverage proof is reconstructed from its
+existing null-membership behavior when metadata is loaded. This correctness
+fact is independent from optional build statistics, so a cold client can safely
+use a unique hinted source without rescanning the collection or migrating index
+objects.
+
 ### Concurrent writers
 
 Sengo clients may run in separate Lambda processes with separate memory and caches. S3 is the shared authority; local cached index entries cannot decide uniqueness.
@@ -151,6 +179,94 @@ The primary performance goal is minimizing document fetches from S3:
 For example, `{ category: 1, priority: 1 }` can support `find({ category: "work" }).sort({ priority: 1 }).limit(2)` because the entry is ordered by `priority`. Exact unique tuple lookup does not need sorting, but benefits from final-field filtering before document fetch.
 
 Explain output and tests should distinguish index entries read from document objects fetched. S3 simulator assertions should verify both correctness and the number of document fetches.
+
+## Candidate-plan composition
+
+The optimizer first preserves all true matches, then minimizes requests.
+For every plan:
+
+```text
+true matches ⊆ candidate IDs
+```
+
+- AND intersects safe candidate IDs from multiple indexes.
+- OR unions every safe branch and deduplicates IDs.
+- An unrestricted OR branch makes the direct union unrestricted unless another
+  safe common predicate narrows the complete OR.
+- The smallest estimated source seeds an intersection; statistics affect work
+  order only.
+- Full post-load query verification remains authoritative for document results.
+- A narrowing plan may continue through false positives until `limit` is met.
+
+Index effects are plan-specific: `exact`, `narrowing`, or `none`. `exact` proves
+no false positives for the contributing expression. It does not by itself prove
+the complete query, global order, skip, or projection.
+
+## Planner implementation boundaries
+
+- expression analysis and `exact`/`narrowing`/`none` policy:
+  `client/src/client/search/queryOptimizer.ts` and operator handlers under
+  `client/src/client/search/expr/`;
+- shared hint, ranking, and estimate policy:
+  `client/src/repository/planner/`;
+- S3 plan selection and execution:
+  `client/src/repository/s3/s3CollectionStore.ts`;
+- logical iterator execution:
+  `client/src/repository/logicalExecution.ts`;
+- persistent index metadata and build statistics:
+  `client/src/repository/s3/s3CollectionIndex.ts`;
+- explain serialization:
+  `client/src/client/explain.ts`.
+
+## Ordering, demand, and cancellation
+
+Track source order as exact, partial, or none. A compound entry's local order
+or a multi-index source order is not automatically global order.
+
+- A single exact ordered source can stream verified documents.
+- Exact ordered sources can be merged lazily with a priority queue.
+- A result is released through `next()` once no source can produce an earlier
+  value.
+- Residual predicates are verified before exposing a source head.
+- Limit and remaining demand bound candidate/document concurrency.
+- Unordered full sort and bounded top-K still consume their required input
+  boundary before proving a first result.
+- Skip remains after verification unless complete filter and global order are
+  exact.
+- Cancellation propagates through all active candidate/document iterators.
+
+This preserves demand-driven reads without claiming that a bounded top-K heap
+or unordered sort can stream its first result early.
+
+## Hints
+
+Named and key-pattern hints anchor a safe existing source but compose with
+required AND/OR sources rather than replacing the complete safe plan. Exact
+window plans take precedence. Missing indexes fail explicitly. Existing but
+unusable hints remain explain facts and do not disable safe companions.
+
+`{ $natural: 1 }` and `{ $natural: -1 }` are exclusive forward/reverse
+collection scan hints. `null` and `{}` are inert.
+
+## Optimizer cost contract
+
+`client/tests/client/search/query-optimizer-plan.test.ts` is the deterministic
+S3 performance and correctness contract. It covers supported operators,
+AND/OR composition, multikey overlap, null/missing behavior, order/limit/skip,
+cancellation, stats selection, and collection/index request categories.
+
+Commands:
+
+```bash
+npm run test:optimizer
+npm run test:optimizer:report
+npm run test:optimizer:debug
+```
+
+Report output includes per-scenario and aggregate GET, HEAD, and list counts,
+split between collection and index requests. Do not use wall-clock time as a
+pass/fail condition. A request-ceiling increase requires a documented
+correctness or compatibility reason.
 
 ## Compatibility and operational limits
 
