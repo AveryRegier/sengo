@@ -23,6 +23,20 @@ export type ExplainOperationType =
 
 export type ExplainStage = 'ID_LOOKUP' | 'INDEX_LOOKUP' | 'COLLECTION_SCAN';
 
+export type CandidateComposition = {
+  operation: 'union' | 'intersection' | 'unrestricted';
+  source:
+    | 'branch'
+    | 'indexedBranches'
+    | 'intersectedIndexes'
+    | 'commonPredicate';
+  branches: number;
+  unrestrictedBranches: number;
+  inputCandidateIds: number[];
+  candidateIds?: number;
+  sourceIndexes: string[];
+};
+
 export type ExplainReasonCode =
   | 'missingLeadingField'
   | 'missingNonFinalField'
@@ -190,6 +204,7 @@ export type ExplainResult<T = unknown> = {
       candidateIds: number;
       uniqueCandidateIds: number;
     }>;
+    candidateCompositions: CandidateComposition[];
     documentsLoaded: number;
     documentsMatchedAfterLoad: number;
     sortAppliedAfterLoad: boolean;
@@ -287,6 +302,7 @@ type ExplainAggregationState = {
     candidateIds: number;
     uniqueCandidateIds: number;
   }>;
+  candidateCompositions: CandidateComposition[];
   flags: {
     sortAppliedAfterLoad: boolean;
     limitAppliedAfterLoad: boolean;
@@ -371,6 +387,7 @@ export interface ExplainSink {
   getSelectedIndexEffectContexts(): SelectedIndexEffectContext[];
   onIndexKeys(indexName: string, keyCount: number): void;
   onIndexEntriesRead(indexName: string, entryFilesRead: number, candidateIds: number, uniqueCandidateIds: number): void;
+  onCandidateComposition(composition: CandidateComposition): void;
   onDocsLoaded(collection: string, count: number, source: 'idLookup' | 'indexLookup' | 'scan'): void;
   onDocsMatched(matchedAfterLoad: number): void;
   onSortLimit(sortAppliedAfterLoad: boolean, limitAppliedAfterLoad: boolean, indexOptimizationUsed: boolean, indexOptimizationReason?: string): void;
@@ -412,6 +429,7 @@ export class NullExplainSink implements ExplainSink {
   getSelectedIndexEffectContexts(): SelectedIndexEffectContext[] { return []; }
   onIndexKeys(): void {}
   onIndexEntriesRead(): void {}
+  onCandidateComposition(): void {}
   onDocsLoaded(): void {}
   onDocsMatched(): void {}
   onSortLimit(): void {}
@@ -531,6 +549,14 @@ export class CollectingExplainSink implements ExplainSink {
       entryFilesRead,
       candidateIds,
       uniqueCandidateIds,
+    });
+  }
+
+  onCandidateComposition(composition: CandidateComposition): void {
+    this.state.candidateCompositions.push({
+      ...composition,
+      inputCandidateIds: [...composition.inputCandidateIds],
+      sourceIndexes: [...composition.sourceIndexes],
     });
   }
 
@@ -711,6 +737,7 @@ function createInitialState(context: ExplainContext, opId: string): ExplainAggre
       documentsMatchedAfterLoad: 0,
     },
     indexReadStats: [],
+    candidateCompositions: [],
     flags: {
       sortAppliedAfterLoad: false,
       limitAppliedAfterLoad: false,
@@ -787,6 +814,12 @@ function serializeExplainResult<T>(state: ExplainAggregationState, result?: T): 
       indexEntriesLoaded: state.counters.indexEntriesLoaded,
       candidateIds: state.counters.candidateIds,
       uniqueCandidateIds: state.counters.uniqueCandidateIds,
+      candidateCompositions: state.candidateCompositions
+        .map(composition => ({
+          ...composition,
+          inputCandidateIds: [...composition.inputCandidateIds],
+          sourceIndexes: [...composition.sourceIndexes],
+        })),
       indexReadStats: state.indexReadStats
         .slice()
         .sort((a, b) => a.indexName.localeCompare(b.indexName)),

@@ -71,6 +71,7 @@ type S3CandidatePlan<T> = {
   empty?: boolean;
   streamIndexCandidates?: boolean;
   intersectionSources?: S3AndCandidateSource[];
+  logicalSources?: S3ExecutableCandidateTree<T>;
 };
 
 type S3AndCandidateSource = {
@@ -80,6 +81,20 @@ type S3AndCandidateSource = {
   predicates: Record<string, unknown>;
   effectContext: import('../../client/search/expr/predicate/operator').SelectedIndexEffectContext;
 };
+
+type S3CandidateQueryTree =
+  | { kind: 'source'; query: Record<string, any> }
+  | { kind: 'and' | 'or'; children: S3CandidateQueryTree[] }
+  | { kind: 'unrestricted'; reason: string };
+
+type S3ExecutableCandidateTree<T> =
+  | { kind: 'source'; plan: S3CandidatePlan<T> }
+  | {
+      kind: 'and' | 'or';
+      children: S3ExecutableCandidateTree<T>[];
+      branches: number;
+      unrestrictedBranches: number;
+    };
 
 class S3KeyIterator extends CancellableIterator<string> {
   private readonly seenTokens = new Set<string>();
@@ -482,6 +497,42 @@ class S3AndCandidateKeyIterator extends CancellableIterator<string> {
   }
 }
 
+class S3LogicalCandidateKeyIterator extends CancellableIterator<string> {
+  private readonly abortController = new AbortController();
+  private activeLoad?: Promise<Set<string>>;
+  private keys: string[] = [];
+  private position = 0;
+  private prepared = false;
+
+  constructor(
+    private readonly load: (signal: AbortSignal) => Promise<Set<string>>,
+    private readonly id2key: (id: string) => string,
+  ) {
+    super();
+  }
+
+  protected async readNext(): Promise<IteratorResult<string>> {
+    if (!this.prepared) {
+      const load = this.load(this.abortController.signal);
+      this.activeLoad = load;
+      const ids = await load;
+      this.activeLoad = undefined;
+      this.keys = Array.from(ids, this.id2key);
+      this.prepared = true;
+    }
+    if (this.position >= this.keys.length) {
+      return { done: true, value: undefined };
+    }
+    return { done: false, value: this.keys[this.position++] };
+  }
+
+  protected async onCancel(): Promise<void> {
+    this.abortController.abort();
+    if (this.activeLoad) await Promise.allSettled([this.activeLoad]);
+    this.keys = [];
+  }
+}
+
 export interface S3CollectionStoreOptions {
   region?: string;
   documentLoadConcurrency?: number;
@@ -746,6 +797,70 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
     }
 
     await this.ensureIndexesLoaded();
+    if (this.containsOr(query)) {
+      const candidateTree = this.buildCandidateQueryTree(query);
+      const classifiedTree = this.classifyCandidateQueryTree(candidateTree);
+      const legacyIndex = this.findBestIndex(
+        queryForIndex,
+        options,
+        undefined,
+        !analysis.hasResidual,
+      );
+      const preserveLegacyPlan =
+        this.hasFullyIndexableOr(query) ||
+        (legacyIndex !== undefined &&
+          this.hasUnrestrictedOr(classifiedTree) &&
+          (
+            options?.limit !== undefined ||
+            Object.keys(options?.sort ?? {}).length > 0
+          ));
+      const logical = preserveLegacyPlan
+        ? undefined
+        : await this.buildExecutableCandidateTree(
+            classifiedTree,
+            sink,
+            readOptions,
+          );
+      if (logical) {
+        const sourceIndexes = this.logicalSourceIndexes(logical);
+        sink?.onPlanWinner(
+          'INDEX_LOOKUP',
+          sourceIndexes[0],
+          undefined,
+          sourceIndexes.length === 1
+            ? this.loadedIndexes.get(sourceIndexes[0])?.stats
+            : undefined,
+        );
+        return {
+          analysis,
+          kind: 'indexLookup',
+          index: sourceIndexes.length > 0
+            ? this.loadedIndexes.get(sourceIndexes[0]) as S3CollectionIndex
+            : undefined,
+          logicalSources: logical,
+          streamIndexCandidates: true,
+          canUseKeysAsResult: false,
+        };
+      }
+      if (!preserveLegacyPlan) {
+        sink?.onCandidateComposition({
+          operation: 'unrestricted',
+          source: 'branch',
+          branches: 1,
+          unrestrictedBranches: 1,
+          inputCandidateIds: [],
+          candidateIds: undefined,
+          sourceIndexes: [],
+        });
+        sink?.onPlanWinner(
+          'COLLECTION_SCAN',
+          undefined,
+          'OR contains an unrestricted branch and has no safe common candidate restriction',
+        );
+        return { analysis, kind: 'scan' };
+      }
+    }
+
     const index = this.findBestIndex(
       queryForIndex,
       options,
@@ -950,6 +1065,182 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
     };
   }
 
+  private containsOr(query: Record<string, any>): boolean {
+    return Object.entries(query).some(([field, value]) => {
+      if (field === '$or') return true;
+      if (field !== '$and' || !Array.isArray(value)) return false;
+      return value.some(clause =>
+        isQueryObject(clause) && this.containsOr(clause)
+      );
+    });
+  }
+
+  private hasFullyIndexableOr(query: Record<string, any>): boolean {
+    return Object.entries(query).some(([field, value]) => {
+      if (
+        field === '$or' &&
+        QueryOptimizer.fullyIndexableOrPredicate(value) !== undefined
+      ) {
+        return true;
+      }
+      return (
+        field === '$and' &&
+        Array.isArray(value) &&
+        value.some(clause =>
+          isQueryObject(clause) && this.hasFullyIndexableOr(clause)
+        )
+      );
+    });
+  }
+
+  private hasUnrestrictedOr(tree: S3CandidateQueryTree): boolean {
+    if (tree.kind === 'unrestricted') {
+      return tree.reason === 'OR branch has no candidate source';
+    }
+    if (tree.kind === 'source') return false;
+    return tree.children.some(child => this.hasUnrestrictedOr(child));
+  }
+
+  private buildCandidateQueryTree(
+    query: Record<string, any>,
+  ): S3CandidateQueryTree {
+    const children: S3CandidateQueryTree[] = [];
+    const directFields: Record<string, any> = {};
+    for (const [field, value] of Object.entries(query)) {
+      if (field === '$and' && Array.isArray(value)) {
+        for (const clause of value) {
+          children.push(
+            isQueryObject(clause)
+              ? this.buildCandidateQueryTree(clause)
+              : { kind: 'unrestricted', reason: 'invalid $and branch' },
+          );
+        }
+      } else if (field === '$or' && Array.isArray(value)) {
+        children.push({
+          kind: 'or',
+          children: value.map(clause =>
+            isQueryObject(clause)
+              ? this.buildCandidateQueryTree(clause)
+              : { kind: 'unrestricted', reason: 'invalid $or branch' }
+          ),
+        });
+      } else if (field.startsWith('$')) {
+        children.push({
+          kind: 'unrestricted',
+          reason: `${field} has no candidate source`,
+        });
+      } else {
+        directFields[field] = value;
+      }
+    }
+    if (Object.keys(directFields).length > 0) {
+      children.unshift({ kind: 'source', query: directFields });
+    }
+    if (children.length === 0) {
+      return { kind: 'unrestricted', reason: 'empty query branch' };
+    }
+    if (children.length === 1) return children[0];
+    return { kind: 'and', children };
+  }
+
+  private classifyCandidateQueryTree(
+    tree: S3CandidateQueryTree,
+  ): S3CandidateQueryTree {
+    if (tree.kind === 'source') {
+      const analysis = QueryOptimizer.analyze(tree.query);
+      if (analysis.idLookup) return tree;
+      return this.findBestIndex(
+        analysis.indexQuery,
+        undefined,
+        undefined,
+        false,
+      )
+        ? tree
+        : { kind: 'unrestricted', reason: 'no index source for branch' };
+    }
+    if (tree.kind === 'unrestricted') return tree;
+
+    const children = tree.children.map(child =>
+      this.classifyCandidateQueryTree(child)
+    );
+    if (tree.kind === 'or') {
+      return children.some(child => child.kind === 'unrestricted')
+        ? { kind: 'unrestricted', reason: 'OR branch has no candidate source' }
+        : { kind: 'or', children };
+    }
+
+    const restricted = children.filter(child =>
+      child.kind !== 'unrestricted'
+    );
+    if (restricted.length === 0) {
+      return { kind: 'unrestricted', reason: 'AND has no candidate source' };
+    }
+    return {
+      kind: 'and',
+      children: [
+        ...restricted,
+        ...children.filter(child => child.kind === 'unrestricted'),
+      ],
+    };
+  }
+
+  private async buildExecutableCandidateTree(
+    tree: S3CandidateQueryTree,
+    sink: ExplainSink | undefined,
+    readOptions: import('../index').CandidateReadOptions | undefined,
+  ): Promise<S3ExecutableCandidateTree<T> | undefined> {
+    if (tree.kind === 'unrestricted') return undefined;
+    if (tree.kind === 'source') {
+      const plan = await this.selectCandidatePlan(
+        tree.query,
+        undefined,
+        sink,
+        readOptions,
+      );
+      return plan.kind === 'scan'
+        ? undefined
+        : { kind: 'source', plan };
+    }
+
+    const unrestrictedBranches = tree.children.filter(child =>
+      child.kind === 'unrestricted'
+    ).length;
+    const built: S3ExecutableCandidateTree<T>[] = [];
+    for (const child of tree.children) {
+      if (child.kind === 'unrestricted') continue;
+      const executable = await this.buildExecutableCandidateTree(
+        child,
+        sink,
+        readOptions,
+      );
+      if (!executable) {
+        if (tree.kind === 'or') return undefined;
+        continue;
+      }
+      built.push(executable);
+    }
+    if (built.length === 0) return undefined;
+    return {
+      kind: tree.kind,
+      children: built,
+      branches: tree.children.length,
+      unrestrictedBranches,
+    };
+  }
+
+  private logicalSourceIndexes(
+    tree: S3ExecutableCandidateTree<T>,
+  ): string[] {
+    if (tree.kind === 'source') {
+      if (tree.plan.index?.name) return [tree.plan.index.name];
+      return tree.plan.intersectionSources
+        ?.map(source => source.index.name) ?? [];
+    }
+    return Array.from(new Set(
+      tree.children.flatMap(child => this.logicalSourceIndexes(child)),
+    ));
+  }
+
   private async selectAndCandidateSources(
     mandatoryQuery: Readonly<Record<string, any>>,
     primaryIndex: S3CollectionIndex,
@@ -1128,6 +1419,29 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
     }
     if (plan.kind === 'indexLookup') {
       if (plan.empty) return toCancellableIterable([]);
+      if (plan.logicalSources) {
+        const store = this;
+        const keys = new S3LogicalCandidateKeyIterator(
+          signal => store.loadLogicalCandidateIds(
+            plan.logicalSources!,
+            sink,
+            readOptions,
+            signal,
+          ),
+          id => store.id2key(id),
+        );
+        return this.streamCandidates(
+          keys,
+          analysis.original,
+          undefined,
+          undefined,
+          {
+            mode: 'indexLookup',
+            canUseKeysAsResult: false,
+            indexName: plan.index?.name,
+          },
+        );
+      }
       if (plan.intersectionSources) {
         const store = this;
         const keys = new S3AndCandidateKeyIterator(
@@ -1313,6 +1627,134 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
       undefined,
       { mode: 'scan', canUseKeysAsResult: false },
     );
+  }
+
+  private async loadLogicalCandidateIds(
+    tree: S3ExecutableCandidateTree<T>,
+    sink: ExplainSink | undefined,
+    readOptions: import('../index').CandidateReadOptions | undefined,
+    signal: AbortSignal,
+  ): Promise<Set<string>> {
+    if (signal.aborted) throw abortReason(signal);
+    if (tree.kind === 'source') {
+      return this.loadCandidatePlanIds(
+        tree.plan,
+        sink,
+        readOptions,
+        signal,
+      );
+    }
+
+    const childIds: Set<string>[] = [];
+    for (const child of tree.children) {
+      childIds.push(await this.loadLogicalCandidateIds(
+        child,
+        sink,
+        readOptions,
+        signal,
+      ));
+    }
+    const [seed = new Set<string>(), ...remaining] = childIds;
+    const result = new Set<string>();
+    if (tree.kind === 'or') {
+      for (const ids of childIds) {
+        for (const id of ids) result.add(id);
+      }
+    } else {
+      for (const id of seed) {
+        if (remaining.every(ids => ids.has(id))) result.add(id);
+      }
+    }
+    sink?.onCandidateComposition({
+      operation: tree.kind === 'or' ? 'union' : 'intersection',
+      source: tree.unrestrictedBranches > 0
+        ? 'commonPredicate'
+        : tree.kind === 'or'
+          ? 'indexedBranches'
+          : 'intersectedIndexes',
+      branches: tree.branches,
+      unrestrictedBranches: tree.unrestrictedBranches,
+      inputCandidateIds: childIds.map(ids => ids.size),
+      candidateIds: result.size,
+      sourceIndexes: this.logicalSourceIndexes(tree),
+    });
+    return result;
+  }
+
+  private async loadCandidatePlanIds(
+    plan: S3CandidatePlan<T>,
+    sink: ExplainSink | undefined,
+    readOptions: import('../index').CandidateReadOptions | undefined,
+    signal: AbortSignal,
+  ): Promise<Set<string>> {
+    if (plan.kind === 'idLookup') {
+      return new Set(plan.keys!.map(key =>
+        key.slice(key.lastIndexOf('/data/') + 6, -5)
+      ));
+    }
+    if (plan.empty) return new Set();
+    if (plan.intersectionSources) {
+      const sourceIds: Set<string>[] = [];
+      for (const source of plan.intersectionSources) {
+        const ids = await this.readIndexCandidateIds(
+          source.index,
+          source.keys,
+          sink,
+          readOptions,
+          signal,
+        );
+        sourceIds.push(ids);
+        if (ids.size === 0) return new Set();
+      }
+      const [seed, ...restrictions] = sourceIds;
+      return new Set(Array.from(seed).filter(id =>
+        restrictions.every(ids => ids.has(id))
+      ));
+    }
+    if (plan.candidateIds) return new Set(plan.candidateIds);
+    return this.readIndexCandidateIds(
+      plan.index!,
+      plan.indexKeyValues!,
+      sink,
+      readOptions,
+      signal,
+    );
+  }
+
+  private async readIndexCandidateIds(
+    index: S3CollectionIndex,
+    keys: string[],
+    sink: ExplainSink | undefined,
+    readOptions: import('../index').CandidateReadOptions | undefined,
+    signal: AbortSignal,
+  ): Promise<Set<string>> {
+    const ids = new Set<string>();
+    for (const key of keys) {
+      if (signal.aborted) throw abortReason(signal);
+      const entries = index.iterateCandidatesForKeys(
+        [key],
+        sink,
+        { ...readOptions, abortSignal: signal },
+      );
+      let entryCandidates = 0;
+      const uniqueBefore = ids.size;
+      try {
+        for await (const candidate of entries) {
+          if (signal.aborted) throw abortReason(signal);
+          entryCandidates++;
+          ids.add(candidate.id);
+        }
+      } finally {
+        await entries.return(undefined);
+      }
+      sink?.onIndexEntriesRead(
+        index.name,
+        1,
+        entryCandidates,
+        ids.size - uniqueBefore,
+      );
+    }
+    return ids;
   }
 
   private async materializeCandidatePlan(
@@ -2049,6 +2491,14 @@ function serializeDocument(document: Record<string, any>): string {
 
 function parseDocument<T>(json: string): T {
   return bsonJsonCodec.parse<T>(json);
+}
+
+function isQueryObject(value: unknown): value is Record<string, any> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function abortReason(signal: AbortSignal): unknown {
+  return signal.reason ?? new DOMException('Operation cancelled', 'AbortError');
 }
 
 function supportsLookupValue(value: any): boolean {

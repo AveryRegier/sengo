@@ -102,6 +102,7 @@ describe('query optimizer S3 scenario contract', () => {
   let requestDelayMs = 0;
 
   beforeEach(async () => {
+    requestDelayMs = 0;
     client = new SengoClient();
     simulator = new S3BucketSimulator();
     requests = [];
@@ -245,9 +246,8 @@ describe('query optimizer S3 scenario contract', () => {
     {
       name: 'OR across two indexed branches',
       filter: { $or: [{ status: 'active' }, { region: 'north' }] },
-      maxDocumentGets: DOCUMENT_COUNT,
-      maxIndexReads: 8,
-      allowScan: true,
+      maxDocumentGets: 96,
+      maxIndexReads: 2,
     },
     {
       name: 'OR with one unindexed branch',
@@ -857,6 +857,163 @@ describe('query optimizer S3 scenario contract', () => {
     );
   });
 
+  it('unions all indexed OR branches before loading documents', async () => {
+    const filter = { $or: [{ status: 'active' }, { region: 'north' }] };
+    const result = await collection.find(
+      filter,
+      { explain: 'executionStats' },
+    );
+
+    expect(result.result?.map(document => document._id).sort()).toEqual(
+      expected(filter).map(document => document._id).sort(),
+    );
+    expect(metrics().documentGets).toBe(96);
+    expect(metrics().indexReads).toBe(2);
+    expect(metrics().collectionLists).toBe(0);
+    expect(result.executionStats?.stage).toBe('INDEX_LOOKUP');
+    expect(result.executionStats?.candidateCompositions).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          operation: 'union',
+          source: 'indexedBranches',
+          branches: 2,
+          unrestrictedBranches: 0,
+          candidateIds: 96,
+          sourceIndexes: expect.arrayContaining(['region_1', 'status_1']),
+        }),
+      ]),
+    );
+  });
+
+  it('deduplicates repeated IDs across indexed OR branches', async () => {
+    const filter = {
+      $or: [
+        { status: 'active' },
+        { status: 'active' },
+        { region: 'north' },
+      ],
+    };
+    const result = await collection.find(
+      filter,
+      { explain: 'executionStats' },
+    );
+    const ids = result.result?.map(document => document._id) ?? [];
+
+    expect(ids.sort()).toEqual(
+      expected(filter).map(document => document._id).sort(),
+    );
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(metrics().documentGets).toBe(96);
+    expect(result.executionStats?.candidateCompositions).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          operation: 'union',
+          inputCandidateIds: [60, 60, 48],
+          candidateIds: 96,
+        }),
+      ]),
+    );
+  });
+
+  it('keeps a mixed indexed and unindexed OR unrestricted', async () => {
+    const filter = {
+      $or: [
+        { status: 'active' },
+        { $expr: { $eq: ['$age', 21] } },
+      ],
+    };
+    const result = await collection.find(
+      filter,
+      { explain: 'executionStats' },
+    );
+
+    expect(result.result?.map(document => document._id).sort()).toEqual(
+      expected(filter).map(document => document._id).sort(),
+    );
+    expect(result.executionStats?.stage).toBe('COLLECTION_SCAN');
+    expect(result.executionStats?.scanReason).toContain('unrestricted branch');
+    expect(metrics().documentGets).toBe(DOCUMENT_COUNT);
+    expect(metrics().indexReads).toBe(0);
+    expect(metrics().collectionLists).toBe(1);
+    expect(result.executionStats?.candidateCompositions).toEqual([
+      expect.objectContaining({
+        operation: 'unrestricted',
+        source: 'branch',
+        unrestrictedBranches: 1,
+      }),
+    ]);
+  });
+
+  it('uses a safe common AND predicate for an unrestricted OR', async () => {
+    const filter = {
+      status: 'active',
+      $or: [
+        { region: 'north' },
+        { $expr: { $eq: ['$age', 21] } },
+      ],
+    };
+    const result = await collection.find(
+      filter,
+      { explain: 'executionStats' },
+    );
+
+    expect(result.result?.map(document => document._id).sort()).toEqual(
+      expected(filter).map(document => document._id).sort(),
+    );
+    expect(metrics().documentGets).toBe(60);
+    expect(metrics().indexReads).toBe(1);
+    expect(metrics().collectionLists).toBe(0);
+    expect(result.executionStats?.stage).toBe('INDEX_LOOKUP');
+    expect(result.executionStats?.candidateCompositions).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          operation: 'intersection',
+          source: 'commonPredicate',
+          unrestrictedBranches: 1,
+          inputCandidateIds: [60],
+          candidateIds: 60,
+        }),
+      ]),
+    );
+  });
+
+  it('preserves nested AND and OR intersections without false negatives', async () => {
+    const filter = {
+      $and: [
+        { status: 'active' },
+        {
+          $or: [
+            { region: 'north' },
+            { status: 'pending' },
+          ],
+        },
+      ],
+    };
+    const result = await collection.find(
+      filter,
+      { explain: 'executionStats' },
+    );
+
+    expect(result.result?.map(document => document._id).sort()).toEqual(
+      expected(filter).map(document => document._id).sort(),
+    );
+    expect(metrics().documentGets).toBe(12);
+    expect(metrics().collectionLists).toBe(0);
+    expect(result.executionStats?.candidateCompositions).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          operation: 'union',
+          candidateIds: 96,
+        }),
+        expect.objectContaining({
+          operation: 'intersection',
+          inputCandidateIds: [60, 96],
+          candidateIds: 12,
+        }),
+      ]),
+    );
+  });
+
   it('keeps an exact AND intersection on the key-only count path', async () => {
     const filter = { status: 'active', region: 'north' };
     const result = await collection.countDocuments(
@@ -878,6 +1035,21 @@ describe('query optimizer S3 scenario contract', () => {
       status: 'active',
       region: 'north',
     });
+    await cursor.close();
+    const afterClose = metrics();
+    await new Promise(resolve => setTimeout(resolve, 10));
+
+    expect(activeRequests).toBe(0);
+    expect(metrics()).toEqual(afterClose);
+  });
+
+  it('drains active index and document work when an OR cursor closes', async () => {
+    requestDelayMs = 2;
+    const cursor = collection.find({
+      $or: [{ status: 'active' }, { region: 'north' }],
+    });
+
+    await expect(cursor.next()).resolves.toBeDefined();
     await cursor.close();
     const afterClose = metrics();
     await new Promise(resolve => setTimeout(resolve, 10));

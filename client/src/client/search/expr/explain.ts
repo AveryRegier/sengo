@@ -80,15 +80,33 @@ export function describeQueryExpressions(
           indexPredicates[indexedPredicate[0]],
           orIndex,
         );
+    const unionIndexed = Array.isArray(value) &&
+      value.length > 0 &&
+      value.every(clause =>
+        clause !== null &&
+        typeof clause === 'object' &&
+        !Array.isArray(clause) &&
+        queryHasSelectedSource(
+          clause as Record<string, unknown>,
+          indexContexts,
+        )
+      );
+    const unionIndexEffect: IndexEffect = appliedAtIndex
+      ? indexEffect
+      : unionIndexed
+        ? { kind: 'narrowing', entryKeys: [] }
+        : indexEffect;
     return [queryStat(
       field,
       field,
       true,
-      appliedAtIndex ? 'index' : 'postLoad',
+      appliedAtIndex || unionIndexed ? 'index' : 'postLoad',
       appliedAtIndex
         ? 'equality index covered all $or branches'
-        : 'top-level $or evaluated after load',
-      indexEffect,
+        : unionIndexed
+          ? 'candidate union covered all indexed $or branches; evaluated after load'
+          : 'top-level $or evaluated after load',
+      unionIndexEffect,
     )];
   }
 
@@ -203,6 +221,38 @@ export function describeQueryExpressions(
     value,
     selectedIndex,
   )];
+}
+
+function queryHasSelectedSource(
+  query: Record<string, unknown>,
+  contexts: readonly SelectedIndexEffectContext[],
+): boolean {
+  return Object.entries(query).some(([field, value]) => {
+    if (field === '$and' && Array.isArray(value)) {
+      return value.some(clause =>
+        clause !== null &&
+        typeof clause === 'object' &&
+        !Array.isArray(clause) &&
+        queryHasSelectedSource(
+          clause as Record<string, unknown>,
+          contexts,
+        )
+      );
+    }
+    if (field === '$or' && Array.isArray(value)) {
+      return value.length > 0 && value.every(clause =>
+        clause !== null &&
+        typeof clause === 'object' &&
+        !Array.isArray(clause) &&
+        queryHasSelectedSource(
+          clause as Record<string, unknown>,
+          contexts,
+        )
+      );
+    }
+    return !field.startsWith('$') &&
+      contexts.some(context => context.fields.includes(field));
+  });
 }
 
 function directValueStat(
