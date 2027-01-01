@@ -52,7 +52,7 @@ describe('BSON equality and ordering integration', () => {
       'number',
     ]);
     expect(distinct).toHaveLength(3);
-    expect(sorted.slice(0, 3).map(document => document.value.toString()))
+    expect(sorted.slice(0, 3).map(document => String(document.value)))
       .toEqual(['1', '1', '1']);
     expect(simulator.getIndexAccessLogDetailed()).toEqual(
       expect.arrayContaining([
