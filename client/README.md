@@ -1,32 +1,53 @@
-# Sengo
+# Sengo Client
 
-Sengo is an open source clean room implementation of a useful subset of the MongoDB client for Node.js, using AWS S3 as a backend for document storage.
+Sengo is an open-source, clean-room MongoDB-like client for Node.js backed by
+AWS S3. It targets applications that need familiar document operations without
+paying for an always-on database process.
 
 ## Motivation
-Sengo is designed for small, cost-sensitive applications. It uses AWS S3 for document storage and works well in an AWS Node.js Lambda. It is ideal for apps with infrequent use (e.g., volunteer orgs, occasional data entry) and aims for near-zero storage costs when idle. Sengo supports efficient search and retrieval via a flexible, document-based indexing system. See [docs/INDEX-DESIGN.md](../docs/INDEX-DESIGN.md) for details on the indexing feature design and future plans.
 
-The first application sengo was used for has about 30 users, who each use it a few times a month. The application is of moderate complexity with 6 collections. The monthly costs are typically less than a $1 and has never exceeded
-the $10/month cost goal.
+There is no provisioned database or minimum compute charge. In an idle
+serverless application, the database cost is S3 storage only; document and
+index operations are billed when the application uses them. This makes S3
+practical for nonprofits, volunteer organizations, internal tools, prototypes,
+and other intermittent workloads.
 
-## Features
-- MongoDB-like API for document operations
-   - Supports all the CRUD operations and equality expressions, $limit
-   - Supports compound and unique indexes
-   - Explain mode
-- AWS S3 as the storage backend
-- Written in TypeScript for Node.js
+The first production use served about 30 users across six collections and
+usually cost less than $1/month.
 
-See [Supported Commands and Operators](../docs/SUPPORTED-COMMANDS-OPERATORS.md)
-for the supported surface and explicit out-of-scope features.
+## Performance model
+
+Sengo minimizes the expensive S3 work: full document GETs. It uses lazy cursor
+iteration, compound and unique indexes, multikey membership, multi-index AND
+intersection and OR union, exact ordered streaming, and demand-bounded
+sort/limit loading. Build-time statistics rank safe plans but never weaken
+candidate correctness.
+
+Explain mode reports estimated and actual S3 cost, and the optimizer contract
+is guarded by deterministic request-count scenarios.
+
+## API surface
+
+- MongoDB-like insert, read, update, replace, delete, and bulk operations
+- Query expressions, projection, cursors, sort, skip, limit, and hints
+- `$natural` scans when scan order is explicitly required
+- Compound, unique, and multikey indexes
+- Explain for plan selection, execution cost, expressions, cache, and writes
+- Memory backend for local development plus AWS S3 for deployment
+
+Sengo is intentionally a supported subset, not a MongoDB server replacement.
+See [Supported Commands and Operators](../docs/SUPPORTED-COMMANDS-OPERATORS.md),
+[Index Design](../docs/INDEX-DESIGN.md), and
+[Sengo Design Decisions](../docs/SENGO-DESIGN-DECISIONS.md).
 
 ## Getting Started
 1. Install dependencies:
    ```sh
    npm install
    ```
-2. Build the project:
+2. Verify the project:
    ```sh
-   npx run verify
+   npm run verify
    ```
 
 ## Usage Example
@@ -49,8 +70,15 @@ const bulkInsertResult = await collection.insertMany([
 console.log('Inserted count:', bulkInsertResult.insertedCount);
 
 // Find a document by _id
-const found = await collection.find({ _id: insertResult.insertedId });
+const found = await collection.findOne({ _id: insertResult.insertedId });
 console.log('Found:', found);
+```
+
+For S3 performance scenarios:
+
+```sh
+npm run test:optimizer
+npm run test:optimizer:report
 ```
 
 ## License

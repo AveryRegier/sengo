@@ -58,17 +58,20 @@ The current implementation is solid for basic read-query explain output, but it 
 
 #### 1) Index choice, docs loaded, and optimization impact
 
-Achieved in a basic form:
+Implemented:
 
 - `onPlanWinner` records the winning stage and index
 - `onIndexEntriesRead` records entry files and candidate counts
 - `onDocsLoaded` records document count
 - `onSortLimit` records whether sort/limit were applied after load
+- `indexSortLimitOptimization` reports whether indexed optimization was used
+  and the reason
 - `onTimingPart` records timing buckets for index- and scan-related work
+- estimated-versus-actual counters expose the request-cost impact
 
-Still incomplete:
-
-- The final `executionStats` does not include a rich “how much the limit/sort optimized the load” narrative beyond a boolean/reason pair.
+The output intentionally favors stable counters and a concise reason over
+generated prose. Add richer detail only when it adds an operationally useful
+fact.
 
 #### 2) When there is a scan
 

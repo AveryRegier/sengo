@@ -3,7 +3,10 @@
 
 
 ## Cleanup
-- [ ] Remove test and code cruft that accumulated while fixing S3 access log expectation failures
+- [ ] Tighten optimizer test types by replacing remaining `any` assertions and
+      simulator/store casts with shared typed test helpers.
+- [ ] Review direct `S3BucketSimulator.getLogs()` classification remaining in
+      optimizer tests for reuse through the shared access-log helpers.
 
 ## Index Maintenance Gaps / Future Work
 - [x] Ensure index maintenance is handled for document deletion (deleteOne/remove)

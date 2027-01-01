@@ -165,7 +165,13 @@ admin client does not notify already-running clients about the new index.
 Creating the index through the same collection/store is serialized with writes
 through that store, but does not coordinate independent stores or processes.
 
-The exact missing/null behavior and array-valued index-field behavior must be documented and tested before claiming MongoDB compatibility. Sparse and partial unique indexes are out of scope unless explicitly added.
+Missing and explicit `null` values share one index value for equality and
+ordering. That index equivalence does not prove document presence: `$exists`
+remains a post-load predicate unless another candidate source safely narrows the
+query. Array fields use deduplicated multikey memberships; dotted paths through
+embedded-document arrays preserve same-element tuple correlation, while
+parallel arrays in one compound index are rejected. Sparse and partial unique
+indexes remain out of scope.
 
 ## Query performance
 

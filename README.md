@@ -1,30 +1,50 @@
-# Sengo Monorepo
+# Sengo: a low-cost S3 database for Node.js
+
+Sengo is an open-source, clean-room implementation of a useful subset of the
+MongoDB Node.js client backed by AWS S3. It is designed for serverless
+applications whose usage is intermittent and whose database bill matters.
+
+There is no database server or always-on compute tier to keep warm. Idle cost is
+the S3 storage itself and no S3 request is made unless application code runs.
+That makes Sengo a practical fit for nonprofit tools, volunteer systems,
+community services, occasional data entry, prototypes, and other workloads
+that need a familiar document API without paying for an idle database instance.
+
+Sengo is not a drop-in MongoDB server. It intentionally supports a tested,
+documented subset and makes S3-specific design decisions where full MongoDB
+parity would create scans or extra requests. See
+[Supported Commands and Operators](docs/SUPPORTED-COMMANDS-OPERATORS.md) and
+[Sengo Design Decisions](docs/SENGO-DESIGN-DECISIONS.md).
+
+The first application Sengo was used for served about 30 users, each active a
+few times per month, across six moderately complex collections. Its monthly
+AWS cost was typically under $1 and stayed below the project's $10/month goal.
 
 This repository contains:
 
-- **client/**: The Sengo MongoDB-like client library (TypeScript, Node.js) ([client/README.md](client/README.md))
-- **shell/**: An interactive shell for using the Sengo client ([shell/README.md](shell/README.md))
+- **client/**: the TypeScript/Node.js S3 and memory-backed client
+  ([client/README.md](client/README.md))
+- **shell/**: an interactive operations and development shell
+  ([shell/README.md](shell/README.md))
 
-## Motivation
-Sengo is designed for small, cost-sensitive applications. It uses AWS S3 for document storage and works well in an AWS Node.js Lambda. Included is a local shell that can be used to help support your applications.
+## Why Sengo
 
-It is ideal for apps with infrequent use (e.g., volunteer orgs, occasional data entry) and aims for near-zero storage costs when idle.
+- **Cheap when busy, essentially free while idle or unused:** no provisioned
+  database process or minimum capacity; S3 storage still incurs its normal low
+  cost.
+- **Performance measured in S3 work:** indexes, lazy cursors, AND/OR candidate
+  intersection, ordered streaming, and demand-bounded sort/limit paths reduce
+  document GETs and memory.
+- **MongoDB-like developer workflow:** common CRUD, query/update operators,
+  projections, cursors, compound/unique indexes, bulk operations, and explain.
+- **Cost visibility:** explain and deterministic S3 scenarios expose candidate
+  counts, document GETs, index reads, list operations, estimates, and actuals.
+- **Portable path upward:** start with S3-backed Sengo, move to MongoDB when the
+  workload grows beyond Sengo's tested subset.
 
-The first application sengo was used for has about 30 users, who each use it a few times a month. The application is of moderate complexity with 6 collections. The monthly costs are typically less than a $1 and has never exceeded
-the $10/month cost goal.
-
-# Features
-Sengo supports 
-* Efficient search and retrieval via a flexible, document-based indexing system. See [docs/INDEX-DESIGN.md](./docs/INDEX-DESIGN.md). 
-* Compound and unique indexes.
-* Explain mode.
-* Is compatible with a subset of MongoDB syntax, so you can easily switch to it as your needs grow.
-* All the basic CRUD operations and logical expressions are supported.
-
-Sengo targets MongoDB-compatible client behavior while preserving its S3 cost
-model. Intentional incompatibilities are architectural contracts, not parity
-backlog; see [Sengo Design Decisions](docs/SENGO-DESIGN-DECISIONS.md).
-
+Sengo's priority is real S3 cost for practical nonprofit workloads, not
+claiming MongoDB feature parity. Correctness and bounded request cost take
+precedence over adding an expensive abstraction.
 
 ## Getting Started
 
@@ -96,30 +116,32 @@ when invoking Vitest directly.
 
 - To use the client library, see `client/README.md` for details.
 
-## Supported Client Features
+## Supported Client Surface
 
-Sengo gives you a MongoDB-like programming model for common application workflows, with data stored in S3.
+Sengo provides a MongoDB-like programming model for common application
+workflows, with documents stored in S3.
 
 What you can do today:
 
-- Insert one or many documents with `insertOne` and `insertMany`
-- Query documents with `find` and `findOne`
-- Count matching documents with `countDocuments`
-- Update a single document with `updateOne` using `$set`
-- Update all matching documents with `updateMany` using `$set`
-- Delete a single document with `deleteOne`
-- Delete all matching documents with `deleteMany`
-- Create, list, and drop indexes with `createIndex`, `listIndexes`, and `dropIndex`
-- Sort and limit query results using query options
+- Insert: `insertOne`, `insertMany`, and `bulkWrite`
+- Read: lazy cursors, `find`, `findOne`, `countDocuments`,
+  `estimatedDocumentCount`, and `distinct`
+- Query windows: projection, sort, skip, limit, batch size, hints, `$natural`
+- Update: `updateOne`, `updateMany`, `findOneAndUpdate`, and supported update
+  operators including `$set`, `$inc`, `$unset`, `$push`, `$addToSet`, `$pull`,
+  and others
+- Replace/delete: `replaceOne`, `findOneAndReplace`, `findOneAndDelete`,
+  `deleteOne`, and `deleteMany`
+- Indexes: single, compound, unique, multikey, list, drop, and maintenance
+- Explain: query plans, execution counters, index estimates, expression
+  placement, cache use, and write cost
 
-Supported query operators:
+The supported query language includes logical combinations, equality and
+comparison, membership, presence, shape, regex, and a documented subset of
+`$expr`.
 
-- Logical: `$or`
-- Comparison/membership: `$eq`, `$ne`, `$gt`, `$gte`, `$lt`, `$lte`, `$in`, `$nin`, `$exists`
-- Direct field equality: for example `{ status: 'active' }`
-
-See [Supported Commands and Operators](docs/SUPPORTED-COMMANDS-OPERATORS.md) for
-tested compatibility boundaries and recommended rewrites.
+See [Supported Commands and Operators](docs/SUPPORTED-COMMANDS-OPERATORS.md)
+for the exact tested surface and recommended rewrites.
 
 ### Generic Query Examples
 
@@ -203,7 +225,9 @@ await client.close();
 
 ## Explain mode
 
-Sengo supports explain output on read and write calls to help you understand plan selection, index usage, scan fallback, unsupported predicates, and write cost.
+Sengo explain output is built for an S3 cost model: it shows why a plan won,
+which indexes contributed, how candidate sets were intersected or unioned, and
+what the query actually loaded.
 
 ### Explain modes
 
@@ -234,16 +258,22 @@ console.log(result.executionStats?.expressionStats);
 ### What explain helps you answer
 
 - Did the query use an index or fall back to a collection scan?
-- Was a sort or limit applied after document load instead of in index order?
-- Did a query expression run in index space or only after load?
+- Which indexes participated in an AND intersection or OR union?
+- Was a sort or limit served incrementally from exact index order, or after
+  document load?
+- Did a query expression narrow candidates, prove a result, or require
+  post-load verification?
 - Was a MongoDB-like operator unsupported in Sengo?
-- How many index files were touched during a write?
+- How many document GETs, index reads, lists, and index writes occurred?
 
 When explain shows a scan or post-load sort/limit, it is a strong indicator that a new index may help. See the index guidance below for safe recommendations.
 
 ## How Indexes Work (And Why They Matter)
 
-In S3-backed systems, the expensive part of a query is usually loading full document files. Indexes help reduce those reads.
+In S3-backed systems, loading full document files is usually the expensive
+part of a query. Sengo's optimizer treats candidate correctness and request
+cost separately: statistics rank only already-safe plans. Multiple indexes can
+intersect for AND, union for OR, and stream verified results on demand.
 
 ### Indexes you can create
 
@@ -251,6 +281,9 @@ In S3-backed systems, the expensive part of a query is usually loading full docu
    - `createIndex({ status: 1 })`
 - Compound index, for filter + sort patterns:
    - `createIndex({ customerId: 1, createdAt: -1 })`
+
+For S3 cost-focused behavior, current implementation details, and explicit
+tradeoffs, see [Index Design](docs/INDEX-DESIGN.md).
 
 ### Practical rule for compound indexes
 

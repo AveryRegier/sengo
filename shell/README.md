@@ -1,6 +1,13 @@
 # Sengo Shell
 
-This package provides an interactive shell for the Sengo MongoDB-like client.
+This package provides an interactive shell for the Sengo MongoDB-like client:
+a serverless, S3-backed document database with no idle compute tier. Use the
+shell to develop locally, inspect S3-backed collections, run explain, and
+maintain indexes.
+
+Sengo is designed for cost-sensitive applications such as nonprofit and
+volunteer systems. It still charges normal S3 storage and request costs, but
+does not require a database process to remain running.
 
 ## AWS S3 Setup for Sengo
 
