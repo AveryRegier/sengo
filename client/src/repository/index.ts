@@ -39,6 +39,7 @@ export type CandidatePlanMetadata = {
   canUseKeysAsResult: boolean;
   indexName?: string;
   order?: 'exact' | 'partial' | 'none';
+  candidateSkipApplied?: boolean;
 };
 
 export interface CollectionStore<T> {

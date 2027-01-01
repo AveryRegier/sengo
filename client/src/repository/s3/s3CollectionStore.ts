@@ -60,6 +60,8 @@ import {
   type S3CandidatePlan,
   type S3CandidateQueryTree,
   type S3ExecutableCandidateTree,
+  type S3ImmutablePlanContext,
+  createS3ImmutablePlanContext,
 } from './s3CandidatePlanSelection.js';
 import { hintCanSafelyContribute as canHintContribute } from '../plannerPolicy.js';
 
@@ -73,6 +75,17 @@ type S3KeyPage = {
   IsTruncated?: boolean;
   NextContinuationToken?: string;
 };
+
+function suppressPlanWinnerEvents(sink: ExplainSink | undefined): ExplainSink | undefined {
+  if (!sink) return undefined;
+  return new Proxy(sink, {
+    get(target, property) {
+      if (property === 'onPlanWinner') return () => {};
+      const value = Reflect.get(target, property, target);
+      return typeof value === 'function' ? value.bind(target) : value;
+    },
+  });
+}
 
 class S3KeyIterator extends CancellableIterator<string> {
   private readonly seenTokens = new Set<string>();
@@ -549,7 +562,6 @@ class S3OrderedDocumentIterator<T> extends CancellableIterator<WithId<T>> {
     new Map<string, Promise<WithId<T> | null>>();
   private readonly countedLoads = new Set<string>();
   private loaded = 0;
-
   constructor(
     private readonly sources: CancellableAsyncIterable<string>[],
     private readonly query: Record<string, any>,
@@ -1027,11 +1039,22 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
     options?: FindOptions,
     sink?: ExplainSink,
     readOptions?: import('../index').CandidateReadOptions,
+    context?: S3ImmutablePlanContext,
+    recordPlanWinner = true,
   ): Promise<S3CandidatePlan<T>> {
     if (this.closed) throw new MongoClientClosedError('Store is closed');
-    const analysis = QueryOptimizer.analyze(query);
+    if (!recordPlanWinner) sink = suppressPlanWinnerEvents(sink);
+    const normalizedHint = context?.normalizedHint ?? normalizeIndexHint(options?.hint);
+    await this.ensureIndexesLoaded();
+    const planContext = context ?? createS3ImmutablePlanContext({
+      query,
+      findOptions: options,
+      sink,
+      normalizedHint,
+      availableIndexes: [...this.loadedIndexes.values()],
+    });
+    const analysis = context ? QueryOptimizer.analyze(query) : planContext.analysis;
     const queryForIndex = analysis.indexQuery;
-    const normalizedHint = normalizeIndexHint(options?.hint);
     const naturalDirection = naturalHintDirection(normalizedHint);
     let hintedIndex: S3CollectionIndex | undefined;
     if (normalizedHint !== undefined) {
@@ -1200,6 +1223,7 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
         candidateTree,
         hintedIndex,
         options,
+        planContext,
       );
       const legacyIndex = this.findBestIndex(
         queryForIndex,
@@ -1225,6 +1249,7 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
             sink,
             readOptions,
             options,
+            planContext,
           );
       if (logical) {
         const sourceIndexes = this.logicalSourceIndexes(logical);
@@ -1584,7 +1609,6 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
             finalFieldFiltered,
           ),
         );
-      if (canSkipCandidates && findOptions) findOptions.skip = 0;
       const estimate = this.estimateIndexPlan(index, queryForIndex);
       const hintContributed = hintedIndex === index;
       sink?.onPlanWinner(
@@ -1699,7 +1723,6 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
     const candidateLimit = findOptions?.limit !== undefined && findOptions.limit > 0
       ? findOptions.limit - (canSkipCandidates ? skip : 0)
       : findOptions?.limit;
-    if (canSkipCandidates && findOptions) findOptions.skip = 0;
     return {
       analysis,
       kind: 'indexLookup',
@@ -1751,11 +1774,13 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
     tree: S3CandidateQueryTree,
     hintedIndex?: S3CollectionIndex,
     options?: FindOptions,
+    context?: S3ImmutablePlanContext,
   ): S3CandidateQueryTree {
     return this.candidateQueryComposer().classify(
       tree,
       hintedIndex,
       options,
+      context,
     );
   }
 
@@ -1764,12 +1789,14 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
     sink: ExplainSink | undefined,
     readOptions: import('../index').CandidateReadOptions | undefined,
     options?: FindOptions,
+    context?: S3ImmutablePlanContext,
   ): Promise<S3ExecutableCandidateTree<T> | undefined> {
     return this.candidateQueryComposer().buildExecutable(
       tree,
       sink,
       readOptions,
       options,
+      context,
     );
   }
 
@@ -1785,9 +1812,9 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
         ),
       (index, query, options) =>
         this.hintCanSafelyContribute(index, query, options),
-      async (branchQuery, options, sink, readOptions) => {
+      async (branchQuery, options, sink, readOptions, context) => {
         const branchHint = resolvePlanHint(
-          options?.hint,
+          context.normalizedHint ?? options?.hint,
           this.loadedIndexes,
         );
         const branchAnalysis = QueryOptimizer.analyze(branchQuery);
@@ -1800,16 +1827,20 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
           );
         return this.selectCandidatePlan(
           branchQuery,
-          options
-            ? {
-                sort: options.sort,
-                ...(hintedIndexCanContribute
-                  ? { hint: options.hint }
-                  : {}),
-              }
-            : undefined,
+          {
+            sort: context.window.sort as FindOptions['sort'],
+            skip: context.window.skip,
+            ...(context.window.limit !== undefined
+              ? { limit: context.window.limit }
+              : {}),
+            ...(hintedIndexCanContribute
+              ? { hint: context.normalizedHint }
+              : {}),
+          },
           sink,
           readOptions,
+          context,
+          false,
         );
       },
     );
@@ -2027,6 +2058,7 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
         canUseKeysAsResult: false,
         indexName,
         order: 'exact' as const,
+        candidateSkipApplied: plans.some(plan => plan.canSkipCandidates === true),
       }),
     });
   }
@@ -2053,6 +2085,12 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
       query,
       requestedSort,
       indexName,
+      {
+        mode: 'indexLookup',
+        canUseKeysAsResult: false,
+        indexName,
+        order: 'exact',
+      },
     );
   }
 
@@ -2061,7 +2099,9 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
   ): CancellableAsyncIterable<string>[] {
     if (plan.prepared?.orderedEntries) {
       return plan.prepared.orderedEntries.map(ids =>
-        toCancellableIterable(ids.map(id => this.id2key(id)))
+        toCancellableIterable(
+          ids.map(id => this.id2key(id)),
+        )
       );
     }
     if (plan.candidateIds) {
@@ -2290,6 +2330,12 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
     sink: ExplainSink | undefined,
     readOptions: CandidateReadOptions | undefined,
   ): Promise<CancellableAsyncIterable<WithId<T>>> {
+    if (plan.canSkipCandidates) {
+      options = {
+        ...options,
+        skip: 0,
+      };
+    }
     const analysis = plan.analysis;
     if (plan.kind === 'idLookup') {
       return this.materializeCandidatePlan(plan, options, sink);
@@ -2301,13 +2347,13 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
         const exactOrdered = options?.sort &&
           store.logicalTreeHasExactOrder(
             plan.logicalSources,
-            options.sort,
+            options!.sort!,
           );
         if (exactOrdered) {
           const orderedBranches =
             store.flattenExactOrderedLogicalBranches(
               plan.logicalSources,
-              options.sort!,
+              options!.sort!,
             );
           if (orderedBranches) {
             sink?.onSortLimit(
@@ -2319,13 +2365,16 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
             return store.mergeOrderedCandidateSources(
               orderedBranches,
               analysis.original,
-              options.sort!,
+              options!.sort!,
               plan.index?.name,
               {
                 mode: 'indexLookup',
                 canUseKeysAsResult: false,
                 indexName: plan.index?.name,
                 order: 'exact',
+                candidateSkipApplied: orderedBranches.some(branch =>
+                  branch.canSkipCandidates === true
+                ),
               },
             );
           }
@@ -2397,6 +2446,7 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
               mode: 'indexLookup',
               canUseKeysAsResult: true,
               indexName: plan.index?.name,
+              candidateSkipApplied: plan.canSkipCandidates === true,
             }),
           });
         }
@@ -2454,6 +2504,7 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
               mode: 'indexLookup',
               canUseKeysAsResult: plan.canUseKeysAsResult === true,
               indexName: index.name,
+              candidateSkipApplied: plan.canSkipCandidates === true,
             }),
           });
         }
@@ -2472,6 +2523,7 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
             canUseKeysAsResult: plan.canUseKeysAsResult === true,
             indexName: index.name,
             order: this.indexPlanHasExactOrder(plan, options?.sort),
+            candidateSkipApplied: plan.canSkipCandidates === true,
           },
         );
         return stream;
@@ -2488,6 +2540,7 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
             mode: 'indexLookup',
             canUseKeysAsResult: true,
             indexName: plan.index?.name,
+            candidateSkipApplied: plan.canSkipCandidates === true,
           }),
         });
       }
@@ -2548,6 +2601,7 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
             canUseKeysAsResult: plan.canUseKeysAsResult === true,
             indexName: index.name,
             order: this.indexPlanHasExactOrder(plan, options?.sort),
+            candidateSkipApplied: plan.canSkipCandidates === true,
           },
         );
     }
@@ -2889,6 +2943,7 @@ export class S3CollectionStore<T> implements CollectionStore<T> {
       mode: plan.kind,
       canUseKeysAsResult: plan.canUseKeysAsResult === true,
       indexName: plan.index?.name,
+      candidateSkipApplied: plan.canSkipCandidates === true,
     };
     return Object.assign(source, {
       documentsLoaded: () => 0,

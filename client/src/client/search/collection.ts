@@ -252,6 +252,9 @@ export class CollectionSearch<T> {
     options.skip = candidateOptions.skip ?? 0;
     const metadata = candidates.candidatePlanMetadata?.() as
       CandidatePlanMetadata | undefined;
+    if (metadata?.candidateSkipApplied) {
+      candidateOptions.skip = 0;
+    }
     if (options.sort && metadata?.order !== 'exact') {
       const deferred = new SearchResultIterator(candidates, query, {
         ...options,

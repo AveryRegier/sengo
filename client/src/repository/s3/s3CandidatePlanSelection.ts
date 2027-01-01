@@ -1,4 +1,5 @@
 import type { ExplainSink, PlanEstimate } from '../../client/explain.js';
+import type { ExplainVerbosity } from '../../client/explain.js';
 import {
   isIdIndexHint,
   naturalHintDirection,
@@ -69,6 +70,61 @@ export type S3ResolvedPlanHint = {
   isIdIndex: boolean;
   index?: S3CollectionIndex;
 };
+
+export type S3ImmutablePlanContext = Readonly<{
+  normalizedHint?: Hint;
+  analysis: ReturnType<typeof QueryOptimizer.analyze>;
+  window: Readonly<{
+    sort: Readonly<Record<string, 1 | -1>>;
+    skip: number;
+    limit?: number;
+  }>;
+  availableIndexes: readonly S3CollectionIndex[];
+  safeIndexes: readonly S3CollectionIndex[];
+  statsAvailable: boolean;
+  explainPolicy: Readonly<{
+    enabled: boolean;
+    verbosity?: ExplainVerbosity;
+  }>;
+}>;
+
+export function createS3ImmutablePlanContext(options: {
+  query: Record<string, any>;
+  findOptions?: FindOptions;
+  sink?: ExplainSink;
+  normalizedHint?: Hint;
+  availableIndexes: readonly S3CollectionIndex[];
+  safeIndexes?: readonly S3CollectionIndex[];
+}): S3ImmutablePlanContext {
+  const sort = Object.freeze({
+    ...options.findOptions?.sort,
+  }) as Readonly<Record<string, 1 | -1>>;
+  const context = {
+    normalizedHint: options.normalizedHint,
+    analysis: QueryOptimizer.analyze(options.query),
+    window: Object.freeze({
+      sort,
+      skip: options.findOptions?.skip ?? 0,
+      ...(options.findOptions?.limit !== undefined
+        ? { limit: options.findOptions.limit }
+        : {}),
+    }),
+    availableIndexes: Object.freeze([...options.availableIndexes]),
+    safeIndexes: Object.freeze([
+      ...(options.safeIndexes ?? options.availableIndexes),
+    ]),
+    statsAvailable: options.availableIndexes.every(index =>
+      index.stats !== undefined
+    ),
+    explainPolicy: Object.freeze({
+      enabled: options.sink !== undefined,
+      ...(options.findOptions?.explain !== undefined
+        ? { verbosity: options.findOptions.explain }
+        : {}),
+    }),
+  };
+  return Object.freeze(context);
+}
 
 export function resolvePlanHint(
   hint: Hint | undefined,
@@ -149,6 +205,7 @@ export class S3CandidateQueryComposer<T> {
       options: FindOptions | undefined,
       sink: ExplainSink | undefined,
       readOptions: CandidateReadOptions | undefined,
+      context: S3ImmutablePlanContext,
     ) => Promise<S3CandidatePlan<T>>,
   ) {}
 
@@ -229,6 +286,7 @@ export class S3CandidateQueryComposer<T> {
     tree: S3CandidateQueryTree,
     hintedIndex?: S3CollectionIndex,
     options?: FindOptions,
+    _context?: S3ImmutablePlanContext,
   ): S3CandidateQueryTree {
     if (tree.kind === 'source') {
       const analysis = QueryOptimizer.analyze(tree.query);
@@ -282,6 +340,7 @@ export class S3CandidateQueryComposer<T> {
     sink: ExplainSink | undefined,
     readOptions: CandidateReadOptions | undefined,
     options?: FindOptions,
+    context?: S3ImmutablePlanContext,
   ): Promise<S3ExecutableCandidateTree<T> | undefined> {
     if (tree.kind === 'unrestricted') return undefined;
     if (tree.kind === 'source') {
@@ -290,6 +349,7 @@ export class S3CandidateQueryComposer<T> {
         options,
         sink,
         readOptions,
+        context!,
       );
       return plan.kind === 'scan'
         ? undefined
@@ -307,6 +367,7 @@ export class S3CandidateQueryComposer<T> {
         sink,
         readOptions,
         options,
+        context,
       );
       if (!executable) {
         if (tree.kind === 'or') return undefined;
