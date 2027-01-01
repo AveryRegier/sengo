@@ -31,6 +31,13 @@ export class BsonValueSemantics {
     if (Object.is(left, right)) return true;
     if (left === null || right === null) return false;
 
+    const leftSengoObjectId = sengoObjectIdHex(left);
+    const rightSengoObjectId = sengoObjectIdHex(right);
+    if (leftSengoObjectId !== undefined || rightSengoObjectId !== undefined) {
+      return leftSengoObjectId !== undefined &&
+        leftSengoObjectId === rightSengoObjectId;
+    }
+
     const leftNumber = this.numericValue(left);
     const rightNumber = this.numericValue(right);
     if (leftNumber !== undefined || rightNumber !== undefined) {
@@ -120,6 +127,9 @@ export class BsonValueSemantics {
 
   key(value: unknown): string {
     if (value === undefined || value === null) return 'null';
+
+    const objectId = sengoObjectIdHex(value);
+    if (objectId !== undefined) return `objectId:${objectId}`;
 
     const numeric = this.numericValue(value);
     if (numeric !== undefined) {
@@ -333,15 +343,32 @@ export const bsonValueKey =
 
 /**
  * Sengo stores documents at a key derived from the string form of `_id`.
- * This identity coercion is intentionally limited to `_id` operations.
+ * `_id` object keys intentionally retain broader primitive coercion.
+ * BSON equality handles the narrower ObjectId/string reference identity.
  */
 export function normalizeSengoId(value: unknown): unknown {
   if (value === null || value === undefined || value instanceof RegExp) {
     return value;
   }
+
   return typeof value === 'object' && 'toString' in value
     ? value.toString()
     : String(value);
+}
+
+export function sengoObjectIdHex(value: unknown): string | undefined {
+  if (
+    value !== null &&
+    typeof value === 'object' &&
+    (value as BsonObject)._bsontype === 'ObjectId' &&
+    typeof (value as BsonObject).toHexString === 'function'
+  ) {
+    return (value as BsonObject).toHexString!();
+  }
+  if (typeof value === 'string' && /^[0-9a-f]{24}$/i.test(value)) {
+    return value.toLowerCase();
+  }
+  return undefined;
 }
 
 export function uniqueBsonValues(values: readonly unknown[]): unknown[] {

@@ -60,12 +60,17 @@ describe('BSON value semantics', () => {
     expect(bsonValueCompare(4, '4')).toBeLessThan(0);
   });
 
-  it('exposes string-backed identity only through the Sengo ID helper', () => {
+  it('treats ObjectId and matching hexadecimal strings as one Sengo reference', () => {
     const id = new ObjectId('66c000000000000000000000');
 
-    expect(bsonValueEquals(id, id.toHexString())).toBe(false);
+    expect(bsonValueEquals(id, id.toHexString())).toBe(true);
+    expect(bsonValueCompare(id, id.toHexString())).toBe(0);
+    expect(bsonValueKey(id)).toBe(bsonValueKey(id.toHexString()));
     expect(normalizeSengoId(id)).toBe(id.toHexString());
     expect(normalizeSengoId(7)).toBe('7');
+    expect(bsonValueEquals(id, id.toHexString().toUpperCase())).toBe(true);
+    expect(bsonValueEquals(id, 1)).toBe(false);
+    expect(bsonValueEquals(id, { value: id.toHexString() })).toBe(false);
   });
 
   it('deduplicates values with the same BSON semantics', () => {

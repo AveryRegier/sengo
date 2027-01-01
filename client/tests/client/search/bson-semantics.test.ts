@@ -88,7 +88,7 @@ describe('BSON equality and ordering integration', () => {
     })).rejects.toMatchObject({ name: 'DuplicateKeyError', code: 11000 });
   });
 
-  it('uses the documented string identity only for _id matching', async () => {
+  it('uses ObjectId identity consistently for _id and reference fields', async () => {
     const id = new ObjectId('66c000000000000000000000');
     await collection.insertOne({ _id: id, value: id });
     simulator.clearLogs();
@@ -100,7 +100,7 @@ describe('BSON equality and ordering integration', () => {
     await expect(collection.findOne({ _id: { $ne: 'different-id' } }))
       .resolves.toMatchObject({ _id: id });
     await expect(collection.findOne({ value: id.toHexString() }))
-      .resolves.toBeNull();
+      .resolves.toMatchObject({ _id: id });
     expect(simulator.getDocumentAccessLog()).toHaveLength(4);
   });
 });
