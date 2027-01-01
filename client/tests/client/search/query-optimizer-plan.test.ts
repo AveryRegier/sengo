@@ -977,6 +977,63 @@ describe('query optimizer S3 scenario contract', () => {
     );
   });
 
+  it('keeps an indexed OR source alongside an AND child OR with no usable index', async () => {
+    const filter = {
+      $and: [
+        {
+          $or: [
+            { status: 'active' },
+            { region: 'north' },
+          ],
+        },
+        {
+          $or: [
+            { priority: 1 },
+            { priority: 2 },
+          ],
+        },
+      ],
+    };
+    const result = await collection.find(
+      filter,
+      { explain: 'executionStats' },
+    );
+    const actualMetrics = metrics();
+    const wanted = expected(filter);
+
+    expect(result.result?.map(document => document._id).sort()).toEqual(
+      wanted.map(document => document._id).sort(),
+    );
+    expect(actualMetrics).toMatchObject({
+      documentGets: 96,
+      indexReads: 2,
+      collectionGets: 96,
+      collectionHeads: 0,
+      collectionLists: 0,
+      indexGets: 0,
+      indexHeads: 2,
+      indexLists: 0,
+    });
+    expect(result.executionStats?.stage).toBe('INDEX_LOOKUP');
+    expect(result.executionStats?.candidateIds).toBe(108);
+    expect(result.executionStats?.uniqueCandidateIds).toBe(108);
+    expect(result.executionStats?.candidateCompositions).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          operation: 'union',
+          candidateIds: 96,
+        }),
+        expect.objectContaining({
+          operation: 'intersection',
+          source: 'commonPredicate',
+          unrestrictedBranches: 1,
+          inputCandidateIds: [96],
+          candidateIds: 96,
+        }),
+      ]),
+    );
+  });
+
   it('preserves nested AND and OR intersections without false negatives', async () => {
     const filter = {
       $and: [
