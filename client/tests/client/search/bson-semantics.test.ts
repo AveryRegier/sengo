@@ -169,52 +169,30 @@ describe('BSON equality and ordering integration', () => {
     ]);
   });
 
-  it('reads and enforces legacy unique ObjectId index keys', async () => {
-    for (const [ordinal, legacyPrefix] of [
-      ['13', 'bson%253AObjectId%253A'],
-      ['14', 'string%253A%2522'],
-    ] as const) {
-      const id = new ObjectId(`66c0000000000000000000${ordinal}`);
-      const collectionName = `migrated-references-${ordinal}`;
-      const migrated = client.db('s3').collection<ValueDocument>(collectionName);
-      (migrated.store as any).s3 = {
-        send: simulator.handleCommand.bind(simulator),
-      };
-      await migrated.createIndex({ value: 1 }, { unique: true });
-      await migrated.insertOne({ _id: 'legacy-owner', value: id });
+  it('normalizes uppercase hexadecimal reference lookups without changing formats', async () => {
+    const id = new ObjectId('66c000000000000000000013');
+    await collection.insertOne({ _id: 'lower', value: id });
+    await collection.createIndex({ value: 1 });
+    simulator.clearLogs();
 
-      const state = simulator.dump();
-      const canonicalKey = Object.keys(state).find(key =>
-        key.startsWith(`${collectionName}/indices/value_1/objectId%253A`)
-      );
-      expect(canonicalKey).toBeDefined();
-      const suffix = legacyPrefix.startsWith('string')
-        ? `${id.toHexString()}%2522`
-        : id.toHexString();
-      const legacyKey = canonicalKey!.replace(
-        /objectId%253A[^/]+(?=\.json$)/,
-        `${legacyPrefix}${suffix}`,
-      );
-      simulator.putObject(legacyKey, state[canonicalKey!]);
-      simulator.deleteObject(canonicalKey!);
+    await expect(collection.findOne({
+      value: id.toHexString().toUpperCase(),
+    })).resolves.toMatchObject({ _id: 'lower' });
+    expect(simulator.getDocumentAccessLog()).toHaveLength(1);
 
-      const reopenedClient = new SengoClient();
-      const reopened = reopenedClient.db('s3').collection<ValueDocument>(
-        collectionName,
-      );
-      (reopened.store as any).s3 = {
-        send: simulator.handleCommand.bind(simulator),
-      };
-      await reopened.listIndexes();
-      simulator.clearLogs();
+    const upper = client.db('s3').collection<ValueDocument>('upper-reference');
+    (upper.store as any).s3 = {
+      send: simulator.handleCommand.bind(simulator),
+    };
+    await upper.insertOne({
+      _id: 'upper',
+      value: id.toHexString().toUpperCase(),
+    });
+    await upper.createIndex({ value: 1 });
+    simulator.clearLogs();
 
-      await expect(reopened.findOne({ value: id.toHexString() }))
-        .resolves.toMatchObject({ _id: 'legacy-owner' });
-      await expect(reopened.insertOne({
-        _id: 'duplicate-hex',
-        value: id.toHexString(),
-      })).rejects.toMatchObject({ name: 'DuplicateKeyError', code: 11000 });
-      await reopenedClient.close();
-    }
+    await expect(upper.findOne({ value: id }))
+      .resolves.toMatchObject({ _id: 'upper' });
+    expect(simulator.getDocumentAccessLog()).toHaveLength(1);
   });
 });

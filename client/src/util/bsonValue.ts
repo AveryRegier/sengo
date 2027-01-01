@@ -128,9 +128,6 @@ export class BsonValueSemantics {
   key(value: unknown): string {
     if (value === undefined || value === null) return 'null';
 
-    const objectId = sengoObjectIdHex(value);
-    if (objectId !== undefined) return `objectId:${objectId}`;
-
     const numeric = this.numericValue(value);
     if (numeric !== undefined) {
       return `number:${this.numericText(numeric)}`;
@@ -341,6 +338,28 @@ export const bsonValueCompare =
 export const bsonValueKey =
   (value: unknown): string => bsonValueSemantics.key(value);
 
+export function bsonValueIdentityKey(value: unknown): string {
+  const objectId = sengoObjectIdHex(value);
+  if (objectId !== undefined) return `sengoObjectId:${objectId}`;
+  if (Array.isArray(value)) {
+    return `array:[${value.map(item =>
+      JSON.stringify(bsonValueIdentityKey(item))
+    ).join(',')}]`;
+  }
+  if (
+    value !== null &&
+    typeof value === 'object' &&
+    (Object.getPrototypeOf(value) === Object.prototype ||
+      Object.getPrototypeOf(value) === null)
+  ) {
+    const fields = Object.entries(value).map(([key, child]) =>
+      `${JSON.stringify(key)}:${JSON.stringify(bsonValueIdentityKey(child))}`,
+    );
+    return `object:{${fields.join(',')}}`;
+  }
+  return bsonValueKey(value);
+}
+
 /**
  * Sengo stores documents at a key derived from the string form of `_id`.
  * `_id` object keys intentionally retain broader primitive coercion.
@@ -350,7 +369,8 @@ export function normalizeSengoId(value: unknown): unknown {
   if (value === null || value === undefined || value instanceof RegExp) {
     return value;
   }
-
+  const objectId = sengoObjectIdHex(value);
+  if (objectId !== undefined) return objectId;
   return typeof value === 'object' && 'toString' in value
     ? value.toString()
     : String(value);

@@ -18,6 +18,7 @@ import {
 import { bsonSortComparator } from '../util/bsonSort';
 import { bsonJsonCodec } from '../util/bsonJson';
 import {
+  bsonValueIdentityKey,
   bsonValueEquals,
   bsonValueKey,
   sengoObjectIdHex,
@@ -43,9 +44,9 @@ function decodeSortIndexValue(key: string): string | number | boolean | Date | n
 
 type UniqueIndexMembership = {
   entryKey: string;
-  legacyEntryKeys: string[];
   sortValue?: unknown;
   tupleKey: string;
+  equivalentEntryKeys: string[];
 };
 
 export type IndexCandidate = {
@@ -931,10 +932,7 @@ export abstract class BaseCollectionIndex implements CollectionIndex {
     const memberships = this.getUniqueIndexMemberships(doc);
     if (!add) {
       for (const entryKey of new Set(
-        memberships.flatMap(membership => [
-          membership.entryKey,
-          ...membership.legacyEntryKeys,
-        ]),
+        memberships.flatMap(membership => membership.equivalentEntryKeys),
       )) {
         await this.changeSpecifiIndexEntry(entryKey, id, entry => entry.remove(id));
       }
@@ -944,12 +942,12 @@ export abstract class BaseCollectionIndex implements CollectionIndex {
     const attempted: UniqueIndexMembership[] = [];
     try {
       for (const membership of memberships) {
-        for (const legacyEntryKey of new Set(
-          membership.legacyEntryKeys,
+        for (const equivalentEntryKey of new Set(
+          membership.equivalentEntryKeys,
         )) {
-          if (legacyEntryKey === membership.entryKey) continue;
-          const legacyEntry = await this.fetch(legacyEntryKey);
-          if (legacyEntry.toArray().some(candidate => candidate !== id)) {
+          if (equivalentEntryKey === membership.entryKey) continue;
+          const equivalentEntry = await this.fetch(equivalentEntryKey);
+          if (equivalentEntry.toArray().some(candidate => candidate !== id)) {
             throw new DuplicateKeyError(
               `E11000 duplicate key error dup key: ${JSON.stringify(membership.sortValue ?? null)}`,
             );
@@ -1126,14 +1124,13 @@ export abstract class BaseCollectionIndex implements CollectionIndex {
 
     const memberships = new Map<string, UniqueIndexMembership>();
     for (const tuple of tupleValues) {
-      const tupleParts = tuple.values.map(bsonValueKey);
+      const tupleParts = tuple.values.map(bsonValueIdentityKey);
       const tupleKey = JSON.stringify(tupleParts);
       const pathValues = this.keys.length > 1 ? tuple.values.slice(0, -1) : tuple.values;
       const entryKey = pathValues.map(encodeUniqueIndexPathComponent).join('|');
-      const legacyEntryKeys = this.legacyUniqueIndexEntryKeys(pathValues);
       memberships.set(tupleKey, {
         entryKey,
-        legacyEntryKeys,
+        equivalentEntryKeys: this.equivalentUniqueIndexEntryKeys(pathValues),
         ...(this.keys.length > 1 ? { sortValue: tuple.values[tuple.values.length - 1] } : {}),
         tupleKey,
       });
@@ -1186,7 +1183,9 @@ export abstract class BaseCollectionIndex implements CollectionIndex {
     
     return keysForIndexPath.reduce((acc, key) => {
       const newKeys = this.getIndexFieldValues(doc, key.field).map(value =>
-        this.unique ? bsonValueKey(value) : `${value}`
+        this.unique
+          ? bsonValueKey(value)
+          : sengoObjectIdHex(value) ?? `${value}`
       );
       if (acc.length === 0) {
         return newKeys;
@@ -1214,14 +1213,14 @@ export abstract class BaseCollectionIndex implements CollectionIndex {
       leftKeys.every((value, index) => value === rightKeys[index]);
   }
 
-  private legacyUniqueIndexEntryKeys(values: unknown[]): string[] {
+  private equivalentUniqueIndexEntryKeys(values: unknown[]): string[] {
     const variants = values.map(value => {
       const hex = sengoObjectIdHex(value);
       if (hex === undefined) return [encodeUniqueIndexPathComponent(value)];
       return [
-        encodeUniqueIndexPathComponent(value),
         encodeURIComponent(`bson:ObjectId:${hex}`),
         encodeURIComponent(`string:${JSON.stringify(hex)}`),
+        encodeURIComponent(`string:${JSON.stringify(hex.toUpperCase())}`),
       ];
     });
     return variants.reduce<string[]>((keys, valueKeys) =>
@@ -1330,13 +1329,14 @@ export abstract class BaseCollectionIndex implements CollectionIndex {
   }
 
   private lookupComponents(value: unknown): string[] {
-    if (!this.unique) return [`${value}`];
+    const objectId = sengoObjectIdHex(value);
+    if (!this.unique) return [objectId ?? `${value}`];
     const hex = sengoObjectIdHex(value);
     if (hex === undefined) return [encodeUniqueIndexPathComponent(value)];
     return [
-      encodeUniqueIndexPathComponent(value),
       encodeURIComponent(`bson:ObjectId:${hex}`),
       encodeURIComponent(`string:${JSON.stringify(hex)}`),
+      encodeURIComponent(`string:${JSON.stringify(hex.toUpperCase())}`),
     ];
   }
 
@@ -1387,7 +1387,6 @@ export abstract class BaseCollectionIndex implements CollectionIndex {
     const decoded = decodeURIComponent(value);
     if (!this.unique) return decoded;
     if (decoded === 'null') return null;
-    if (decoded.startsWith('objectId:')) return decoded.slice('objectId:'.length);
     if (decoded.startsWith('bson:ObjectId:')) {
       return decoded.slice('bson:ObjectId:'.length);
     }

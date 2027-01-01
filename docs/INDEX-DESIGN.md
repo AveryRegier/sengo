@@ -45,14 +45,13 @@ Example:
 - A compound index uses the values of all leading (non-final) fields, joined by `|` after URI encoding.
 - The final declared field is stored with each ID in the entry data. It remains part of the logical compound key and provides ordering/filter data.
 
-Unique indexes use type-preserving keys, with ObjectId and matching hexadecimal
-strings canonicalized to one `objectId:<hex>` key. Queries and writes also probe
-legacy `bson:ObjectId:<hex>` and `string:"<hex>"` entry paths so indexes created
-before this canonicalization remain readable and enforce uniqueness.
+Unique indexes retain their current type-preserving entry formats. ObjectId and
+matching hexadecimal-string lookups check both current encodings, so no index
+serialization or data migration is required.
 
-Non-unique indexes retain stringified entry paths. The ObjectId/hex collision is
-therefore semantically exact; other lossy collisions are reported as narrowing
-and verified after candidate documents load.
+Non-unique indexes retain stringified entry paths. Their 24-hex ObjectId values
+normalize casing for one current entry key. Other lossy collisions are reported
+as narrowing and verified after candidate documents load.
 
 For example, index `{ category: 1, priority: 1 }` puts all documents with `category: "work"` in:
 

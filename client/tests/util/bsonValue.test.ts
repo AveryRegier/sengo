@@ -8,6 +8,7 @@ import {
 import { describe, expect, it } from 'vitest';
 import {
   bsonValueCompare,
+  bsonValueIdentityKey,
   bsonValueEquals,
   bsonValueKey,
   normalizeSengoId,
@@ -65,7 +66,10 @@ describe('BSON value semantics', () => {
 
     expect(bsonValueEquals(id, id.toHexString())).toBe(true);
     expect(bsonValueCompare(id, id.toHexString())).toBe(0);
-    expect(bsonValueKey(id)).toBe(bsonValueKey(id.toHexString()));
+    expect(bsonValueKey(id)).not.toBe(bsonValueKey(id.toHexString()));
+    expect(bsonValueIdentityKey(id)).toBe(
+      bsonValueIdentityKey(id.toHexString()),
+    );
     expect(normalizeSengoId(id)).toBe(id.toHexString());
     expect(normalizeSengoId(7)).toBe('7');
     expect(bsonValueEquals(id, id.toHexString().toUpperCase())).toBe(true);

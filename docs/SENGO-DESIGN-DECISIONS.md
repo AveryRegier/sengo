@@ -67,7 +67,9 @@ performance cost for Sengo's default mode.
 - `sengoObjectIdHex` identifies only ObjectId/24-hex equivalence.
 - All field equality and index-key semantics consume `bsonValueEquals`,
   `bsonValueCompare`, or `bsonValueKey`.
-- Type-preserving unique indexes canonicalize ObjectId and matching hex strings
-  to one key. They also probe legacy type-separated keys during migration.
-- Non-unique indexes may stringify keys. ObjectId/hex collisions are exact under
-  this rule; unrelated lossy collisions remain narrowing.
+- Current unique-index entry encodings remain unchanged. Writes and lookups
+  check the two existing representations (`ObjectId` and 24-hex string) so
+  equivalent values share uniqueness without migrating data.
+- Non-unique indexes retain their current stringified format, with 24-hex
+  casing normalized during writes and lookups. ObjectId/hex collisions can then
+  be exact; unrelated lossy collisions remain narrowing.
