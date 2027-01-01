@@ -275,10 +275,32 @@ export class S3BucketSimulator {
     return [...this.indexAccessLog];
   }
 
-  getDocumentGets() {
+  getDocumentAccesses(command?: string) {
     return this.documentAccessLog.filter(entry =>
-      entry.command === 'getObject'
+      !command || entry.command === command
     );
+  }
+
+  getIndexAccesses(command?: string) {
+    return this.indexAccessLog.filter(entry =>
+      !command || entry.command === command
+    );
+  }
+
+  getDocumentGets() {
+    return this.getDocumentAccesses('getObject');
+  }
+
+  getDocumentHeads() {
+    return this.getDocumentAccesses('headObject');
+  }
+
+  getIndexGets() {
+    return this.getIndexAccesses('getObject');
+  }
+
+  getIndexHeads() {
+    return this.getIndexAccesses('headObject');
   }
 
   getIndexEntryGets() {

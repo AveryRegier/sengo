@@ -6,8 +6,6 @@ import type { WithId } from '../../../src/types';
 import { S3BucketSimulator } from '../../repository/s3/S3BucketSimulator';
 import {
   coldCollection as createColdCollection,
-  countCollectionListRequests,
-  countIndexEntryGets,
   replaceIndexMetadata as replaceSharedIndexMetadata,
 } from '../../testutils/optimizerTestUtils';
 
@@ -60,19 +58,13 @@ describe('index hints', () => {
     documents.map(document => document.name);
 
   const documentFetches = () => {
-    return simulator.getLogs().filter(log =>
-      log.command === 'getObject' && log.key.includes('/data/')
-    );
+    return simulator.getDocumentGets();
   };
   const listRequests = () =>
     requests.filter(request => request.name === 'ListObjectsV2Command');
-  const indexEntryFetches = () => ({
-    length: countIndexEntryGets(simulator),
-  });
+  const indexEntryFetches = () => simulator.getIndexEntryGets();
   const collectionListRequests = () =>
-    ({
-      length: countCollectionListRequests(simulator, requests),
-    });
+    simulator.getCollectionListRequests('hinted-recipes');
 
   function coldCollection(): SengoCollection<Recipe> {
     return createColdCollection<Recipe>('s3', 'hinted-recipes', simulator);

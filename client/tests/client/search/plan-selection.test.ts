@@ -6,8 +6,6 @@ import type { WithId } from '../../../src/types';
 import { S3BucketSimulator } from '../../repository/s3/S3BucketSimulator';
 import {
   coldCollection as createColdCollection,
-  countCollectionListRequests,
-  countDocumentGets,
   expectWinningIndex,
   replaceIndexMetadata,
 } from '../../testutils/optimizerTestUtils';
@@ -60,11 +58,11 @@ describe('persisted statistics plan selection', () => {
   }
 
   function documentGets(): number {
-    return countDocumentGets(simulator);
+    return simulator.getDocumentGets().length;
   }
 
   function collectionLists(): number {
-    return countCollectionListRequests(simulator, undefined, 'ranked-plans');
+    return simulator.getCollectionListRequests('ranked-plans').length;
   }
 
   it('uses the same statistics for ranking and explain after live stats change', async () => {

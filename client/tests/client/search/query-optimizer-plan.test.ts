@@ -153,25 +153,21 @@ describe('query optimizer S3 scenario contract', () => {
 
   function metrics(): RequestMetrics {
     const logs = simulator.getLogs();
-    const indexLogs = logs.filter(log => log.key.includes('/indices/'));
     const listRequests = requests.filter(request =>
       request.name === 'ListObjectsV2Command'
     );
     return {
       documentGets: countDocumentGets(simulator),
-      indexReads: logs.filter(log =>
-        (log.command === 'getObject' || log.command === 'headObject') &&
-        log.key.includes('/indices/')
-      ).length,
+      indexReads:
+        simulator.getIndexGets().length +
+        simulator.getIndexHeads().length,
       listReads: listRequests.length,
       getObjects: logs.filter(log => log.command === 'getObject').length,
       headObjects: logs.filter(log => log.command === 'headObject').length,
-      collectionGets: countDocumentGets(simulator),
-      collectionHeads: logs.filter(log =>
-        log.command === 'headObject' && log.key.includes('/data/')
-      ).length,
-      indexGets: indexLogs.filter(log => log.command === 'getObject').length,
-      indexHeads: indexLogs.filter(log => log.command === 'headObject').length,
+      collectionGets: simulator.getDocumentGets().length,
+      collectionHeads: simulator.getDocumentHeads().length,
+      indexGets: simulator.getIndexGets().length,
+      indexHeads: simulator.getIndexHeads().length,
       collectionLists: countCollectionListRequests(simulator, listRequests),
       indexLists: listRequests.filter(request =>
         request.prefix?.includes('/indices/')
