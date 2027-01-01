@@ -1,5 +1,6 @@
-import { DeleteObjectCommand, PutObjectCommand } from '@aws-sdk/client-s3';
+import { DeleteObjectCommand, GetObjectCommand, ListObjectsV2Command, PutObjectCommand } from '@aws-sdk/client-s3';
 import { describe, expect, it } from 'vitest';
+import { SengoClient } from '../../../src/client/client';
 import { S3BucketSimulator } from './S3BucketSimulator';
 
 describe('S3BucketSimulator conditional operations', () => {
@@ -60,6 +61,7 @@ describe('S3BucketSimulator conditional operations', () => {
     sim.headObject('ranked-plans/data/a.json');
     sim.deleteObject('ranked-plans/data/unused.json');
     sim.listObjectsV2('ranked-plans/data/');
+    sim.listObjectsV2('ranked-plans/indices/');
 
     expect(sim.getDocumentGets()).toHaveLength(1);
     expect(sim.getDocumentHeads()).toHaveLength(1);
@@ -70,5 +72,68 @@ describe('S3BucketSimulator conditional operations', () => {
     expect(sim.getIndexPuts('/indices/kind_1/')).toHaveLength(1);
     expect(sim.getCollectionListRequests('ranked-plans')).toHaveLength(1);
     expect(sim.getCollectionListRequests('other')).toHaveLength(0);
+    expect(sim.getCollectionListRequests()).toHaveLength(1);
+    expect(sim.getIndexListRequests()).toHaveLength(1);
+  });
+
+  it('paginates listings by default and resumes after the last returned key', () => {
+    const sim = new S3BucketSimulator();
+    for (let i = 0; i < 1001; i++) {
+      sim.putObject(`data/${String(i).padStart(4, '0')}`, '{}');
+    }
+
+    const first = sim.listObjectsV2(new ListObjectsV2Command({ Bucket: 'bucket', Prefix: 'data/' }));
+    expect(first.Contents).toHaveLength(1000);
+    expect(first.IsTruncated).toBe(true);
+    const second = sim.listObjectsV2(new ListObjectsV2Command({
+      Bucket: 'bucket', Prefix: 'data/', ContinuationToken: first.NextContinuationToken,
+    }));
+    expect(second.Contents.map(entry => entry.Key)).toEqual(['data/1000']);
+    expect(second.IsTruncated).toBe(false);
+  });
+
+  it('counts common prefixes toward page size and respects MaxKeys', () => {
+    const sim = new S3BucketSimulator({ pageSize: 2 });
+    for (const key of ['data/a', 'data/b/one', 'data/b/two', 'data/c']) sim.putObject(key, '{}');
+    const first = sim.listObjectsV2(new ListObjectsV2Command({
+      Bucket: 'bucket', Prefix: 'data/', Delimiter: '/', MaxKeys: 1,
+    }));
+    expect(first.Contents.map(entry => entry.Key)).toEqual(['data/a']);
+    const second = sim.listObjectsV2(new ListObjectsV2Command({
+      Bucket: 'bucket', Prefix: 'data/', Delimiter: '/', ContinuationToken: first.NextContinuationToken,
+    }));
+    expect(second.CommonPrefixes).toEqual([{ Prefix: 'data/b/' }]);
+    expect(second.Contents.map(entry => entry.Key)).toEqual(['data/c']);
+    expect(second.KeyCount).toBe(2);
+    expect(second.IsTruncated).toBe(false);
+  });
+
+  it('attaches to a collection and tracks delayed concurrent requests', async () => {
+    const client = new SengoClient();
+    const sim = new S3BucketSimulator();
+    const collection = client.db('s3').collection<{ _id: string; value: string }>('simulator-attach');
+    sim.attach(collection);
+    await collection.insertOne({ _id: 'a', value: 'test' });
+    expect(sim.getFile('simulator-attach/data/a.json')).toBeDefined();
+    sim.resetPeakRequests();
+    sim.setRequestDelay(5);
+    const command = () => new GetObjectCommand({ Bucket: 's3', Key: 'simulator-attach/data/a.json' });
+    await Promise.all([sim.send(command()), sim.send(command())]);
+    expect(sim.getPeakRequests()).toBe(2);
+    expect(sim.getActiveRequests()).toBe(0);
+    await client.close();
+  });
+
+  it('holds matching requests at a barrier until all parties arrive', async () => {
+    const sim = new S3BucketSimulator();
+    sim.putObject('data/a', '{}');
+    const release = sim.barrierRequests(command => command instanceof GetObjectCommand, 2);
+    const first = sim.send(new GetObjectCommand({ Bucket: 'bucket', Key: 'data/a' }));
+    await Promise.resolve();
+    expect(sim.getActiveRequests()).toBe(1);
+    const second = sim.send(new GetObjectCommand({ Bucket: 'bucket', Key: 'data/a' }));
+    await Promise.all([first, second]);
+    release();
+    expect(sim.getActiveRequests()).toBe(0);
   });
 });

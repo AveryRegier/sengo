@@ -299,7 +299,7 @@ describe('countDocuments S3 optimization', () => {
     (typed.store as any).s3 = { send: sendMock };
     await typed.insertMany([
       { _id: 'numeric-first', value: 7 },
-      { _id: 'string-false-positive', value: '7' },
+      { _id: 'numeric-middle-false-positive', value: '7' },
       { _id: 'numeric-second', value: 7 },
       { _id: 'unrelated', value: 8 },
     ]);

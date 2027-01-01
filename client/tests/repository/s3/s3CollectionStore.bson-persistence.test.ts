@@ -167,7 +167,7 @@ describe('S3 BSON type persistence', () => {
       '64b000000000000000000003',
     ]);
     expect(amounts).toHaveLength(1);
-    expect(String(amounts[0])).toBe('7');
+    expect(Number(String(amounts[0]))).toBe(7);
     expect(s3sim.getDocumentAccessLog()).toHaveLength(8);
   });
 

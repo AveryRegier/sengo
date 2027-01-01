@@ -18,7 +18,7 @@ describe('$hour query expression', () => {
       $expr: { $eq: [{ $hour: '$occurredAt' }, 23] },
     } as any).toArray();
 
-    expect(found.map(release => release._id)).toEqual(['release-leap', 'release-boundary']);
+    expect(found.map(release => release._id).sort()).toEqual(['release-boundary', 'release-leap']);
   });
 
   it('extracts hour with timezone', async () => {

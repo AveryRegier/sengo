@@ -1,6 +1,8 @@
 import { Chance } from 'chance';
 import { createHash } from 'crypto';
 import { Readable } from 'stream';
+import type { SengoCollection } from '../../../src/client/collection';
+import { S3CollectionStore } from '../../../src/repository/s3/s3CollectionStore';
 const chance = new Chance();
 
 export class S3BucketSimulator {
@@ -11,13 +13,90 @@ export class S3BucketSimulator {
   private accessLog: string[] = [];
   private indexAccessLog: { key: string; command: string }[] = [];
   private documentAccessLog: { key: string; command: string }[] = [];
-  private listAccessLog: { prefix: string }[] = [];
+  private listAccessLog: { prefix: string; token?: string; delimiter?: string }[] = [];
   private getObjectCallCount: Record<string, number> = {};
   private etags: Record<string, string> = {}; // Store ETags for each file
+  private activeRequests = 0;
+  private peakRequests = 0;
+  private requestDelayMs = 0;
+  private afterRequest?: (command: unknown) => Promise<void>;
 
-  constructor(private readonly options: { etagMode?: 'random' | 'content' } = {}) {
+  constructor(private readonly options: { etagMode?: 'random' | 'content'; pageSize?: number } = {}) {
+    if (options.pageSize !== undefined &&
+        (!Number.isInteger(options.pageSize) || options.pageSize < 1 || options.pageSize > 1000)) {
+      throw new Error('pageSize must be an integer between 1 and 1000');
+    }
     // Allow external override for deterministic test output
     this._debugHash = Math.random().toString(36).slice(2, 8);
+  }
+
+  attach<T>(target: SengoCollection<T> | S3CollectionStore<T>): void {
+    const store = target instanceof S3CollectionStore ? target : target.store;
+    if (!(store instanceof S3CollectionStore)) {
+      throw new Error('Expected an S3 collection store');
+    }
+    store['s3'].send = async (command: unknown) => this.send(command);
+  }
+
+  setRequestDelay(ms: number): void {
+    if (!Number.isFinite(ms) || ms < 0) throw new Error('Invalid request delay');
+    this.requestDelayMs = ms;
+  }
+
+  getActiveRequests(): number {
+    return this.activeRequests;
+  }
+
+  getPeakRequests(): number {
+    return this.peakRequests;
+  }
+
+  resetPeakRequests(): void {
+    this.peakRequests = this.activeRequests;
+  }
+
+  barrierRequests(predicate: (command: unknown) => boolean, count: number, parties = 2): () => void {
+    if (!Number.isInteger(count) || count < 0 || !Number.isInteger(parties) || parties < 1 || count % parties !== 0) {
+      throw new Error('Invalid request barrier');
+    }
+    if (this.afterRequest) throw new Error('A request barrier is already active');
+    let remaining = count;
+    let arrivals = 0;
+    let release!: () => void;
+    let round = new Promise<void>(resolve => { release = resolve; });
+    this.afterRequest = async command => {
+      if (remaining === 0 || !predicate(command)) return;
+      const current = round;
+      arrivals++;
+      remaining--;
+      if (arrivals === parties) {
+        arrivals = 0;
+        release();
+        round = new Promise<void>(resolve => { release = resolve; });
+      }
+      await current;
+    };
+    return () => {
+      this.afterRequest = undefined;
+      release();
+    };
+  }
+
+  async send(command: unknown) {
+    this.activeRequests++;
+    this.peakRequests = Math.max(this.peakRequests, this.activeRequests);
+    try {
+      if (this.requestDelayMs > 0) {
+        await new Promise(resolve => setTimeout(resolve, this.requestDelayMs));
+      }
+      try {
+        return await this.handleCommand(command);
+      } finally {
+        await this.afterRequest?.(command);
+      }
+    } finally {
+      this.activeRequests--;
+    }
   }
   /**
    * Dump the current S3 state for debug (returns a shallow copy of the bucket)
@@ -352,8 +431,17 @@ export class S3BucketSimulator {
 
   getCollectionListRequests(collectionName?: string) {
     return this.listAccessLog.filter(entry =>
-      !collectionName ||
-      entry.prefix.startsWith(`${collectionName}/data/`)
+      collectionName
+        ? entry.prefix.startsWith(`${collectionName}/data/`)
+        : entry.prefix.includes('/data/')
+    );
+  }
+
+  getIndexListRequests(collectionName?: string) {
+    return this.listAccessLog.filter(entry =>
+      collectionName
+        ? entry.prefix.startsWith(`${collectionName}/indices/`)
+        : entry.prefix.includes('/indices/')
     );
   }
 
@@ -379,15 +467,47 @@ export class S3BucketSimulator {
     return Object.keys(this.files).filter(k => k.startsWith(prefix));
   }
 
-  /**
-   * Simulate AWS S3 ListObjectsV2Command response.
-   * Returns { Contents: [{ Key }] } or { Contents: [] }.
-   */
-  listObjectsV2(prefixOrCmd: string | any = ''): { Contents: { Key: string; ETag: string }[] } {
+  listObjectsV2(prefixOrCmd: string | any = '') {
     const prefix = typeof prefixOrCmd === 'string' ? prefixOrCmd : S3BucketSimulator.extractPrefix(prefixOrCmd);
-    this.listAccessLog.push({ prefix });
-    const keys = this.listObjects(prefix);
-    return { Contents: keys.map(Key => ({ Key, ETag: this.etags[Key] })) }; // Include ETags in the response
+    const input = typeof prefixOrCmd === 'string' ? {} : (prefixOrCmd.input ?? prefixOrCmd);
+    const token: string | undefined = input.ContinuationToken;
+    const delimiter: string | undefined = input.Delimiter;
+    const maxKeys: number = Math.min(input.MaxKeys ?? 1000, this.options.pageSize ?? 1000, 1000);
+    if (!Number.isInteger(maxKeys) || maxKeys < 0) throw new Error('Invalid MaxKeys');
+    this.listAccessLog.push({ prefix, token, delimiter });
+
+    const entries = new Map<string, 'key' | 'prefix'>();
+    for (const key of this.listObjects(prefix)) {
+      const remainder = key.slice(prefix.length);
+      const boundary = delimiter ? remainder.indexOf(delimiter) : -1;
+      if (delimiter && boundary >= 0) {
+        entries.set(prefix + remainder.slice(0, boundary + delimiter.length), 'prefix');
+      } else {
+        entries.set(key, 'key');
+      }
+    }
+    const sorted = [...entries.keys()].sort();
+    let start = 0;
+    if (token !== undefined) {
+      const decoded = Buffer.from(token, 'base64url').toString('utf8');
+      if (!decoded || Buffer.from(decoded).toString('base64url') !== token) {
+        throw new Error('Invalid continuation token');
+      }
+      start = sorted.findIndex(key => key > decoded);
+      if (start < 0) start = sorted.length;
+    } else if (typeof input.StartAfter === 'string') {
+      start = sorted.findIndex(key => key > input.StartAfter);
+      if (start < 0) start = sorted.length;
+    }
+    const page = sorted.slice(start, start + maxKeys);
+    const isTruncated = maxKeys > 0 && start + page.length < sorted.length;
+    return {
+      Contents: page.filter(key => entries.get(key) === 'key').map(Key => ({ Key, ETag: this.etags[Key] })),
+      CommonPrefixes: page.filter(key => entries.get(key) === 'prefix').map(Prefix => ({ Prefix })),
+      KeyCount: page.length,
+      IsTruncated: isTruncated,
+      ...(isTruncated ? { NextContinuationToken: Buffer.from(page[page.length - 1]).toString('base64url') } : {}),
+    };
   }
 
   getFile(key: string) {
