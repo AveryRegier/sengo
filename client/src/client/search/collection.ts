@@ -22,6 +22,7 @@ import { filterMatchingDocuments } from './queryFilter';
 import type { CountDocumentsOptions, FindOptions } from './types';
 import {
   CancellableIterator,
+  toCancellableIterable,
   type CancellableAsyncIterable,
 } from '../../util/cancellableIterator';
 import { matchesDocument } from './queryFilter';
@@ -58,6 +59,13 @@ class SearchResultIterator<T> extends CancellableIterator<WithId<T>> {
 
   protected async readNext(): Promise<IteratorResult<WithId<T>>> {
     while (true) {
+      if (
+        this.options?.limit !== undefined &&
+        this.options.limit > 0 &&
+        this.emitted >= this.options.limit
+      ) {
+        return { done: true, value: undefined };
+      }
       const next = await this.candidates.next();
       if (next.done) return next;
       if (!matchesDocument(next.value, this.query)) continue;
@@ -65,13 +73,6 @@ class SearchResultIterator<T> extends CancellableIterator<WithId<T>> {
       if (this.skipped < skip) {
         this.skipped++;
         continue;
-      }
-      if (
-        this.options?.limit !== undefined &&
-        this.options.limit > 0 &&
-        this.emitted >= this.options.limit
-      ) {
-        return { done: true, value: undefined };
       }
       const value = this.options?.projection
         ? projectDocument<WithId<T>, WithId<T>>(
@@ -153,7 +154,6 @@ export class CollectionSearch<T> {
         query,
         cursorOptions,
         iteratorSink,
-        !!cursorOptions.sort,
       );
       let docs: WithId<T>[] = [];
       try {
@@ -235,7 +235,6 @@ export class CollectionSearch<T> {
     query: Record<string, any>,
     options: FindOptions,
     sink: ExplainSink,
-    deferWindow = false,
   ): Promise<CancellableAsyncIterable<WithId<T>>> {
     if (!options.explain) assertSupportedQueryOperators(query);
     if (options.projection) validateProjection(options.projection);
@@ -251,11 +250,37 @@ export class CollectionSearch<T> {
       sink,
     );
     options.skip = candidateOptions.skip ?? 0;
+    const metadata = candidates.candidatePlanMetadata?.() as
+      CandidatePlanMetadata | undefined;
+    if (options.sort && metadata?.order !== 'exact') {
+      const deferred = new SearchResultIterator(candidates, query, {
+        ...options,
+        skip: 0,
+        limit: undefined,
+        projection: undefined,
+      });
+      let sorted: WithId<T>[] = [];
+      try {
+        sorted = await collectFindResults(
+          deferred,
+          query,
+          options,
+        );
+      } finally {
+        await candidates.cancel();
+      }
+      const source = toCancellableIterable(sorted);
+      return Object.assign(source, {
+        candidatePlanMetadata: () => ({
+          ...metadata,
+          order: 'exact' as const,
+        }),
+        documentsLoaded: () => candidates.documentsLoaded?.(),
+      });
+    }
     return new SearchResultIterator(candidates, query, {
       ...options,
-      ...(deferWindow
-        ? { skip: 0, limit: undefined, projection: undefined }
-        : { skip: candidateOptions.skip }),
+      skip: candidateOptions.skip,
     });
   }
 
@@ -419,7 +444,6 @@ export class CollectionSearch<T> {
           query,
           options ?? {},
           sink,
-          !!options?.sort,
         );
         try {
           const result = await collectFindResults(
@@ -498,6 +522,13 @@ async function collectFindResults<T>(
   options: FindOptions,
 ): Promise<WithId<T>[]> {
   if (!options.sort) {
+    const docs: WithId<T>[] = [];
+    for await (const document of source) docs.push(document);
+    return docs;
+  }
+  const metadata = (source as CancellableAsyncIterable<WithId<T>>)
+    .candidatePlanMetadata?.() as CandidatePlanMetadata | undefined;
+  if (metadata?.order === 'exact') {
     const docs: WithId<T>[] = [];
     for await (const document of source) docs.push(document);
     return docs;

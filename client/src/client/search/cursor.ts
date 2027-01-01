@@ -147,7 +147,7 @@ export class LoadCursor<T> implements FindCursor<T> {
   }
 
   private canIterate(): boolean {
-    return !!this._iteratorLoader && !this._options.sort;
+    return !!this._iteratorLoader;
   }
 
   private setConfigurationError(error: unknown): void {

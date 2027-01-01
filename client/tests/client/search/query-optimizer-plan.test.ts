@@ -885,6 +885,155 @@ describe('query optimizer S3 scenario contract', () => {
     );
   });
 
+  it('stops an indexed OR limit-one cursor before consuming the complete union', async () => {
+    const cursor = collection.find({
+      $or: [{ status: 'active' }, { region: 'north' }],
+    }).limit(1);
+
+    await expect(cursor.next()).resolves.toBeDefined();
+    expect(metrics().documentGets).toBe(1);
+    expect(metrics().indexReads).toBe(1);
+
+    await cursor.close();
+    const afterClose = metrics();
+    await new Promise(resolve => setTimeout(resolve, 10));
+    expect(activeRequests).toBe(0);
+    expect(metrics()).toEqual(afterClose);
+  });
+
+  it('propagates findOne demand into indexed OR plans', async () => {
+    const result = await collection.findOne({
+      $or: [{ status: 'active' }, { region: 'north' }],
+    });
+
+    expect(result).toBeDefined();
+    expect(metrics().documentGets).toBe(1);
+    expect(metrics().indexReads).toBe(1);
+  });
+
+  it('progressively merges exact ordered OR sources', async () => {
+    const filter = {
+      $or: [
+        { region: 'north' },
+        { region: 'south' },
+      ],
+    };
+    const cursor = collection.find(filter, {
+      sort: { priority: 1 },
+      limit: 3,
+    });
+
+    const first = await cursor.next();
+    expect(first?._id).toBe(expected(
+      filter,
+      { sort: { priority: 1 }, limit: 3 },
+    )[0]._id);
+    expect(metrics().documentGets).toBeLessThanOrEqual(3);
+    expect(metrics().indexReads).toBe(2);
+
+    await cursor.close();
+  });
+
+  it('continues exact ordered sources after residual head misses', async () => {
+    const filter = {
+      $or: [
+        { region: 'north', age: { $lt: 25 } },
+        { region: 'south', age: { $lt: 25 } },
+      ],
+    };
+    const options = {
+      sort: { priority: 1 as const },
+      skip: 2,
+      limit: 3,
+    };
+    const cursor = collection.find(filter, options);
+
+    const actual: string[] = [];
+    while (actual.length < options.skip + options.limit) {
+      const next = await cursor.next();
+      if (!next) break;
+      actual.push(next._id);
+    }
+    expect(actual).toEqual(expected(
+      filter,
+      options,
+    ).map(document => document._id));
+    expect(new Set(actual).size).toBe(actual.length);
+    expect(metrics().documentGets).toBeGreaterThan(
+      options.skip + options.limit + 1,
+    );
+  });
+
+  it('deduplicates exact ordered merge heads before release', async () => {
+    const filter = {
+      $or: [
+        { region: 'north' },
+        { region: 'north', priority: { $gte: 0 } },
+      ],
+    };
+    const options = { sort: { priority: 1 as const }, limit: 5 };
+    const actual = await collection.find(filter, options).toArray();
+
+    expect(actual.map(document => document._id)).toEqual(
+      expected(filter, options).map(document => document._id),
+    );
+    expect(new Set(actual.map(document => document._id)).size)
+      .toBe(actual.length);
+  });
+
+  it('bounds unordered top-K memory until the full proof boundary', async () => {
+    const cursor = collection.find(
+      { status: 'active' },
+      { sort: { region: 1 }, limit: 2 },
+    );
+
+    await expect(cursor.next()).resolves.toBeDefined();
+    expect(metrics().documentGets).toBe(60);
+    expect(cursor.bufferedCount()).toBeLessThanOrEqual(2);
+  });
+
+  it('does not apply limit before an unordered logical OR sort proof', async () => {
+    const filter = {
+      $or: [{ status: 'active' }, { region: 'north' }],
+    };
+    const options = { sort: { age: 1 as const }, limit: 2 };
+    const result = await collection.find(filter, options).toArray();
+
+    expect(result.map(document => document._id)).toEqual(
+      expected(filter, options).map(document => document._id),
+    );
+    expect(metrics().documentGets).toBe(96);
+  });
+
+  it('propagates limit demand through an indexed AND intersection', async () => {
+    const cursor = collection.find({
+      status: 'active',
+      region: 'north',
+    }).limit(1);
+
+    await expect(cursor.next()).resolves.toBeDefined();
+    expect(metrics().documentGets).toBe(1);
+    expect(metrics().indexReads).toBe(2);
+    await cursor.close();
+  });
+
+  it('cancels a progressively merged ordered OR without active work', async () => {
+    requestDelayMs = 2;
+    const cursor = collection.find({
+      $or: [
+        { region: 'north' },
+        { region: 'south' },
+      ],
+    }, { sort: { priority: 1 }, limit: 5 });
+
+    await expect(cursor.next()).resolves.toBeDefined();
+    await cursor.close();
+    const afterClose = metrics();
+    await new Promise(resolve => setTimeout(resolve, 10));
+    expect(activeRequests).toBe(0);
+    expect(metrics()).toEqual(afterClose);
+  });
+
   it('deduplicates repeated IDs across indexed OR branches', async () => {
     const filter = {
       $or: [
