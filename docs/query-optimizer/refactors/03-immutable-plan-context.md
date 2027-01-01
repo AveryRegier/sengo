@@ -1,0 +1,32 @@
+# Refactor 3: use immutable plan context
+
+Goal: resolve planner inputs once and preserve one decision through recursion.
+
+## Deliver
+
+Create an immutable context containing:
+
+- normalized hint;
+- query analysis;
+- sort, skip, and limit window;
+- available safe indexes;
+- stats availability;
+- explain policy.
+
+Pass it through recursive AND/OR planning. Emit one winning-plan decision to
+explain instead of allowing recursive subplans to overwrite it.
+
+## Guardrails
+
+- no mutable planner state shared across recursive calls;
+- preserve existing hint and exact-window precedence;
+- cancellation and demand remain outside plan context.
+
+## Checks
+
+- deterministic nested-plan explain output;
+- no accidental context mutation;
+- nested AND/OR tests retain result and S3 counts;
+- one winning-plan event per execution.
+
+Stop for independent review. Do not start Refactor 4 in same change.

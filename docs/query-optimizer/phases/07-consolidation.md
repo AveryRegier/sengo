@@ -3,7 +3,7 @@
 Goal: make completed optimizer behavior permanent, then remove temporary
 delivery-plan files.
 
-Do not begin before Phases 0–6 pass.
+Do not begin before Phases 0–6 and all required intermediate refactors pass.
 
 ## Why
 

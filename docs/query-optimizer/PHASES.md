@@ -11,6 +11,7 @@ Read [DESIGN.md](./DESIGN.md) only when changing optimizer-wide policy.
 - Phase 4 complete (independent review approved): [OR plans](./phases/04-or-plans.md)
 - Phase 5 complete (independent review approved): [order, limit, skip](./phases/05-order-limit-skip.md)
 - Next: [06 selection](./phases/06-plan-selection.md)
+- Before consolidation: [independent refactors](./refactors/README.md)
 - Final: [07 consolidation](./phases/07-consolidation.md)
 
 ## Phase protocol
