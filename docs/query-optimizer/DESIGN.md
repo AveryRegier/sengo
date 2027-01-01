@@ -178,7 +178,9 @@ Explain should report these as different facts:
 
 - candidate source indexes;
 - exact or narrowing candidate contribution;
-- union/intersection candidate counts;
+- union/intersection input and deduplicated candidate counts;
+- indexed branches versus explicit unrestricted branches;
+- common-predicate narrowing across an unrestricted OR;
 - post-load verification;
 - order capability;
 - estimated versus actual S3 cost.

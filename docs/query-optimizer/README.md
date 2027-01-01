@@ -14,7 +14,8 @@ npm run test:optimizer:report
 npm run test:optimizer:debug
 ```
 
-Next implementation phase: Phase 4, multi-index OR plans.
+Phase 4, multi-index OR plans, is complete.
+Next implementation phase: Phase 5, order, limit, and skip planning.
 
 Do not apply stash `compound-index-streaming-investigation` or reuse its
 implementation. It is an earlier streaming experiment retained only for
@@ -25,7 +26,7 @@ Plan:
 1. Build deterministic S3 optimization scenarios.
 2. Add build-time index statistics.
 3. Model index effects as exact, narrowing, or none.
-4. Build AND intersection and OR union plans across multiple indexes.
+4. Use AND intersection and OR union plans across multiple indexes.
 5. Reuse indexed sort/limit behavior.
 6. Expand tests as optimizer gains capability.
 7. Consolidate durable decisions into system documentation and remove completed
