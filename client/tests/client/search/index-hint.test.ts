@@ -45,6 +45,8 @@ describe('index hints', () => {
 
   const names = (documents: WithId<Recipe>[]) =>
     documents.map(document => document.name).sort();
+  const ids = (documents: WithId<Recipe>[]) =>
+    documents.map(document => document._id).sort();
   const orderedNames = (documents: WithId<Recipe>[]) =>
     documents.map(document => document.name);
 
@@ -54,6 +56,36 @@ describe('index hints', () => {
     );
   const listRequests = () =>
     requests.filter(request => request === 'ListObjectsV2Command');
+  const indexEntryFetches = () =>
+    simulator.getLogs().filter(log =>
+      log.command === 'getObject' &&
+      log.key.includes('/indices/') &&
+      log.key.slice(log.key.indexOf('/indices/') + '/indices/'.length)
+        .includes('/')
+    );
+  const collectionListRequests = () =>
+    simulator.getLogs().filter(log =>
+      log.command === 'listObjectsV2' && log.key.includes('/data/')
+    );
+
+  function coldCollection(): SengoCollection<Recipe> {
+    const cold = new SengoClient().db('s3')
+      .collection<Recipe>('hinted-recipes');
+    (cold.store as any).s3 = {
+      send: (command: any) => simulator.handleCommand(command),
+    };
+    return cold;
+  }
+
+  function replaceIndexMetadata(
+    indexName: string,
+    change: (metadata: Record<string, any>) => void,
+  ): void {
+    const key = `hinted-recipes/indices/${indexName}.json`;
+    const metadata = JSON.parse(simulator.dump()[key]);
+    change(metadata);
+    simulator.putObject(key, JSON.stringify(metadata));
+  }
 
   it('keeps the normal indexed query path when no hint is supplied', async () => {
     const result = await collection.find({ cuisine: 'Italian' }).toArray();
@@ -232,6 +264,29 @@ describe('index hints', () => {
     expect(result.executionStats!.indexEntriesLoaded).toBe(6);
   });
 
+  it('anchors a complete unique AND hint after a cold reopen', async () => {
+    await collection.insertOne({
+      _id: 'r6',
+      cuisine: 'Italian',
+      prepMinutes: 5,
+    } as Recipe);
+    simulator.clearLogs();
+
+    const result = await coldCollection().find(
+      { cuisine: 'Italian' },
+      { hint: 'name_1', explain: 'executionStats' },
+    );
+
+    expect(ids(result.result!)).toEqual(['r1', 'r3', 'r6']);
+    expect(result.queryPlanner!.winningPlan.sourceIndexes)
+      .toEqual(expect.arrayContaining(['name_1', 'cuisine_1']));
+    expect(result.queryPlanner!.winningPlan.hintContributed).toBe(true);
+    expect(result.executionStats!.indexEntriesLoaded).toBe(7);
+    expect(documentFetches()).toHaveLength(3);
+    expect(indexEntryFetches()).toHaveLength(7);
+    expect(collectionListRequests()).toHaveLength(0);
+  });
+
   it('keeps companions when an existing hinted source is unusable', async () => {
     const store = collection.store as any;
     store.loadedIndexes = new Map();
@@ -340,6 +395,60 @@ describe('index hints', () => {
       .toEqual(expect.arrayContaining(['name_1', 'cuisine_1']));
     expect(result.queryPlanner!.winningPlan.hintContributed).toBe(true);
   });
+
+  it('anchors a complete unique OR hint after a cold reopen', async () => {
+    simulator.clearLogs();
+
+    const result = await coldCollection().find(
+      {
+        $or: [
+          { cuisine: 'Italian' },
+          { $expr: { $eq: ['$prepMinutes', 20] } },
+        ],
+      },
+      { hint: 'name_1', explain: 'executionStats' },
+    );
+
+    expect(names(result.result!)).toEqual(['Pasta', 'Ramen', 'Risotto']);
+    expect(result.queryPlanner!.winningPlan.sourceIndexes)
+      .toEqual(expect.arrayContaining(['name_1', 'cuisine_1']));
+    expect(result.queryPlanner!.winningPlan.hintContributed).toBe(true);
+    expect(result.executionStats!.indexEntriesLoaded).toBe(11);
+    expect(documentFetches()).toHaveLength(5);
+    expect(indexEntryFetches()).toHaveLength(6);
+    expect(collectionListRequests()).toHaveLength(0);
+  });
+
+  it.each(['stale', 'missing'])(
+    'reconstructs unique hint coverage when ranking stats are %s',
+    async statsState => {
+      replaceIndexMetadata('name_1', metadata => {
+        if (statsState === 'missing') {
+          delete metadata.stats;
+        } else {
+          metadata.stats = {
+            ...metadata.stats,
+            indexedDocumentCount: 0,
+            membershipCount: 10_000,
+          };
+        }
+      });
+      simulator.clearLogs();
+
+      const result = await coldCollection().find(
+        { cuisine: 'Italian' },
+        { hint: 'name_1', explain: 'executionStats' },
+      );
+
+      expect(names(result.result!)).toEqual(['Pasta', 'Risotto']);
+      expect(result.queryPlanner!.winningPlan.sourceIndexes)
+        .toEqual(expect.arrayContaining(['name_1', 'cuisine_1']));
+      expect(result.queryPlanner!.winningPlan.hintContributed).toBe(true);
+      expect(result.executionStats!.indexEntriesLoaded).toBe(6);
+      expect(documentFetches()).toHaveLength(2);
+      expect(collectionListRequests()).toHaveLength(0);
+    },
+  );
 
   it('serves a reverse natural findOne with one list and one document GET', async () => {
     const recent = await collection.findOne({}, {

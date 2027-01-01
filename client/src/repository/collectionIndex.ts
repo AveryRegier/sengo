@@ -474,6 +474,9 @@ export abstract class BaseCollectionIndex implements CollectionIndex {
     this.name = name;
     this.keys = keys;
     this.unique = unique;
+    // Unique indexes encode missing values as null, so every document belongs
+    // to a membership tuple even when its indexed fields are absent.
+    this.documentCoverageComplete = unique;
   }
 
   // --- Public API ---
