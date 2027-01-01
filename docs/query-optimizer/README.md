@@ -14,7 +14,7 @@ npm run test:optimizer:report
 npm run test:optimizer:debug
 ```
 
-Next implementation phase: Phase 3, multi-index AND plans.
+Next implementation phase: Phase 4, multi-index OR plans.
 
 Do not apply stash `compound-index-streaming-investigation` or reuse its
 implementation. It is an earlier streaming experiment retained only for
