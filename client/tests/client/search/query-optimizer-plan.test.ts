@@ -548,6 +548,20 @@ describe('query optimizer S3 scenario contract', () => {
 
   });
 
+  it('loads intersected documents when distinct needs an unindexed field', async () => {
+    const filter = { status: 'active', region: 'north' };
+    const intersected = expected(filter);
+    const wanted = [...new Set(intersected.map(document => document.priority))];
+
+    const values = await collection.distinct('priority', filter);
+    const actualMetrics = metrics();
+
+    expect(values).toEqual(wanted);
+    expect(actualMetrics.documentGets).toBe(intersected.length);
+    expect(actualMetrics.collectionLists).toBe(0);
+    expect(actualMetrics.indexLists).toBe(0);
+  });
+
   it('does not treat collision-prone non-unique equality as key-only exact', async () => {
     const numericAge = documents[0].age;
     const expectedIds = documents

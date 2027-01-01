@@ -102,7 +102,10 @@ export class CollectionSearch<T> {
       filter,
       undefined,
       undefined,
-      { forceIndexEntryRefresh: true, keysOnly: true },
+      {
+        forceIndexEntryRefresh: true,
+        keysOnly: canReturnIndexedDistinctValueFromMetadata(fieldPath, filter),
+      },
     );
     const metadata = source.candidatePlanMetadata?.() as
       CandidatePlanMetadata | undefined;
