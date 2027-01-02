@@ -36,11 +36,22 @@ describe('$round query expression', () => {
           _id: 0,
           positive: { $round: [2.5, 0] },
           negative: { $round: [-2.5, 0] },
+          positiveOdd: { $round: [3.5, 0] },
+          negativeOdd: { $round: [-3.5, 0] },
+          decimalEven: { $round: [1.25, 1] },
+          decimalOdd: { $round: [1.75, 1] },
         },
       },
     ).toArray();
 
-    expect(projected).toEqual([{ positive: 2, negative: -2 }]);
+    expect(projected).toEqual([{
+      positive: 2,
+      negative: -2,
+      positiveOdd: 4,
+      negativeOdd: -4,
+      decimalEven: 1.2,
+      decimalOdd: 1.8,
+    }]);
   });
 
   it('returns null for null or missing operands', async () => {

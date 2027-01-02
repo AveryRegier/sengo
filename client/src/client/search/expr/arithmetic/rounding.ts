@@ -7,7 +7,7 @@ import { rejectBsonNumericOperands } from './operator';
 
 type RoundingExpressionOptions = {
   name: string;
-  round: (value: number) => number;
+  round: (scaledValue: number, value: number, place: number) => number;
 };
 
 export class RoundingExpressionOperator implements ExpressionOperator {
@@ -40,7 +40,7 @@ export class RoundingExpressionOperator implements ExpressionOperator {
       );
     }
     const factor = 10 ** rawPlace;
-    return this.options.round(rawValue * factor) / factor;
+    return this.options.round(rawValue * factor, rawValue, rawPlace) / factor;
   }
 
   validate(operand: unknown): void {
