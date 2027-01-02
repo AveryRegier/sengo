@@ -64,6 +64,8 @@ export function bsonTypeName(value: unknown): string {
     if (bsonType === 'Double') return 'double';
     if (bsonType === 'Decimal128') return 'decimal';
     if (bsonType === 'ObjectId') return 'objectId';
+    if (bsonType === 'Binary') return 'binData';
+    if (bsonType === 'Timestamp') return 'timestamp';
     if (isSerializedLong(value)) return 'long';
     if ('$numberDecimal' in value) return 'decimal';
   }

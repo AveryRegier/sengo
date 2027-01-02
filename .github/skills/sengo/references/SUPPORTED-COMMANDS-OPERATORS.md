@@ -39,12 +39,21 @@ This reference is scoped to code generation for Sengo client users.
   `$acos`, `$atan`, `$atan2`, `$sinh`, `$cosh`, `$tanh`, `$asinh`, `$acosh`,
   `$atanh`, `$degreesToRadians`, `$radiansToDegrees`, `$concat`,
   `$indexOfCP`, `$ltrim`, `$replaceAll`, `$rtrim`,
-  `$strLenCP`, `$substrCP`, `$toLower`, `$toString`, `$toUpper`, `$trim`,
+  `$strLenCP`, `$strLenBytes`, `$substr`, `$substrBytes`, `$substrCP`,
+  `$strcasecmp`, `$split`, `$regexFind`, `$regexFindAll`, `$regexMatch`,
+  `$replaceOne`, `$toLower`, `$toString`, `$toUpper`, `$trim`,
   `$arrayElemAt`, `$arrayToObject`, `$concatArrays`, `$filter`, `$first`,
   `$firstN`, `$in`, `$indexOfArray`, `$isArray`, `$last`, `$lastN`, `$map`,
-  `$objectToArray`, `$range`, `$reduce`, `$reverseArray`, `$size`, `$slice`,
+  `$indexOfBytes`, `$objectToArray`, `$range`, `$reduce`, `$reverseArray`,
+  `$size`, `$slice`,
   `$sortArray`, `$toArray`, `$zip`, `$let`, `$literal`, `$convert`, `$cmp`,
-  `$createObjectId`, `$mergeObjects`, `$setField`, `$dateAdd`, `$dateDiff`,
+  `$avg`, `$max`, `$min`, `$maxN`, `$minN`, `$median`, `$percentile`,
+  `$stdDevPop`, `$stdDevSamp`, `$top`, `$topN`, `$bottom`, `$bottomN`,
+  `$createObjectId`, `$getField`, `$hash`, `$hexHash`, `$isNumber`, `$rand`,
+  `$subtype`, `$toBool`, `$toDouble`, `$toInt`, `$toObject`, `$toObjectId`,
+  `$toUUID`, `$tsIncrement`, `$tsSecond`, `$type`, `$similarityCosine`,
+  `$similarityDotProduct`, `$similarityEuclidean`, `$mergeObjects`, `$setField`,
+  `$dateAdd`, `$dateDiff`,
   `$dateSubtract`, `$dateTrunc`, `$dateFromParts`, `$dateFromString`,
   `$dateToParts`, `$dateToString`, `$toDate`, `$year`, `$month`, `$week`,
   `$dayOfMonth`, `$dayOfWeek`, `$dayOfYear`, `$hour`, `$minute`, `$second`,
@@ -60,11 +69,25 @@ predicates alongside it to minimize S3 document fetches.
   exactly one expression.
 - String expression operators accept literals, field references, and nested
   expressions. `$trim`, `$ltrim`, and `$rtrim` use `{ input, chars? }`;
-  `$replaceAll` uses `{ input, find, replacement }`. `CP` operators use Unicode
-  code-point positions.
+  `$replaceAll` and `$replaceOne` use `{ input, find, replacement }`.
+  `$regexFind`, `$regexFindAll`, and `$regexMatch` accept regex strings or
+  `RegExp` values and optional regex options. `$split` accepts string or regex
+  delimiters. `CP` operators use Unicode code-point positions; byte operators
+  use UTF-8 byte positions.
 - Array expressions accept field references and nested expressions. `$map` and
   `$filter` default to `$$this`; named `as` variables and `$reduce`'s
   `$$value`/`$$this` variables support dotted field paths.
+- Array statistics accept array values or expression lists. `$median` requires
+  a method; tests cover `$median` and `$percentile` with
+  `method: 'approximate'`. `$minN` and `$maxN` omit null values, while `$topN`
+  and `$bottomN` retain them. Ranking operators accept numeric directions or
+  field-sort documents.
+- `$hash` returns BinData and `$hexHash` returns uppercase hexadecimal; both
+  support `md5`, `sha256`, and `xxh64` for strings or BinData. `$toUUID`
+  returns BinData subtype 4. `$toObject` parses JSON object strings.
+- `$similarityCosine`, `$similarityDotProduct`, and `$similarityEuclidean`
+  accept two equal-length numeric/boolean arrays. Optional `{ vectors, score }`
+  input requests normalized score output. `$rand` returns a value in `[0, 1)`.
 - Date expressions accept `Date` values, field references, and nested
   expressions. Timezone-aware operators accept IANA timezone names, `UTC`, or
   fixed offsets such as `+05:30`. Date construction, arithmetic, formatting,

@@ -73,12 +73,21 @@ Skill versioning and update policy are documented in [VERSION.md](./VERSION.md).
   `$acos`, `$atan`, `$atan2`, `$sinh`, `$cosh`, `$tanh`, `$asinh`, `$acosh`,
   `$atanh`, `$degreesToRadians`, `$radiansToDegrees`, `$concat`,
   `$indexOfCP`, `$ltrim`, `$replaceAll`, `$rtrim`,
-  `$strLenCP`, `$substrCP`, `$toLower`, `$toString`, `$toUpper`, `$trim`,
+  `$strLenCP`, `$strLenBytes`, `$substr`, `$substrBytes`, `$substrCP`,
+  `$strcasecmp`, `$split`, `$regexFind`, `$regexFindAll`, `$regexMatch`,
+  `$replaceOne`, `$toLower`, `$toString`, `$toUpper`, `$trim`,
   `$arrayElemAt`, `$arrayToObject`, `$concatArrays`, `$filter`, `$first`,
   `$firstN`, `$in`, `$indexOfArray`, `$isArray`, `$last`, `$lastN`, `$map`,
-  `$objectToArray`, `$range`, `$reduce`, `$reverseArray`, `$size`, `$slice`,
+  `$indexOfBytes`, `$objectToArray`, `$range`, `$reduce`, `$reverseArray`,
+  `$size`, `$slice`,
   `$sortArray`, `$toArray`, `$zip`, `$let`, `$literal`, `$convert`, `$cmp`, and
-  `$createObjectId`, `$mergeObjects`, `$setField`, `$dateAdd`, `$dateDiff`,
+  `$avg`, `$max`, `$min`, `$maxN`, `$minN`, `$median`, `$percentile`,
+  `$stdDevPop`, `$stdDevSamp`, `$top`, `$topN`, `$bottom`, `$bottomN`,
+  `$createObjectId`, `$getField`, `$hash`, `$hexHash`, `$isNumber`, `$rand`,
+  `$subtype`, `$toBool`, `$toDouble`, `$toInt`, `$toObject`, `$toObjectId`,
+  `$toUUID`, `$tsIncrement`, `$tsSecond`, `$type`, `$similarityCosine`,
+  `$similarityDotProduct`, `$similarityEuclidean`, `$mergeObjects`, `$setField`,
+  `$dateAdd`, `$dateDiff`,
   `$dateSubtract`, `$dateTrunc`, `$dateFromParts`, `$dateFromString`,
   `$dateToParts`, `$dateToString`, `$toDate`, `$year`, `$month`, `$week`,
   `$dayOfMonth`, `$dayOfWeek`, `$dayOfYear`, `$hour`, `$minute`, `$second`,
@@ -91,8 +100,10 @@ Skill versioning and update policy are documented in [VERSION.md](./VERSION.md).
   evaluate expression truthiness and empty-array identities; `$not` takes one
   expression.
   Trim operators accept `{ input, chars? }`; `$replaceAll` accepts
-  `{ input, find, replacement }`. Companion regular predicates can still use
-  indexes to limit S3 document reads.
+  `{ input, find, replacement }`. `$replaceOne` uses same shape. Regex
+  expressions accept regex strings or `RegExp`; `$split` accepts string or
+  regex delimiters. Byte string operators use UTF-8 byte positions; `CP`
+  operators use Unicode code-point positions.
   Array transforms support nested expressions and scoped `$$` variables for
   `$map`, `$filter`, `$reduce`, and `$let`. `$$ROOT` remains the processed
   document; rebinding `CURRENT` in `$let` changes single-dollar field paths
@@ -100,6 +111,12 @@ Skill versioning and update policy are documented in [VERSION.md](./VERSION.md).
   values. `$convert` uses independent `onError` and `onNull` fallback
   expressions. `$setField` uses `$$REMOVE` to remove a field. Date operators
   support IANA timezone names, `UTC`, and fixed offsets such as `+05:30`.
+  `$median` requires a method; `$median` and `$percentile` were tested with
+  `method: 'approximate'`. `$hash` returns BinData and `$hexHash` returns
+  uppercase hexadecimal for `md5`, `sha256`, and `xxh64`. `$toUUID` returns
+  BinData subtype 4; `$toObject` parses JSON object strings. Similarity
+  expressions accept equal-length numeric/boolean arrays, and `$rand` returns
+  values in `[0, 1)`.
   Numeric expressions propagate null or missing operands; `$round` and
   `$trunc` accept an optional decimal place. Set expressions use deep value
   equality and produce de-duplicated result sets.

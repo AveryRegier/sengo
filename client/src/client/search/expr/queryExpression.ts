@@ -112,6 +112,10 @@ import { setEqualsExpressionOperator } from './set/setEquals';
 import { setIntersectionExpressionOperator } from './set/setIntersection';
 import { setIsSubsetExpressionOperator } from './set/setIsSubset';
 import { setUnionExpressionOperator } from './set/setUnion';
+import { stringCompatibilityOperators } from './string/compatibility';
+import { dataCompatibilityOperators } from './data/compatibility';
+import { statisticsExpressionOperators } from './array/statistics';
+import { similarityExpressionOperators } from './math/similarity';
 
 const REMOVE_VARIABLE = Symbol('REMOVE');
 
@@ -233,6 +237,10 @@ export class QueryExpressionEvaluator {
     $setIntersection: setIntersectionExpressionOperator,
     $setIsSubset: setIsSubsetExpressionOperator,
     $setUnion: setUnionExpressionOperator,
+    ...stringCompatibilityOperators,
+    ...dataCompatibilityOperators,
+    ...statisticsExpressionOperators,
+    ...similarityExpressionOperators,
   };
 
   private readonly comparisonOperators = new Map<string, ComparisonExpressionOperator>();
@@ -292,6 +300,7 @@ export class QueryExpressionEvaluator {
       expression === null ||
       typeof expression !== 'object' ||
       expression instanceof Date ||
+      expression instanceof RegExp ||
       (
         typeof (expression as { _bsontype?: unknown })._bsontype === 'string'
       )
