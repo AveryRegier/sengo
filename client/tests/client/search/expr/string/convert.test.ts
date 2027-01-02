@@ -107,6 +107,18 @@ describe('$convert query expression', () => {
     expect(nullValues.map(reading => reading._id)).toEqual(['a', 'b', 'c']);
   });
 
+  it('converts booleans to integer types', async () => {
+    const projected = await collection.find({ _id: 'a' }, {
+      projection: {
+        _id: 0,
+        trueAsInt: { $convert: { input: true, to: 'int' } },
+        falseAsLong: { $convert: { input: false, to: 'long' } },
+      },
+    } as any).toArray();
+
+    expect(projected).toEqual([{ trueAsInt: 1, falseAsLong: 0 }]);
+  });
+
   it.each([
     [
       'an invalid conversion without onError',
