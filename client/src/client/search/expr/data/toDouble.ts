@@ -12,11 +12,22 @@ export const toDoubleExpressionOperator = new UnaryCompatibilityOperator(
       if (value.length === 0) {
         throw expressionError(241, 'Empty string cannot be converted to double');
       }
+      if (/^\s/.test(value) || /\s$/.test(value)) {
+        throw expressionError(241, 'Leading whitespace cannot be converted to double');
+      }
       if (/^[+-]?0[xX][\da-fA-F]+$/.test(value.trim())) {
         throw expressionError(241, 'Illegal hexadecimal input to $toDouble');
       }
-      const parsed = Number(value);
-      if (!Number.isNaN(parsed)) return parsed;
+      if (/^[-+]?(?:0[bB][01]+|0[oO][0-7]+)$/.test(value)) {
+        throw expressionError(241, 'Did not consume whole string');
+      }
+      if (
+        /^[-+]?(?:\d+\.?\d*|\.\d*)(?:[eE][-+]?\d+)?$/.test(value)
+      ) {
+        const parsed = Number(value);
+        if (Number.isFinite(parsed)) return parsed;
+      }
+      throw expressionError(241, 'Failed to parse number');
     }
     if (typeof value === 'object') {
       throw expressionError(241, `Unsupported conversion from ${bsonTypeName(value)} to double`);
