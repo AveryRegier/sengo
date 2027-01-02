@@ -72,4 +72,5 @@ Accepted key order values: `1`, `-1`, `text`.
 ## Avoid Overpromising
 
 - Do not recommend index strategies requiring unsupported query/update operators.
-- Do not treat text index as full-text search feature support in this skill.
+- Full-text search indexes and `$text` are potential 3.0 targets, not current
+  support; accepting `text` as an index key does not implement full-text search.

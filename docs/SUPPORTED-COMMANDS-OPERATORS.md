@@ -272,8 +272,9 @@ Important:
     security and denial-of-service risks. This exclusion applies even if
     aggregation support is added.
   - `$jsonSchema`, currently rejected BSON operations, Queryable Encryption,
-    search metadata, and other specialized prerequisites are potential 3.0
-    features, not commitments. Sengo does not currently validate documents.
+    text-search indexes and `$text`, `$meta`, `$sampleRate`, `$toHashedIndexKey`,
+    and other specialized prerequisites are potential 3.0 targets, not
+    commitments. Sengo does not currently validate documents.
   - Validation: [queryValidation.ts](../client/src/client/search/queryValidation.ts)
   - Tests: [find-unsupported-operators.test.ts](../client/tests/client/search/find/find-unsupported-operators.test.ts)
 - Rewrite bitwise permission filters as explicit capability fields. For

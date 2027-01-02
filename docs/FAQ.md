@@ -11,9 +11,9 @@
   remains true if aggregation support is added. Rewrite `$where` with
   supported field predicates when possible.
 - `$jsonSchema`, currently rejected BSON operations, Queryable Encryption,
-  search metadata, and other specialized prerequisites are potential 3.0
-  features, not commitments. Sengo does not currently provide document
-  validation.
+  text-search indexes and `$text`, `$meta`, `$sampleRate`, `$toHashedIndexKey`,
+  and other specialized prerequisites are potential 3.0 targets, not
+  commitments. Sengo does not currently provide document validation.
 
 See [Supported Commands and Operators](SUPPORTED-COMMANDS-OPERATORS.md) for
 exact names and supported alternatives.

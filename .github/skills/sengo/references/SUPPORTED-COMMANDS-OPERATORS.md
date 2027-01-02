@@ -120,8 +120,9 @@ predicates alongside it to minimize S3 document fetches.
 - Bitwise and geospatial features are out of scope in all forms, including
   query, expression, update, and aggregation operators.
 - `$jsonSchema`, currently rejected BSON operations, Queryable Encryption,
-  search metadata, and other specialized prerequisites are potential 3.0
-  features, not commitments.
+  text-search indexes and `$text`, `$meta`, `$sampleRate`, `$toHashedIndexKey`,
+  and other specialized prerequisites are potential 3.0 targets, not
+  commitments.
 - `$where`, the `$function` expression, and the `$accumulator` accumulator are
   out of scope because user-supplied JavaScript creates security and
   denial-of-service risks, including if aggregation support is added.

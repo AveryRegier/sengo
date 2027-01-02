@@ -625,8 +625,9 @@ If user asks for unsupported features (for example aggregation pipelines or tran
   and denial-of-service risks, including if aggregation support is added. Use
   supported field predicates instead of `$where` when possible.
 - `$jsonSchema`, currently rejected BSON operations, Queryable Encryption,
-  search metadata, and other specialized prerequisites are potential 3.0
-  features, not commitments.
+  text-search indexes and `$text`, `$meta`, `$sampleRate`, `$toHashedIndexKey`,
+  and other specialized prerequisites are potential 3.0 targets, not
+  commitments.
 
 ### Rewrite bitwise permission filters
 

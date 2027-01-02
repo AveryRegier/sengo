@@ -203,5 +203,8 @@ Tests:
 
 - This document describes implemented and tested behavior in this repo's current codebase.
 - Keep recommendations inside this tested surface to avoid suggesting indexes that do not provide real gains.
+- Full-text search indexes and the `$text` query predicate are potential 3.0
+  targets, not current search support; accepting `text` in an index definition
+  does not implement full-text search.
 - Do not suggest an index as a substitute for unsupported geospatial operators;
   Sengo has no `2d` or `2dsphere` planning.
