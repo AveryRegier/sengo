@@ -37,6 +37,9 @@ describe('$asin query expression', () => {
     for (const [expression, code] of [
       [{ $asin: 'invalid' }, 28765],
       [{ $asin: [1, 2] }, 16020],
+      [{ $asin: 2 }, 50989],
+      [{ $asin: -2 }, 50989],
+      [{ $asin: Infinity }, 50989],
     ] as const) {
       const operation = fixture.collection.find({ $expr: expression }).toArray();
       await expect(operation).rejects.toBeInstanceOf(MongoServerError);
