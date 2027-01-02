@@ -88,4 +88,20 @@ describe('$round query expression', () => {
     await expect(operation).rejects.toBeInstanceOf(MongoServerError);
     await expect(operation).rejects.toMatchObject({ code: 51081 });
   });
+
+  it('validates the decimal-place argument', async () => {
+    for (const [place, code] of [
+      ['2', 16004],
+      [2.5, 51082],
+      [-21, 51083],
+      [101, 51083],
+      [true, 16004],
+    ] as const) {
+      const operation = fixture.collection.find({
+        $expr: { $round: ['$score', place] },
+      }).toArray();
+      await expect(operation).rejects.toBeInstanceOf(MongoServerError);
+      await expect(operation).rejects.toMatchObject({ code });
+    }
+  });
 });
