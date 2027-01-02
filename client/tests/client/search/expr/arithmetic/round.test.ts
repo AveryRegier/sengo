@@ -28,6 +28,21 @@ describe('$round query expression', () => {
     ]);
   });
 
+  it('rounds half values to the nearest even integer', async () => {
+    const projected = await fixture.collection.find(
+      { _id: 'batch-a' },
+      {
+        projection: {
+          _id: 0,
+          positive: { $round: [2.5, 0] },
+          negative: { $round: [-2.5, 0] },
+        },
+      },
+    ).toArray();
+
+    expect(projected).toEqual([{ positive: 2, negative: -2 }]);
+  });
+
   it('returns null for null or missing operands', async () => {
     const found = await fixture.collection.find({
       $expr: { $eq: [{ $round: ['$optional', 2] }, null] },
