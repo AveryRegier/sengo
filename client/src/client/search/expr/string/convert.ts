@@ -65,7 +65,7 @@ function convert(input: unknown, target: unknown): unknown {
   if (target === 'int' || target === 16) {
     if (typeof input === 'number') return Math.trunc(input);
     if (typeof input === 'boolean') return input ? 1 : 0;
-    if (typeof input === 'string' && input.trim() !== '') {
+    if (typeof input === 'string' && /^[+-]?\d+$/.test(input.trim())) {
       const value = Number(input);
       if (Number.isFinite(value)) return Math.trunc(value);
     }
@@ -74,13 +74,19 @@ function convert(input: unknown, target: unknown): unknown {
   if (target === 'long' || target === 18) {
     if (typeof input === 'boolean') return input ? 1 : 0;
     if (typeof input === 'number') return Math.trunc(input);
-    if (typeof input === 'string' && input.trim() !== '') {
+    if (typeof input === 'string' && /^[+-]?\d+$/.test(input.trim())) {
       const value = Number(input);
       if (Number.isFinite(value)) return Math.trunc(value);
     }
     throw expressionError(241, 'Failed to parse number');
   }
   if (target === 'double' || target === 1) {
+    if (typeof input === 'string') {
+      const text = input.trim();
+      if (text === '' || text.startsWith('0x') || text.startsWith('0X')) {
+        throw expressionError(241, 'Failed to parse number');
+      }
+    }
     const value = typeof input === 'number' ? input : Number(input);
     if (Number.isFinite(value)) return value;
     throw expressionError(241, 'Failed to parse number');
