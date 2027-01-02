@@ -9,6 +9,9 @@ export const toDoubleExpressionOperator = new UnaryCompatibilityOperator(
     if (typeof value === 'boolean') return value ? 1 : 0;
     if (typeof value === 'number') return value;
     if (typeof value === 'string') {
+      if (value.length === 0) {
+        throw expressionError(241, 'Empty string cannot be converted to double');
+      }
       if (/^[+-]?0[xX][\da-fA-F]+$/.test(value.trim())) {
         throw expressionError(241, 'Illegal hexadecimal input to $toDouble');
       }
