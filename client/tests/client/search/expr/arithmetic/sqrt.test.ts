@@ -58,6 +58,8 @@ describe('$sqrt query expression', () => {
     for (const [expression, code] of [
       [{ $sqrt: 'invalid' }, 28765],
       [{ $sqrt: [1, 2] }, 16020],
+      [{ $sqrt: -1 }, 28714],
+      [{ $sqrt: -Infinity }, 28714],
     ] as const) {
       const operation = fixture.collection.find({ $expr: expression }).toArray();
       await expect(operation).rejects.toBeInstanceOf(MongoServerError);
