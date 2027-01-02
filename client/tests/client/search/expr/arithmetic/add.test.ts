@@ -65,6 +65,18 @@ describe('$add query expression', () => {
     expect(found.map(batch => batch._id)).toEqual(['batch-b']);
   });
 
+  it.each([
+    ['scalar', '$scheduledAt'],
+    ['array', ['$scheduledAt']],
+  ])('preserves a single date operand in %s form', async (_label, operand) => {
+    const projected = await fixture.collection.find(
+      { _id: 'batch-a' },
+      { projection: { _id: 0, result: { $add: operand } } },
+    ).toArray();
+
+    expect(projected).toEqual([{ result: new Date('2026-01-01T00:00:00.000Z') }]);
+  });
+
   it('adds multiple numeric milliseconds to a date', async () => {
     const found = await fixture.collection.find({
       $expr: {
