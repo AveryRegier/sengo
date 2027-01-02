@@ -37,6 +37,9 @@ describe('$atanh query expression', () => {
     for (const [expression, code] of [
       [{ $atanh: 'invalid' }, 28765],
       [{ $atanh: [1, 2] }, 16020],
+      [{ $atanh: 2 }, 50989],
+      [{ $atanh: -2 }, 50989],
+      [{ $atanh: Infinity }, 50989],
     ] as const) {
       const operation = fixture.collection.find({ $expr: expression }).toArray();
       await expect(operation).rejects.toBeInstanceOf(MongoServerError);
