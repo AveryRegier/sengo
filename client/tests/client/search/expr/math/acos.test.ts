@@ -37,6 +37,9 @@ describe('$acos query expression', () => {
     for (const [expression, code] of [
       [{ $acos: 'invalid' }, 28765],
       [{ $acos: [1, 2] }, 16020],
+      [{ $acos: 2 }, 50989],
+      [{ $acos: -2 }, 50989],
+      [{ $acos: Infinity }, 50989],
     ] as const) {
       const operation = fixture.collection.find({ $expr: expression }).toArray();
       await expect(operation).rejects.toBeInstanceOf(MongoServerError);
