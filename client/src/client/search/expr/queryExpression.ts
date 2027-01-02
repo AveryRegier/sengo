@@ -112,10 +112,47 @@ import { setEqualsExpressionOperator } from './set/setEquals';
 import { setIntersectionExpressionOperator } from './set/setIntersection';
 import { setIsSubsetExpressionOperator } from './set/setIsSubset';
 import { setUnionExpressionOperator } from './set/setUnion';
-import { stringCompatibilityOperators } from './string/compatibility';
-import { dataCompatibilityOperators } from './data/compatibility';
-import { statisticsExpressionOperators } from './array/statistics';
-import { similarityExpressionOperators } from './math/similarity';
+import { indexOfBytesExpressionOperator } from './string/indexOfBytes';
+import { strLenBytesExpressionOperator } from './string/strLenBytes';
+import { substrBytesExpressionOperator } from './string/substrBytes';
+import { strcasecmpExpressionOperator } from './string/strcasecmp';
+import { substrExpressionOperator } from './string/substr';
+import { regexFindExpressionOperator } from './string/regexFind';
+import { regexFindAllExpressionOperator } from './string/regexFindAll';
+import { regexMatchExpressionOperator } from './string/regexMatch';
+import { replaceOneExpressionOperator } from './string/replaceOne';
+import { splitExpressionOperator } from './string/split';
+import { toBoolExpressionOperator } from './data/toBool';
+import { toDoubleExpressionOperator } from './data/toDouble';
+import { toIntExpressionOperator } from './data/toInt';
+import { toObjectExpressionOperator } from './data/toObject';
+import { toObjectIdExpressionOperator } from './data/toObjectId';
+import { toUUIDExpressionOperator } from './data/toUUID';
+import { typeExpressionOperator } from './data/type';
+import { isNumberExpressionOperator } from './data/isNumber';
+import { subtypeExpressionOperator } from './data/subtype';
+import { timestampSecondExpressionOperator } from './date/tsSecond';
+import { timestampIncrementExpressionOperator } from './date/tsIncrement';
+import { getFieldExpressionOperator } from './object/getField';
+import { randExpressionOperator } from './math/rand';
+import { hashExpressionOperator } from './data/hash';
+import { hexHashExpressionOperator } from './data/hexHash';
+import { avgExpressionOperator } from './array/avg';
+import { minExpressionOperator } from './array/min';
+import { maxExpressionOperator } from './array/max';
+import { stdDevPopExpressionOperator } from './array/stdDevPop';
+import { stdDevSampExpressionOperator } from './array/stdDevSamp';
+import { medianExpressionOperator } from './array/median';
+import { percentileExpressionOperator } from './array/percentile';
+import { minNExpressionOperator } from './array/minN';
+import { maxNExpressionOperator } from './array/maxN';
+import { topExpressionOperator } from './array/top';
+import { bottomExpressionOperator } from './array/bottom';
+import { topNExpressionOperator } from './array/topN';
+import { bottomNExpressionOperator } from './array/bottomN';
+import { similarityCosineExpressionOperator } from './math/similarityCosine';
+import { similarityDotProductExpressionOperator } from './math/similarityDotProduct';
+import { similarityEuclideanExpressionOperator } from './math/similarityEuclidean';
 
 const REMOVE_VARIABLE = Symbol('REMOVE');
 
@@ -237,10 +274,47 @@ export class QueryExpressionEvaluator {
     $setIntersection: setIntersectionExpressionOperator,
     $setIsSubset: setIsSubsetExpressionOperator,
     $setUnion: setUnionExpressionOperator,
-    ...stringCompatibilityOperators,
-    ...dataCompatibilityOperators,
-    ...statisticsExpressionOperators,
-    ...similarityExpressionOperators,
+    $indexOfBytes: indexOfBytesExpressionOperator,
+    $strLenBytes: strLenBytesExpressionOperator,
+    $substrBytes: substrBytesExpressionOperator,
+    $strcasecmp: strcasecmpExpressionOperator,
+    $substr: substrExpressionOperator,
+    $regexFind: regexFindExpressionOperator,
+    $regexFindAll: regexFindAllExpressionOperator,
+    $regexMatch: regexMatchExpressionOperator,
+    $replaceOne: replaceOneExpressionOperator,
+    $split: splitExpressionOperator,
+    $toBool: toBoolExpressionOperator,
+    $toDouble: toDoubleExpressionOperator,
+    $toInt: toIntExpressionOperator,
+    $toObject: toObjectExpressionOperator,
+    $toObjectId: toObjectIdExpressionOperator,
+    $toUUID: toUUIDExpressionOperator,
+    $type: typeExpressionOperator,
+    $isNumber: isNumberExpressionOperator,
+    $subtype: subtypeExpressionOperator,
+    $tsSecond: timestampSecondExpressionOperator,
+    $tsIncrement: timestampIncrementExpressionOperator,
+    $getField: getFieldExpressionOperator,
+    $rand: randExpressionOperator,
+    $hash: hashExpressionOperator,
+    $hexHash: hexHashExpressionOperator,
+    $avg: avgExpressionOperator,
+    $min: minExpressionOperator,
+    $max: maxExpressionOperator,
+    $stdDevPop: stdDevPopExpressionOperator,
+    $stdDevSamp: stdDevSampExpressionOperator,
+    $median: medianExpressionOperator,
+    $percentile: percentileExpressionOperator,
+    $minN: minNExpressionOperator,
+    $maxN: maxNExpressionOperator,
+    $top: topExpressionOperator,
+    $bottom: bottomExpressionOperator,
+    $topN: topNExpressionOperator,
+    $bottomN: bottomNExpressionOperator,
+    $similarityCosine: similarityCosineExpressionOperator,
+    $similarityDotProduct: similarityDotProductExpressionOperator,
+    $similarityEuclidean: similarityEuclideanExpressionOperator,
   };
 
   private readonly comparisonOperators = new Map<string, ComparisonExpressionOperator>();
