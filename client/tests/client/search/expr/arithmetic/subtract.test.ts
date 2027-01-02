@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { Long } from 'bson';
 import { MongoServerError } from '../../../../../src/errors';
 import {
   createArithmeticFixture,
@@ -47,6 +48,20 @@ describe('$subtract query expression', () => {
     }).toArray();
 
     expect(found.map(batch => batch._id)).toEqual(['batch-a']);
+  });
+
+  it('subtracts dates to return elapsed milliseconds', async () => {
+    const projected = await fixture.collection.find(
+      { _id: 'batch-a' },
+      {
+        projection: {
+          _id: 0,
+          elapsed: { $subtract: ['$nextAt', '$scheduledAt'] },
+        },
+      },
+    ).toArray();
+
+    expect(projected).toEqual([{ elapsed: Long.fromNumber(86400000) }]);
   });
 
   it.each([

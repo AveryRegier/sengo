@@ -10,6 +10,7 @@ export type Batch = {
   divisor: number;
   optional?: number | null;
   scheduledAt?: Date;
+  nextAt?: Date;
 };
 
 export type ArithmeticFixture = {
@@ -33,6 +34,7 @@ export async function createArithmeticFixture(): Promise<ArithmeticFixture> {
       divisor: 3,
       optional: null,
       scheduledAt: new Date('2026-01-01T00:00:00.000Z'),
+      nextAt: new Date('2026-01-02T00:00:00.000Z'),
     },
     {
       _id: 'batch-b',
@@ -41,6 +43,7 @@ export async function createArithmeticFixture(): Promise<ArithmeticFixture> {
       bonus: 5,
       divisor: 4,
       scheduledAt: new Date('2026-01-02T00:00:00.000Z'),
+      nextAt: new Date('2026-01-03T00:00:00.000Z'),
     },
     {
       _id: 'batch-c',
