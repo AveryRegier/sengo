@@ -6,6 +6,9 @@ export const addExpressionOperator = new ArithmeticExpressionOperator({
   acceptDateFirst: true,
   nonNumericCode: 14,
   evaluate: values => {
+    if (values.length === 1 && values[0] instanceof Date) {
+      return values[0];
+    }
     if (values.length >= 2 && values[0] instanceof Date) {
       const milliseconds = values
         .slice(1)
