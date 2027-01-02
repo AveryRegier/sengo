@@ -1,3 +1,4 @@
+import { Long } from 'bson';
 import type {
   ExpressionContext,
   ExpressionOperator,
@@ -21,6 +22,7 @@ type ArithmeticExpressionOptions = {
   arity?: number;
   acceptScalar?: boolean;
   acceptDateFirst?: boolean;
+  acceptDatePair?: boolean;
   flattenSingleArray?: boolean;
   nullBehavior?: 'propagate' | 'ignore' | 'coerce';
   invalidBehavior?: 'throw' | 'ignore' | 'coerce';
@@ -65,7 +67,14 @@ export class ArithmeticExpressionOperator implements ExpressionOperator {
     rejectBsonNumericOperands(this.name, nonNullValues);
     const numericValues = nonNullValues.filter((value, index) =>
       typeof value === 'number' ||
-      (this.options.acceptDateFirst && index === 0 && value instanceof Date),
+      (value instanceof Date && (
+        (this.options.acceptDateFirst && index === 0) ||
+        (
+          this.options.acceptDatePair &&
+          index === 1 &&
+          nonNullValues[0] instanceof Date
+        )
+      )),
     );
     if (
       this.options.invalidBehavior !== 'ignore' &&
@@ -113,6 +122,11 @@ export function evaluateDateOrNumbers(
   const [left, right] = values;
   if (left instanceof Date && typeof right === 'number') {
     return new Date(operation(left.getTime(), right));
+  }
+  if (left instanceof Date && right instanceof Date) {
+    return Long.fromString(
+      (BigInt(left.getTime()) - BigInt(right.getTime())).toString(),
+    );
   }
   return operation(left as number, right as number);
 }
