@@ -1,7 +1,16 @@
 import { UnaryNumericExpressionOperator } from './unary';
+import { expressionError } from '../expressionOperator';
 
 export const log10ExpressionOperator = new UnaryNumericExpressionOperator({
   name: '$log10',
   invalidCode: 28765,
-  evaluate: Math.log10,
+  evaluate: value => {
+    if (!Number.isFinite(value) || value <= 0) {
+      throw expressionError(
+        28761,
+        '$log10 cannot accept values less than or equal to 0',
+      );
+    }
+    return Math.log10(value);
+  },
 });
