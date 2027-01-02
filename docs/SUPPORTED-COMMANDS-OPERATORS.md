@@ -91,7 +91,9 @@ This section lists options supported by each client command, including commands 
       soft source anchor; companion safe AND/OR sources remain active
     - `{ $natural: 1 }` and `{ $natural: -1 }` force forward and reverse collection scans
     - options.projection supported
-      - supports inclusion/exclusion, nested fields, and dotted paths through objects and arrays
+      - supports inclusion/exclusion, including boolean and nonzero numeric inclusion values
+      - supports computed fields using the supported expression operators
+      - supports nested fields and dotted paths through objects and arrays
       - supports array operators `$slice`, `$elemMatch`, and positional `field.$` projection
       - positional projection uses retained query predicates to select the first matching array element
       - projection runs after filtering, sorting, and limiting, preserving indexed document-load efficiency

@@ -189,6 +189,12 @@ export function truncateCalendar(
     parts.minute = 0;
     parts.second = 0;
     parts.millisecond = 0;
+  } else if (unit === 'month') {
+    parts.day = 1;
+    parts.hour = 0;
+    parts.minute = 0;
+    parts.second = 0;
+    parts.millisecond = 0;
   } else if (unit === 'hour') {
     parts.minute = 0;
     parts.second = 0;

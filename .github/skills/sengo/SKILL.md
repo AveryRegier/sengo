@@ -230,7 +230,9 @@ const nextWeekReleases = await collection.find({
   - `options.hint` accepts an existing index name or key pattern
   - `options.hint: { $natural: 1 | -1 }` forces forward or reverse collection scan order
   - `options.projection`
-    - inclusion/exclusion, nested objects, and dotted fields
+    - inclusion/exclusion with boolean or nonzero numeric inclusion values
+    - computed fields using supported expression operators
+    - nested objects and dotted fields
     - `$slice`, `$elemMatch`, and positional `field.$` array projections
     - positional projection uses matching query predicates
   - `options.batchSize`
@@ -488,6 +490,7 @@ const recent = await collection.find(
   {
     projection: {
       name: 1,
+      displayName: { $concat: ['$name', ' pottery'] },
       'details.tags': { $slice: 3 },
       'warehouses.$': 1,
     },

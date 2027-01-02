@@ -1,7 +1,7 @@
 import { MongoServerError } from '../errors.js';
 import { matchesDocument } from '../client/search/queryFilter';
 import { evaluateComparison } from '../client/search/expression';
-import { getOperator } from '../client/search/expr/index';
+import { evaluateQueryExpression, getOperator } from '../client/search/expr/index';
 
 type SliceProjection = {
   $slice: number | [number, number];
@@ -12,11 +12,12 @@ type ElemMatchProjection = {
 };
 
 export type ProjectionValue =
-  | 0
-  | 1
+  | boolean
+  | number
   | SliceProjection
   | ElemMatchProjection
-  | ProjectionSpec;
+  | ProjectionSpec
+  | Record<string, unknown>;
 
 export interface ProjectionSpec {
   [field: string]: ProjectionValue;
@@ -42,9 +43,38 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
-function isOperatorProjection(value: unknown): value is SliceProjection | ElemMatchProjection {
+function isExpressionSlice(value: Record<string, unknown>): boolean {
+  if (!('$slice' in value) || !Array.isArray(value.$slice)) return false;
+  const [input] = value.$slice;
+  return Array.isArray(input) ||
+    (typeof input === 'string' && input.startsWith('$')) ||
+    (isRecord(input) && Object.keys(input).some(key => key.startsWith('$')));
+}
+
+function isProjectionSlice(value: unknown): value is SliceProjection {
+  return isRecord(value) && '$slice' in value && !isExpressionSlice(value);
+}
+
+function isOperatorProjection(value: unknown): boolean {
+  if (!isRecord(value)) return false;
+  return '$elemMatch' in value ||
+    isProjectionSlice(value) ||
+    Object.keys(value).some(key => key.startsWith('$'));
+}
+
+function isExpressionProjection(value: unknown): value is Record<string, unknown> {
   return isRecord(value) &&
-    Object.keys(value).some(key => key === '$slice' || key === '$elemMatch');
+    !('$elemMatch' in value) &&
+    !isProjectionSlice(value) &&
+    Object.keys(value).some(key => key.startsWith('$'));
+}
+
+function isIncludedFlag(value: ProjectionValue): boolean {
+  return value === true || (typeof value === 'number' && value !== 0);
+}
+
+function isExcludedFlag(value: ProjectionValue): boolean {
+  return value === false || value === 0;
 }
 
 function projectionEntries(spec: ProjectionSpec, prefix = ''): ProjectionEntry[] {
@@ -76,7 +106,7 @@ function validateSlice(path: string, value: unknown): asserts value is number | 
 
 function validateOperatorProjection(path: string, value: ProjectionValue): void {
   if (!isRecord(value)) return;
-  if ('$slice' in value) {
+  if (isProjectionSlice(value)) {
     validateSlice(path, value.$slice);
   }
   if ('$elemMatch' in value && !isRecord(value.$elemMatch)) {
@@ -118,11 +148,12 @@ export function validateProjection(spec: ProjectionSpec): void {
 
   const fields = entries.filter(entry => entry.path !== '_id');
   const hasInclusion = fields.some(entry =>
-    entry.value === 1 ||
+    isIncludedFlag(entry.value) ||
+    isExpressionProjection(entry.value) ||
     (isRecord(entry.value) && ('$elemMatch' in entry.value ||
       entry.path.split('.').includes('$'))),
   );
-  const hasExclusion = fields.some(entry => entry.value === 0);
+  const hasExclusion = fields.some(entry => isExcludedFlag(entry.value));
   if (hasInclusion && hasExclusion) {
     throw serverError('Cannot mix inclusion and exclusion projection fields', 31254);
   }
@@ -197,6 +228,18 @@ function setIncludedPath(
   if (!projected.exists) return;
   const merged = mergeValues(result.__projected, projected.value);
   result.__projected = merged;
+}
+
+function setComputedPath(
+  result: Record<string, unknown>,
+  path: string,
+  value: unknown,
+): void {
+  const projected = path.split('.').reverse().reduce<unknown>(
+    (nested, field) => ({ [field]: nested }),
+    cloneValue(value),
+  );
+  result.__projected = mergeValues(result.__projected, projected) as Record<string, unknown>;
 }
 
 function deletePath(value: unknown, segments: string[]): void {
@@ -326,7 +369,7 @@ function projectInclusion(
 ): Record<string, unknown> {
   const state = { __source: source, __projected: {} as Record<string, unknown> };
   for (const { path, value } of entries) {
-    if (path === '_id') continue;
+    if (path === '_id' && !isExpressionProjection(value)) continue;
     if (path.endsWith('.$')) {
       const basePath = path.slice(0, -2);
       const projected = positionalProjection(source, basePath.split('.'), query, basePath);
@@ -337,9 +380,9 @@ function projectInclusion(
         );
       }
       state.__projected = mergeValues(state.__projected, projected.value) as Record<string, unknown>;
-    } else if (value === 1) {
+    } else if (isIncludedFlag(value)) {
       setIncludedPath(state, path);
-    } else if (isRecord(value) && '$slice' in value) {
+    } else if (isProjectionSlice(value)) {
       const operand = value.$slice;
       validateSlice(path, operand);
       applyTransformProjection(state, path, current => sliceArray(current, operand));
@@ -351,11 +394,17 @@ function projectInclusion(
           return selected === undefined ? undefined : [selected];
         });
       }
+    } else if (isExpressionProjection(value)) {
+      setComputedPath(state, path, evaluateQueryExpression(source, value));
     }
   }
 
   const result = state.__projected;
-  if (specIncludesId(entries) && Object.prototype.hasOwnProperty.call(source, '_id')) {
+  if (
+    specIncludesId(entries) &&
+    !Object.prototype.hasOwnProperty.call(result, '_id') &&
+    Object.prototype.hasOwnProperty.call(source, '_id')
+  ) {
     result._id = source._id;
   }
   return result;
@@ -363,7 +412,7 @@ function projectInclusion(
 
 function specIncludesId(entries: ProjectionEntry[]): boolean {
   const id = entries.find(entry => entry.path === '_id');
-  return id?.value !== 0;
+  return id?.value !== 0 && id?.value !== false;
 }
 
 function applyExclusion(
@@ -372,7 +421,7 @@ function applyExclusion(
 ): Record<string, unknown> {
   const result = cloneValue(source) as Record<string, unknown>;
   for (const { path, value } of entries) {
-    if (value === 0) {
+    if (isExcludedFlag(value)) {
       deletePath(result, path.split('.'));
     } else if (isRecord(value) && '$slice' in value) {
       const operand = value.$slice;
@@ -407,7 +456,8 @@ export function projectDocument<T, U>(
   const source = doc as Record<string, unknown>;
   const entries = projectionEntries(spec);
   const includes = entries.some(entry =>
-    entry.value === 1 ||
+    isIncludedFlag(entry.value) ||
+    isExpressionProjection(entry.value) ||
     (isRecord(entry.value) &&
       '$elemMatch' in entry.value) ||
     entry.path.endsWith('.$'),
