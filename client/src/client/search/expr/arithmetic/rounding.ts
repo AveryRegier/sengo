@@ -33,6 +33,24 @@ export class RoundingExpressionOperator implements ExpressionOperator {
       return null;
     }
     rejectBsonNumericOperands(this.name, [rawValue, rawPlace]);
+    if (typeof rawPlace !== 'number') {
+      throw expressionError(
+        16004,
+        `Expression ${this.name} decimal place argument must be an integer`,
+      );
+    }
+    if (!Number.isInteger(rawPlace)) {
+      throw expressionError(
+        51082,
+        `Expression ${this.name} decimal place argument must be an integer`,
+      );
+    }
+    if (rawPlace < -20 || rawPlace > 100) {
+      throw expressionError(
+        51083,
+        `Expression ${this.name} decimal place argument is out of range`,
+      );
+    }
     if (typeof rawValue !== 'number' || typeof rawPlace !== 'number') {
       throw expressionError(
         51081,
