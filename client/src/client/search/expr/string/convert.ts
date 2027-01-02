@@ -64,6 +64,16 @@ function isRecordOperand(
 function convert(input: unknown, target: unknown): unknown {
   if (target === 'int' || target === 16) {
     if (typeof input === 'number') return Math.trunc(input);
+    if (typeof input === 'boolean') return input ? 1 : 0;
+    if (typeof input === 'string' && input.trim() !== '') {
+      const value = Number(input);
+      if (Number.isFinite(value)) return Math.trunc(value);
+    }
+    throw expressionError(241, 'Failed to parse number');
+  }
+  if (target === 'long' || target === 18) {
+    if (typeof input === 'boolean') return input ? 1 : 0;
+    if (typeof input === 'number') return Math.trunc(input);
     if (typeof input === 'string' && input.trim() !== '') {
       const value = Number(input);
       if (Number.isFinite(value)) return Math.trunc(value);
