@@ -22,6 +22,8 @@ describe('$toDouble query expression', () => {
 
   it.each([
     ['', 'Empty string'],
+    [' ', 'Leading whitespace'],
+    ['0b10', 'Did not consume whole string'],
     ['2.5C', 'Failed to parse number'],
     ['0x12', 'Illegal hexadecimal'],
     [{ $literal: {} }, 'Unsupported conversion'],
