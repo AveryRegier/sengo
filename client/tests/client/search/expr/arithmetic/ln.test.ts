@@ -54,6 +54,9 @@ describe('$ln query expression', () => {
     for (const [expression, code] of [
       [{ $ln: 'invalid' }, 28765],
       [{ $ln: [1, 2] }, 16020],
+      [{ $ln: -1 }, 28766],
+      [{ $ln: 0 }, 28766],
+      [{ $ln: -Infinity }, 28766],
     ] as const) {
       const operation = fixture.collection.find({ $expr: expression }).toArray();
       await expect(operation).rejects.toBeInstanceOf(MongoServerError);
