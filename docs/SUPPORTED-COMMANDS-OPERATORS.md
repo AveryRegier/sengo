@@ -261,13 +261,17 @@ Important:
   loading. In explain mode, they remain unimplemented expressions with
   `appliedAt: 'notApplied'` instead of silently producing an empty result.
   The explicit scope decisions are:
-  - Bitwise operators are unsupported; model permissions as explicit fields or
-    names in an array as described below.
-  - Geospatial operators are unsuitable for Sengo's S3 index model.
-  - `$where` is excluded because executing user-supplied JavaScript creates
-    security and denial-of-service risks.
-  - `$jsonSchema` is unsupported; user feedback about validation requirements
-    may guide future support, but Sengo does not currently validate documents.
+  - Bitwise and geospatial features are out of scope in all forms, including
+    query, expression, update, and aggregation operators. Model permissions as
+    explicit fields or names in an array as described below; use a geospatial
+    service for spatial queries.
+  - `$where`, the `$function` expression, and the `$accumulator` accumulator
+    are out of scope because executing user-supplied JavaScript creates
+    security and denial-of-service risks. This exclusion applies even if
+    aggregation support is added.
+  - `$jsonSchema`, currently rejected BSON operations, Queryable Encryption,
+    search metadata, and other specialized prerequisites are potential 3.0
+    features, not commitments. Sengo does not currently validate documents.
   - Validation: [queryValidation.ts](../client/src/client/search/queryValidation.ts)
   - Tests: [find-unsupported-operators.test.ts](../client/tests/client/search/find/find-unsupported-operators.test.ts)
 - Rewrite bitwise permission filters as explicit capability fields. For
@@ -363,7 +367,8 @@ These fields are the contract the AI skill should use when deciding whether a qu
   (`Int32`, `Long`, `Double`, or `Decimal128`): evaluated operands, including
   values in a `$sum` array, raise `MongoServerError` code 14 rather than being
   converted or ignored. JavaScript numbers and supported date arithmetic remain
-  supported; existing null/missing handling is unchanged.
+  supported; existing null/missing handling is unchanged. Support for these
+  rejected BSON operations is a potential 3.0 feature.
 - Comparison expressions use BSON-like ordering across mixed types. `$and`
   and `$or` evaluate operand truthiness, including empty-array identities;
   `$not` accepts one expression and negates its truthiness.

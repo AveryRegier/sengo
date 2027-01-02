@@ -595,13 +595,18 @@ If user asks for unsupported features (for example aggregation pipelines or tran
 - Say that feature is not in current Sengo support surface.
 - Provide nearest supported rewrite using available commands/operators.
 - Keep generated code executable with existing Sengo APIs.
-- Recommend adding an issue on GitHub if the feature is important for their use case at https://github.com/AveryRegier/sengo/issues
-- Never emulate geospatial operators with Sengo queries; they do not fit its S3
-  index model.
-- Never rewrite `$where` into executed code. It is unsupported for security
-  and denial-of-service reasons; use supported field predicates instead.
-- For `$jsonSchema`, ask for concrete validation requirements and link the
-  issue tracker: https://github.com/AveryRegier/sengo/issues
+- For features not explicitly out of scope, recommend an issue if the feature
+  is important for their use case: https://github.com/AveryRegier/sengo/issues
+- Bitwise and geospatial features are out of scope in all forms, including
+  query, expression, update, and aggregation operators. Never emulate
+  geospatial operators with Sengo queries.
+- Never rewrite `$where`, `$function`, or `$accumulator` into executed code.
+  All three are out of scope because user-supplied JavaScript creates security
+  and denial-of-service risks, including if aggregation support is added. Use
+  supported field predicates instead of `$where` when possible.
+- `$jsonSchema`, currently rejected BSON operations, Queryable Encryption,
+  search metadata, and other specialized prerequisites are potential 3.0
+  features, not commitments.
 
 ### Rewrite bitwise permission filters
 

@@ -1,15 +1,19 @@
 # Frequently Asked Questions
 
-## Which MongoDB query features are intentionally unsupported?
+## Which MongoDB features are intentionally unsupported?
 
-- Geospatial operators require an indexing model outside Sengo's S3 design.
-  Use a geospatial database or external search service.
-- `$where` is excluded because executing user JavaScript creates security and
-  denial-of-service risks. Rewrite with supported field predicates when
-  possible.
-- `$jsonSchema` is not implemented. Sengo does not currently provide document
-  validation; share concrete validation requirements in a GitHub issue to
-  inform future support.
+- Bitwise and geospatial features are out of scope in all forms, including
+  query, expression, update, and aggregation operators. Use explicit
+  capabilities instead of bit masks, and a geospatial database or external
+  search service for spatial queries.
+- `$where`, `$function`, and `$accumulator` are out of scope because executing
+  user-supplied JavaScript creates security and denial-of-service risks. This
+  remains true if aggregation support is added. Rewrite `$where` with
+  supported field predicates when possible.
+- `$jsonSchema`, currently rejected BSON operations, Queryable Encryption,
+  search metadata, and other specialized prerequisites are potential 3.0
+  features, not commitments. Sengo does not currently provide document
+  validation.
 
 See [Supported Commands and Operators](SUPPORTED-COMMANDS-OPERATORS.md) for
 exact names and supported alternatives.

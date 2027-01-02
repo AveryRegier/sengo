@@ -93,9 +93,15 @@ predicates alongside it to minimize S3 document fetches.
 - Unsupported query operators throw `MongoNotImplementedError` before document
   loading. Explain mode reports them as unimplemented with
   `appliedAt: 'notApplied'`. This includes bitwise, `$jsonSchema`, `$where`,
-  and geospatial query operators. Geospatial operators do not fit Sengo's S3
-  index model; `$where` is excluded for security reasons; ask for concrete
-  use-case feedback before suggesting future `$jsonSchema` support.
+  and geospatial query operators.
+- Bitwise and geospatial features are out of scope in all forms, including
+  query, expression, update, and aggregation operators.
+- `$jsonSchema`, currently rejected BSON operations, Queryable Encryption,
+  search metadata, and other specialized prerequisites are potential 3.0
+  features, not commitments.
+- `$where`, the `$function` expression, and the `$accumulator` accumulator are
+  out of scope because user-supplied JavaScript creates security and
+  denial-of-service risks, including if aggregation support is added.
 - Rewrite bitwise permission filters as explicit capability fields. For
   example, replace `{ permissions: { $bitsAllSet: 5 } }` with
   `{ canRead: true, canApprove: true }`, then consider a compound index such as
