@@ -7,6 +7,14 @@ describe('$acosh query expression', () => {
   beforeEach(async () => fixture = await createArithmeticFixture());
   afterEach(async () => fixture.client.close());
 
+  it.each([NaN, Infinity])('preserves valid special number %s', async value => {
+    const projected = await fixture.collection.find(
+      { _id: 'batch-a' },
+      { projection: { _id: 0, result: { $acosh: value } } },
+    ).toArray();
+    expect(projected).toEqual([{ result: value }]);
+  });
+
   it('calculates inverse hyperbolic cosine', async () => {
     const found = await fixture.collection.find({
       $expr: { $gt: [{ $acosh: '$score' }, 0] },

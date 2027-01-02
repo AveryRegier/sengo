@@ -7,6 +7,14 @@ describe('$asin query expression', () => {
   beforeEach(async () => fixture = await createArithmeticFixture());
   afterEach(async () => fixture.client.close());
 
+  it('returns NaN for NaN', async () => {
+    const projected = await fixture.collection.find(
+      { _id: 'batch-a' },
+      { projection: { _id: 0, result: { $asin: NaN } } },
+    ).toArray();
+    expect(projected).toEqual([{ result: NaN }]);
+  });
+
   it('calculates inverse sine in radians', async () => {
     const found = await fixture.collection.find({
       $expr: { $gt: [{ $asin: { $divide: ['$score', 20] } }, 0] },

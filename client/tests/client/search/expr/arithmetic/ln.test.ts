@@ -24,6 +24,14 @@ describe('$ln query expression', () => {
     expect(found.map(batch => batch._id)).toEqual(['batch-b']);
   });
 
+  it.each([NaN, Infinity])('preserves valid special number %s', async value => {
+    const projected = await fixture.collection.find(
+      { _id: 'batch-a' },
+      { projection: { _id: 0, result: { $ln: value } } },
+    ).toArray();
+    expect(projected).toEqual([{ result: value }]);
+  });
+
   it('returns null for null or missing operands', async () => {
     const found = await fixture.collection.find({
       $expr: { $eq: [{ $ln: '$optional' }, null] },

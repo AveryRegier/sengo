@@ -16,6 +16,14 @@ describe('$log10 query expression', () => {
     await fixture.client.close();
   });
 
+  it.each([NaN, Infinity])('preserves valid special number %s', async value => {
+    const projected = await fixture.collection.find(
+      { _id: 'batch-a' },
+      { projection: { _id: 0, result: { $log10: value } } },
+    ).toArray();
+    expect(projected).toEqual([{ result: value }]);
+  });
+
   it('calculates the base-10 logarithm', async () => {
     const found = await fixture.collection.find({
       $expr: { $eq: [{ $log10: 100 }, 2] },

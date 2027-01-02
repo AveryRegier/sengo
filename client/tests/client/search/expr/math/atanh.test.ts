@@ -7,6 +7,18 @@ describe('$atanh query expression', () => {
   beforeEach(async () => fixture = await createArithmeticFixture());
   afterEach(async () => fixture.client.close());
 
+  it.each([
+    [NaN, NaN],
+    [1, Infinity],
+    [-1, -Infinity],
+  ])('handles valid boundary or special input %s', async (value, expected) => {
+    const projected = await fixture.collection.find(
+      { _id: 'batch-a' },
+      { projection: { _id: 0, result: { $atanh: value } } },
+    ).toArray();
+    expect(projected).toEqual([{ result: expected }]);
+  });
+
   it('calculates inverse hyperbolic tangent', async () => {
     const found = await fixture.collection.find({
       $expr: { $gt: [{ $atanh: { $divide: ['$score', 20] } }, 0] },

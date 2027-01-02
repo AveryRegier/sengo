@@ -16,6 +16,19 @@ describe('$log query expression', () => {
     await fixture.client.close();
   });
 
+  it.each([
+    [[NaN, 10], NaN],
+    [[100, NaN], NaN],
+    [[Infinity, 10], Infinity],
+    [[100, Infinity], 0],
+  ])('handles special operands %j', async (operands, expected) => {
+    const projected = await fixture.collection.find(
+      { _id: 'batch-a' },
+      { projection: { _id: 0, result: { $log: operands } } },
+    ).toArray();
+    expect(projected).toEqual([{ result: expected }]);
+  });
+
   it('calculates a logarithm in the specified base', async () => {
     const found = await fixture.collection.find({
       $expr: { $eq: [{ $log: [100, 10] }, 2] },

@@ -28,6 +28,14 @@ describe('$sqrt query expression', () => {
     ]);
   });
 
+  it.each([NaN, Infinity])('preserves valid special number %s', async value => {
+    const projected = await fixture.collection.find(
+      { _id: 'batch-a' },
+      { projection: { _id: 0, result: { $sqrt: value } } },
+    ).toArray();
+    expect(projected).toEqual([{ result: value }]);
+  });
+
   it('returns null for null or missing operands', async () => {
     const found = await fixture.collection.find({
       $expr: { $eq: [{ $sqrt: '$optional' }, null] },

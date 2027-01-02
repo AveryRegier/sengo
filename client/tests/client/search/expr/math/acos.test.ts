@@ -7,6 +7,14 @@ describe('$acos query expression', () => {
   beforeEach(async () => fixture = await createArithmeticFixture());
   afterEach(async () => fixture.client.close());
 
+  it('returns NaN for NaN', async () => {
+    const projected = await fixture.collection.find(
+      { _id: 'batch-a' },
+      { projection: { _id: 0, result: { $acos: NaN } } },
+    ).toArray();
+    expect(projected).toEqual([{ result: NaN }]);
+  });
+
   it('calculates inverse cosine in radians', async () => {
     const found = await fixture.collection.find({
       $expr: { $lt: [{ $acos: { $divide: ['$score', 20] } }, 2] },
