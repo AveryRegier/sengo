@@ -120,6 +120,32 @@ describe('$convert query expression', () => {
   });
 
   it.each([
+    ['int', '0x10'], ['int', '1.5'], ['int', '1e2'],
+    ['long', '0x10'], ['long', '1.5'], ['long', '1e2'],
+    ['double', ''], ['double', ' '], ['double', '0x10'],
+  ])('uses onError for invalid %s string %j', async (to, input) => {
+    const projected = await collection.find({ _id: 'a' }, {
+      projection: {
+        _id: 0,
+        result: { $convert: { input, to, onError: 'invalid' } },
+      },
+    }).toArray();
+
+    expect(projected).toEqual([{ result: 'invalid' }]);
+  });
+
+  it('converts scientific notation to double', async () => {
+    const projected = await collection.find({ _id: 'a' }, {
+      projection: {
+        _id: 0,
+        result: { $convert: { input: '1e2', to: 'double', onError: 'invalid' } },
+      },
+    }).toArray();
+
+    expect(projected).toEqual([{ result: 100 }]);
+  });
+
+  it.each([
     [
       'an invalid conversion without onError',
       { $convert: { input: '$invalidMeasurement', to: 'int' } },
