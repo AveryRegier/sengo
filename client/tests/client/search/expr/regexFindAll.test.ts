@@ -10,4 +10,16 @@ describe('$regexFindAll query expression', () => {
     expect(found).toEqual([{ result: [{ match: 'line', idx: 0, captures: [] }, { match: 'line', idx: 9, captures: [] }] }]);
     expect(absent).toEqual([{ result: [] }]);
   });
+
+  it('reports Unicode code-point offsets for all matches in $expr', async () => {
+    const found = await f.collection.find({
+      $expr: {
+        $eq: [
+          { $regexFindAll: { input: 'é line line', regex: 'line' } },
+          [{ match: 'line', idx: 2, captures: [] }, { match: 'line', idx: 7, captures: [] }],
+        ],
+      },
+    }).toArray();
+    expect(found.map(doc => doc._id)).toEqual(['r1', 'r2']);
+  });
 });

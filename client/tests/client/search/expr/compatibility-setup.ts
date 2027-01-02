@@ -18,6 +18,7 @@ export type ExpressionFixtureDoc = {
   vectorA?: number[];
   vectorB?: number[];
   missing?: unknown;
+  result?: unknown;
 };
 
 export type ExpressionFixture = {

@@ -10,4 +10,14 @@ describe('$type query expression', () => {
     expect(projected).toEqual([{ result: 'string' }]);
     expect(filtered.map(doc => doc._id)).toEqual(['r1', 'r2']);
   });
+
+  it('distinguishes missing, null, array, and object values', async () => {
+    const found = await f.collection.find({ $expr: { $and: [
+      { $eq: [{ $type: '$missing' }, 'missing'] },
+      { $eq: [{ $type: null }, 'null'] },
+      { $eq: [{ $type: { $literal: [1, 2] } }, 'array'] },
+      { $eq: [{ $type: { $literal: { x: 2 } } }, 'object'] },
+    ] } }).toArray();
+    expect(found.map(doc => doc._id)).toEqual(['r1', 'r2']);
+  });
 });

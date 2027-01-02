@@ -11,4 +11,15 @@ describe('$getField query expression', () => {
     expect(projected).toEqual([{ result: 'Cafe Aurora' }]);
     expect(filtered.map(doc => doc._id)).toEqual(['r1']);
   });
+
+  it('supports shorthand, dynamic, dotted, and dollar-prefixed names', async () => {
+    const found = await fixture.collection.find({ _id: 'r1', $expr: { $and: [
+      { $eq: [{ $getField: 'name' }, 'Cafe Aurora'] },
+      { $eq: [{ $getField: { field: '$name', input: { $literal: { 'Cafe Aurora': 8 } } } }, 8] },
+      { $eq: [{ $getField: { field: 'a.b', input: { $literal: { 'a.b': 8, a: { b: 9 } } } } }, 8] },
+      { $eq: [{ $getField: { field: { $literal: '$fee' }, input: { $literal: { '$fee': 4 } } } }, 4] },
+      { $eq: [{ $getField: { field: 'a', input: null } }, null] },
+    ] } }).toArray();
+    expect(found.map(doc => doc._id)).toEqual(['r1']);
+  });
 });

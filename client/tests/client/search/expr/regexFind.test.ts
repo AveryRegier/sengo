@@ -10,4 +10,19 @@ describe('$regexFind query expression', () => {
     expect(found).toEqual([{ result: { match: 'line one', idx: 0, captures: ['one'] } }]);
     expect(filtered.map(doc => doc._id)).toEqual(['r1']);
   });
+
+  it('reports Unicode code-point offsets and unmatched capture groups', async () => {
+    const found = await f.collection.find({
+      $expr: {
+        $and: [
+          { $eq: [
+            { $regexFind: { input: 'éx line', regex: '(line)(z)?' } },
+            { match: 'line', idx: 3, captures: ['line', null] },
+          ] },
+          { $eq: [{ $regexFind: { input: 'other', regex: 'line' } }, null] },
+        ],
+      },
+    }).toArray();
+    expect(found.map(doc => doc._id)).toEqual(['r1', 'r2']);
+  });
 });

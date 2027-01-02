@@ -10,4 +10,12 @@ describe('$toBool query expression', () => {
     expect(projected).toEqual([{ result: true }]);
     expect(filtered.map(doc => doc._id)).toEqual(['r1', 'r2']);
   });
+
+  it.each([
+    [0, false], [-2, true], [false, false], [true, true], ['', true], ['false', true],
+    [{ $literal: [] }, true], [{ $literal: {} }, true], [null, null], ['$missing', null],
+  ])('converts %j', async (input, expected) => {
+    const found = await f.collection.find({ $expr: { $eq: [{ $toBool: input }, expected] } }).toArray();
+    expect(found.map(doc => doc._id)).toEqual(['r1', 'r2']);
+  });
 });

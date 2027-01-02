@@ -11,4 +11,17 @@ describe('$stdDevPop query expression', () => {
     expect(projected[0]?.result).toBeCloseTo(12.84678948220138, 12);
     expect(filtered.map(doc => doc._id)).toEqual(['r1']);
   });
+
+  it('handles a single numeric value, mixed inputs, and empty arrays', async () => {
+    const found = await fixture.collection.find({
+      $expr: {
+        $and: [
+          { $eq: [{ $stdDevPop: { $literal: [4] } }, 0] },
+          { $eq: [{ $stdDevPop: { $literal: [2, 'x', null, 8] } }, 3] },
+          { $eq: [{ $stdDevPop: { $literal: [] } }, null] },
+        ],
+      },
+    }).toArray();
+    expect(found.map(doc => doc._id)).toEqual(['r1', 'r2']);
+  });
 });

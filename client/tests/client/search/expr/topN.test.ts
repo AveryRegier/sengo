@@ -24,4 +24,18 @@ describe('$topN query expression', () => {
     }).toArray();
     expect(found).toEqual([{ result: [40, 50] }]);
   });
+
+  it('respects descending sort, retains nulls, and handles empty or zero-length selections', async () => {
+    const found = await fixture.collection.find({
+      $expr: {
+        $and: [
+          { $eq: [{ $topN: { input: '$scores', sortBy: -1, n: 2 } }, [95, 91]] },
+          { $eq: [{ $topN: { input: [3, null, 3, 1], sortBy: 1, n: 3 } }, [null, 1, 3]] },
+          { $eq: [{ $topN: { input: [], sortBy: 1, n: 2 } }, []] },
+          { $eq: [{ $topN: { input: '$scores', sortBy: 1, n: 0 } }, []] },
+        ],
+      },
+    }).toArray();
+    expect(found.map(doc => doc._id)).toEqual(['r1']);
+  });
 });

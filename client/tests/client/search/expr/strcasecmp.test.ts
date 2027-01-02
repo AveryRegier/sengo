@@ -10,4 +10,15 @@ describe('$strcasecmp query expression', () => {
     expect(projected).toEqual([{ result: 0 }]);
     expect(filtered.map(doc => doc._id)).toEqual(['r1']);
   });
+
+  it('orders ASCII strings without regard to case', async () => {
+    const found = await f.collection.find({
+      $expr: { $and: [
+        { $eq: [{ $strcasecmp: ['apple', 'BERRY'] }, -1] },
+        { $eq: [{ $strcasecmp: ['Z', 'a'] }, 1] },
+        { $eq: [{ $strcasecmp: ['ApPlE', 'apple'] }, 0] },
+      ] },
+    }).toArray();
+    expect(found.map(doc => doc._id)).toEqual(['r1', 'r2']);
+  });
 });

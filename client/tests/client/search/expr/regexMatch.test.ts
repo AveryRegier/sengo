@@ -10,4 +10,16 @@ describe('$regexMatch query expression', () => {
     expect(found).toEqual([{ result: true }]);
     expect(filtered.map(doc => doc._id)).toEqual(['r1', 'r2']);
   });
+
+  it('returns false for a non-match and supports case-insensitive options', async () => {
+    const found = await f.collection.find({
+      $expr: {
+        $and: [
+          { $eq: [{ $regexMatch: { input: 'BLUE', regex: '^blue$', options: 'i' } }, true] },
+          { $eq: [{ $regexMatch: { input: 'BLUE', regex: '^blue$' } }, false] },
+        ],
+      },
+    }).toArray();
+    expect(found.map(doc => doc._id)).toEqual(['r1', 'r2']);
+  });
 });

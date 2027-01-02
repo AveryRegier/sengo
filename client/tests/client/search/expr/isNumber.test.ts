@@ -10,4 +10,14 @@ describe('$isNumber query expression', () => {
     expect(projected).toEqual([{ result: true }]);
     expect(filtered.map(doc => doc._id)).toEqual(['r1', 'r2']);
   });
+
+  it('returns false for strings, null, missing fields, and arrays', async () => {
+    const found = await f.collection.find({ $expr: { $and: [
+      { $eq: [{ $isNumber: '12' }, false] },
+      { $eq: [{ $isNumber: null }, false] },
+      { $eq: [{ $isNumber: '$missing' }, false] },
+      { $eq: [{ $isNumber: { $literal: [1, 2] } }, false] },
+    ] } }).toArray();
+    expect(found.map(doc => doc._id)).toEqual(['r1', 'r2']);
+  });
 });

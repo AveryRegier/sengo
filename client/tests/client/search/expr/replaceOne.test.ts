@@ -10,4 +10,17 @@ describe('$replaceOne query expression', () => {
     expect(projected).toEqual([{ result: 'row one line' }]);
     expect(filtered.map(doc => doc._id)).toEqual(['r1']);
   });
+
+  it('handles case-sensitive matching, null, and regex search', async () => {
+    const found = await f.collection.find({
+      $expr: {
+        $and: [
+          { $eq: [{ $replaceOne: { input: 'Blue blue', find: 'blue', replacement: 'red' } }, 'Blue red'] },
+          { $eq: [{ $replaceOne: { input: null, find: 'blue', replacement: 'red' } }, null] },
+          { $eq: [{ $replaceOne: { input: 'ab12ab34', find: /[0-9]+/, replacement: 'X' } }, 'abXab34'] },
+        ],
+      },
+    }).toArray();
+    expect(found.map(doc => doc._id)).toEqual(['r1', 'r2']);
+  });
 });

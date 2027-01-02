@@ -10,4 +10,17 @@ describe('$indexOfBytes query expression', () => {
     expect(found).toEqual([{ position: 5, missing: -1 }]);
     expect(filtered.map(doc => doc._id)).toEqual(['r1']);
   });
+
+  it('uses byte offsets, applies bounds, and propagates null', async () => {
+    const found = await f.collection.find({
+      $expr: {
+        $and: [
+          { $eq: [{ $indexOfBytes: ['café time', 'time'] }, 6] },
+          { $eq: [{ $indexOfBytes: ['line one line', 'line', 1, 12] }, -1] },
+          { $eq: [{ $indexOfBytes: [null, 'line'] }, null] },
+        ],
+      },
+    }).toArray();
+    expect(found.map(doc => doc._id)).toEqual(['r1', 'r2']);
+  });
 });

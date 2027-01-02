@@ -11,4 +11,16 @@ describe('$stdDevSamp query expression', () => {
     expect(projected[0]?.result).toBeCloseTo(14.363147287415806, 12);
     expect(filtered.map(doc => doc._id)).toEqual(['r1']);
   });
+
+  it('returns null for one numeric value or an empty array', async () => {
+    const found = await fixture.collection.find({
+      $expr: {
+        $and: [
+          { $eq: [{ $stdDevSamp: { $literal: [4] } }, null] },
+          { $eq: [{ $stdDevSamp: { $literal: [] } }, null] },
+        ],
+      },
+    }).toArray();
+    expect(found.map(doc => doc._id)).toEqual(['r1', 'r2']);
+  });
 });
