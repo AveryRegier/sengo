@@ -87,6 +87,7 @@ Skill versioning and update policy are documented in [VERSION.md](./VERSION.md).
   `$subtype`, `$toBool`, `$toDouble`, `$toInt`, `$toObject`, `$toObjectId`,
   `$toUUID`, `$tsIncrement`, `$tsSecond`, `$type`, `$similarityCosine`,
   `$similarityDotProduct`, `$similarityEuclidean`, `$mergeObjects`, `$setField`,
+  `$unsetField`,
   `$dateAdd`, `$dateDiff`,
   `$dateSubtract`, `$dateTrunc`, `$dateFromParts`, `$dateFromString`,
   `$dateToParts`, `$dateToString`, `$toDate`, `$year`, `$month`, `$week`,
@@ -109,8 +110,9 @@ Skill versioning and update policy are documented in [VERSION.md](./VERSION.md).
   document; rebinding `CURRENT` in `$let` changes single-dollar field paths
   inside that scope. `$literal` prevents evaluation of expression-shaped
   values. `$convert` uses independent `onError` and `onNull` fallback
-  expressions. `$setField` uses `$$REMOVE` to remove a field. Date operators
-  support IANA timezone names, `UTC`, and fixed offsets such as `+05:30`.
+  expressions. `$setField` uses `$$REMOVE` to remove a field; `$unsetField`
+  removes a literal field name from its object input. Date operators support
+  IANA timezone names, `UTC`, and fixed offsets such as `+05:30`.
   `$median` requires a method; `$median` and `$percentile` were tested with
   `method: 'approximate'`. `$hash` returns BinData and `$hexHash` returns
   uppercase hexadecimal for `md5`, `sha256`, and `xxh64`. `$toUUID` returns
@@ -206,6 +208,14 @@ const withLiteralCode = await collection.find({
     $eq: [
       { $setField: { field: 'code.type', input: '$details', value: 'local' } },
       { code: 'local', 'code.type': 'local' }
+    ]
+  }
+}).toArray();
+const withoutPrivateField = await collection.find({
+  $expr: {
+    $eq: [
+      { $unsetField: { field: 'private', input: '$details' } },
+      { $literal: { label: 'catalog' } }
     ]
   }
 }).toArray();

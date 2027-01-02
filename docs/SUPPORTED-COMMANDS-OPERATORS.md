@@ -338,6 +338,7 @@ These fields are the contract the AI skill should use when deciding whether a qu
   `$lastN`, `$map`, `$objectToArray`, `$range`, `$reduce`, `$reverseArray`,
   `$size`, `$slice`, `$sortArray`, `$toArray`, `$zip`, `$let`, `$literal`, and
   `$convert`, `$cmp`, `$createObjectId`, `$mergeObjects`, `$setField`,
+  `$unsetField`,
   `$allElementsTrue`, `$anyElementTrue`, `$setDifference`, `$setEquals`,
   `$setIntersection`, `$setIsSubset`, and `$setUnion`.
 - `$cond` accepts either `{ if, then, else }` or a three-item array.
@@ -379,6 +380,8 @@ These fields are the contract the AI skill should use when deciding whether a qu
   ignores null or missing inputs.
 - `$setField` immutably sets or removes one literal field name in an object
   input.
+- `$unsetField` immutably removes one literal field name from an object input;
+  null or missing input returns null.
 - Array expressions accept field references and nested expressions. `$map`,
   `$filter`, and `$reduce` scope their named variables with `$$variable`; `$map`
   and `$filter` use `$$this` by default, while `$reduce` exposes `$$value` and

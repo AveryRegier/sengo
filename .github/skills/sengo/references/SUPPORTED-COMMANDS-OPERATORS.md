@@ -53,6 +53,7 @@ This reference is scoped to code generation for Sengo client users.
   `$subtype`, `$toBool`, `$toDouble`, `$toInt`, `$toObject`, `$toObjectId`,
   `$toUUID`, `$tsIncrement`, `$tsSecond`, `$type`, `$similarityCosine`,
   `$similarityDotProduct`, `$similarityEuclidean`, `$mergeObjects`, `$setField`,
+  `$unsetField`,
   `$dateAdd`, `$dateDiff`,
   `$dateSubtract`, `$dateTrunc`, `$dateFromParts`, `$dateFromString`,
   `$dateToParts`, `$dateToString`, `$toDate`, `$year`, `$month`, `$week`,
