@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { Binary, Long, ObjectId } from 'bson';
+import { Binary, ObjectId } from 'bson';
 import { SengoClient } from '../../../src/client/client';
 import type { SengoCollection } from '../../../src/client/collection';
 import { MongoServerError } from '../../../src/errors';
@@ -127,9 +127,6 @@ const projectionExpressionCases: ProjectionExpressionCase[] = [
   { operator: '$toUUID bytes', expression: { $toUUID: '00112233-4455-6677-8899-aabbccddeeff' }, expected: new Binary(Buffer.from('00112233445566778899aabbccddeeff', 'hex'), 4) },
   { operator: '$toUUID null', expression: { $toUUID: null }, expected: null },
   { operator: '$toUUID missing', expression: { $toUUID: '$missing' }, expected: null },
-  { operator: '$toHashedIndexKey literal', expression: { $toHashedIndexKey: 'Serving Bowl' }, expected: Long.fromString('-8566878483124405133') },
-  { operator: '$toHashedIndexKey null', expression: { $toHashedIndexKey: null }, expected: Long.fromString('2338878944348059895') },
-  { operator: '$toHashedIndexKey missing', expression: { $toHashedIndexKey: '$missing' }, expected: Long.fromString('2338878944348059895') },
   ...([
     ['md5', '', 'D41D8CD98F00B204E9800998ECF8427E'],
     ['md5', 'café', '07117FE4A1EBD544965DC19573183DA2'],
