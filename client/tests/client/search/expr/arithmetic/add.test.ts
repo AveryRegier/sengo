@@ -65,6 +65,19 @@ describe('$add query expression', () => {
     expect(found.map(batch => batch._id)).toEqual(['batch-b']);
   });
 
+  it('adds multiple numeric milliseconds to a date', async () => {
+    const found = await fixture.collection.find({
+      $expr: {
+        $eq: [
+          { $add: ['$scheduledAt', 1000, 2000, -500] },
+          new Date('2026-01-01T00:00:02.500Z'),
+        ],
+      },
+    }).toArray();
+
+    expect(found.map(batch => batch._id)).toEqual(['batch-a']);
+  });
+
   it('rejects non-numeric operands', async () => {
     const operation = fixture.collection.find({
       $expr: { $add: ['$score', 'invalid'] },
