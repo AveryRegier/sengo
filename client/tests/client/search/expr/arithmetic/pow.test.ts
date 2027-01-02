@@ -36,6 +36,16 @@ describe('$pow query expression', () => {
     ]);
   });
 
+  it('returns NaN for invalid real-number domains', async () => {
+    const projected = await fixture.collection.find(
+      { _id: 'batch-a' },
+      { projection: { _id: 0, result: { $pow: [-1, 0.5] } } },
+    ).toArray();
+
+    expect(projected).toHaveLength(1);
+    expect(Number.isNaN(projected[0].result)).toBe(true);
+  });
+
   it('preserves indexed sort and limit performance', async () => {
     await fixture.collection.createIndex({ category: 1, score: 1 });
     fixture.s3sim.clearLogs();
