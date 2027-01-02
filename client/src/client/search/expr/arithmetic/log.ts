@@ -7,7 +7,12 @@ export const logExpressionOperator = new ArithmeticExpressionOperator({
   nonNumericCode: 28756,
   evaluate: values => {
     const [value, base] = values as [number, number];
-    if (!Number.isFinite(value) || value <= 0) {
+    if (Number.isNaN(value) || Number.isNaN(base)) return NaN;
+    if (base === Infinity) return 0;
+    if (value === Infinity) {
+      if (base !== 0 && base !== 1) return Infinity;
+    }
+    if (value <= 0) {
       throw expressionError(
         28758,
         '$log cannot accept values less than or equal to 0',
