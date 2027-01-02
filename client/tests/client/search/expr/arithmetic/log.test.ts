@@ -58,6 +58,9 @@ describe('$log query expression', () => {
     for (const [expression, code] of [
       [{ $log: ['invalid', 10] }, 28756],
       [{ $log: [100] }, 16020],
+      [{ $log: [-1, 10] }, 28758],
+      [{ $log: [100, 0] }, 28759],
+      [{ $log: [100, 1] }, 28759],
     ] as const) {
       const operation = fixture.collection.find({ $expr: expression }).toArray();
       await expect(operation).rejects.toBeInstanceOf(MongoServerError);
