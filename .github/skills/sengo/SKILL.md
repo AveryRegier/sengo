@@ -110,7 +110,10 @@ Skill versioning and update policy are documented in [VERSION.md](./VERSION.md).
   document; rebinding `CURRENT` in `$let` changes single-dollar field paths
   inside that scope. `$literal` prevents evaluation of expression-shaped
   values. `$convert` uses independent `onError` and `onNull` fallback
-  expressions. `$setField` uses `$$REMOVE` to remove a field; `$unsetField`
+  expressions. Integer conversions reject fractional, exponent, and hexadecimal
+  strings; double conversion rejects empty, whitespace-only, and hexadecimal
+  strings. `$add` preserves a lone Date and adds numeric millisecond operands
+  to Dates. `$setField` uses `$$REMOVE` to remove a field; `$unsetField`
   removes a literal field name from its object input. Date operators support
   IANA timezone names, `UTC`, and fixed offsets such as `+05:30`.
   `$median` requires a method; `$median` and `$percentile` were tested with

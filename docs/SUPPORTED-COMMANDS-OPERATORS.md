@@ -360,7 +360,11 @@ These fields are the contract the AI skill should use when deciding whether a qu
   `$literal` returns its operand without interpreting field references or
   expression-shaped objects.
 - `$convert` accepts `{ input, to, onError?, onNull? }`, including supported
-  string and numeric type identifiers.
+  string and numeric type identifiers. Integer conversions reject fractional,
+  exponent, and hexadecimal strings; double conversion rejects empty,
+  whitespace-only, and hexadecimal strings.
+- `$add` preserves a single Date operand and adds numeric millisecond operands
+  to Date operands.
 - `$cmp` returns `-1`, `0`, or `1` using BSON-like comparison ordering.
   `$createObjectId` accepts `{}` and creates a fresh ObjectId per evaluation.
 - Numeric and trigonometric expressions propagate null or missing values and
